@@ -1165,7 +1165,10 @@ function buildLevel(i) {
   dino = null;
   tutor = null;
   buildStick();
-  if (L.id === 'basement') buildDino();
+  if (L.id === 'basement') {
+    buildDino();
+    buildClutter();
+  }
   if (L.id === 'driveway' && S.tutorOn.value) buildTutor();
 
   // camera
@@ -1514,6 +1517,109 @@ function buildTutor() {
   m.castShadow = true;
   levelGroup.add(m);
   tutor = { Z, T, holes };
+}
+// ---------- Basement clutter: odds and ends behind and beside the net, clear of the shooting lane ----------
+// Lanes run from spots within ±30° and 4 m to the goal mouth, so everything sits behind the net
+// or well wide of the posts.
+function buildClutter() {
+  const W = L.goalW / 2,
+    D = L.goalD;
+  // soccer ball behind the net, left: white panels with black pentagon spots
+  {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = '#f4f4f4';
+    g.fillRect(0, 0, 256, 128);
+    g.fillStyle = '#1a1a1a';
+    const spot = (x, y, r) => {
+      g.beginPath();
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2 - Math.PI / 2;
+        g.lineTo(x + Math.cos(a) * r * 1.6, y + Math.sin(a) * r);
+      }
+      g.fill();
+    };
+    for (let i = 0; i < 5; i++) {
+      spot(i * 51 + 10, 30, 12);
+      spot(i * 51 + 35, 98, 12);
+    }
+    spot(128, 4, 30);
+    spot(128, 124, 30);
+    const tx = new THREE.CanvasTexture(c);
+    tx.colorSpace = THREE.SRGBColorSpace;
+    const r = 0.11,
+      pos = new THREE.Vector3(-W - 0.35, r, -D - 0.25);
+    const ball = new THREE.Mesh(
+      new THREE.SphereGeometry(r, 32, 20),
+      new THREE.MeshStandardMaterial({ map: tx, roughness: 0.55 }),
+    );
+    ball.position.copy(pos);
+    ball.rotation.set(0.4, 1.1, 0.2);
+    ball.castShadow = true;
+    levelGroup.add(ball);
+    addStatic(new CANNON.Sphere(r), new CANNON.Vec3(pos.x, pos.y, pos.z), 'plastic');
+  }
+  // a stray striped sock, crumpled behind the net on the right
+  {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = '#2b5fb8';
+    g.fillRect(0, 0, 64, 256);
+    for (const [y, col] of [
+      [8, '#d33a2c'],
+      [26, '#f2f2f2'],
+      [44, '#d33a2c'],
+    ]) {
+      g.fillStyle = col;
+      g.fillRect(0, y, 64, 9);
+    }
+    g.fillStyle = '#9a958c'; // grey heel & toe
+    g.fillRect(0, 150, 64, 30);
+    g.fillRect(0, 226, 64, 30);
+    const tx = new THREE.CanvasTexture(c);
+    tx.colorSpace = THREE.SRGBColorSpace;
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0.1, 0, 0.03),
+      new THREE.Vector3(0.18, 0, 0.0),
+      new THREE.Vector3(0.24, 0, -0.07),
+      new THREE.Vector3(0.27, 0, -0.14),
+    ]);
+    const sock = new THREE.Mesh(
+      new THREE.TubeGeometry(curve, 40, 0.035, 12),
+      new THREE.MeshStandardMaterial({ map: tx, roughness: 1 }),
+    );
+    sock.scale.set(1.3, 0.55, 1.3); // lying flat
+    sock.position.set(W + 0.3, 0.014, -D * 0.4);
+    sock.rotation.y = -0.5;
+    sock.castShadow = true;
+    sock.receiveShadow = true;
+    levelGroup.add(sock);
+  }
+  // a spare mini-stick dropped off to the side, past the left post
+  {
+    const red = new THREE.MeshStandardMaterial({ color: 0xc8202a, roughness: 0.6 }),
+      tape = new THREE.MeshStandardMaterial({ color: 0x1b1b1b, roughness: 0.95 }),
+      g = new THREE.Group();
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.02, 0.026), red);
+    shaft.position.set(0.31, 0.013, 0);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.012, 0.05), tape);
+    blade.position.set(-0.06, 0.006, 0.02);
+    blade.rotation.y = -0.35;
+    const knob = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.024, 0.03), tape);
+    knob.position.set(0.6, 0.013, 0);
+    for (const m of [shaft, blade, knob]) {
+      m.castShadow = true;
+      g.add(m);
+    }
+    g.position.set(-W - 0.55, 0, 0.15);
+    g.rotation.y = 2.2;
+    levelGroup.add(g);
+  }
 }
 function buildDino() {
   const green = new THREE.MeshStandardMaterial({ color: 0x3fbf4f, roughness: 0.45 }),
