@@ -2,7 +2,15 @@ export const softPost = (): string => {
   const x = Math.random();
   return x < 0.3 ? 'DOINK' : x < 0.8 ? 'DING' : 'BOINK';
 };
-export const pick = <T>(a: readonly T[]): T => a[Math.floor(Math.random() * a.length)];
+// random, but never the same card twice in a row from the same list
+const lastPick = new WeakMap<readonly unknown[], number>();
+export const pick = <T>(a: readonly T[]): T => {
+  let i = Math.floor(Math.random() * a.length);
+  if (a.length > 1 && i === lastPick.get(a))
+    i = (i + 1 + Math.floor(Math.random() * (a.length - 1))) % a.length;
+  lastPick.set(a, i);
+  return a[i];
+};
 export const CARDS: Record<string, readonly string[]> = {
   miss: [
     'WIDE',
