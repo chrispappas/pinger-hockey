@@ -1164,6 +1164,7 @@ function buildLevel(i) {
   levelGroup.add(ring);
   proj.addEventListener('collide', onCollide);
   dino = null;
+  spareStick = null;
   tutor = null;
   buildStick();
   if (L.id === 'basement') {
@@ -1542,7 +1543,7 @@ function propBox(obj, hx, hy, hz, cx, cy, cz, mat, prop) {
 function buildDrivewayClutter() {
   const W = L.goalW / 2,
     D = L.goalD;
-  buildGarage(-D - 2.6);
+  buildGarage(-D - 2.6); // the tire below leans on its wall
   // blue recycling bin, behind the net to the right
   {
     const blue = new THREE.MeshStandardMaterial({ color: 0x1f5fbf, roughness: 0.55 }),
@@ -1573,32 +1574,10 @@ function buildDrivewayClutter() {
     levelGroup.add(g);
     propBox(g, w / 2, (h + 0.08) / 2, d / 2, 0, (h + 0.08) / 2, 0, 'plastic', 'bin');
   }
-  // a short weathered fence behind the net on the left, with an old tire leaning on it
+  // an old tire leaning on the garage wall, left of the door
   {
-    const wood = new THREE.MeshStandardMaterial({
-        map: woodTexture(),
-        color: 0x9a8a78,
-        roughness: 0.9,
-      }),
-      g = new THREE.Group(),
-      len = 2.4,
-      h = 0.9;
-    for (let x = -len / 2 + 0.05; x <= len / 2; x += 0.16) {
-      const picket = new THREE.Mesh(new THREE.BoxGeometry(0.12, h, 0.02), wood);
-      picket.position.set(x, h / 2, 0);
-      g.add(picket);
-    }
-    for (const y of [0.22, h - 0.18]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.08, 0.04), wood);
-      rail.position.set(0, y, -0.03);
-      g.add(rail);
-    }
-    g.traverse((m) => m.isMesh && ((m.castShadow = true), (m.receiveShadow = true)));
-    g.position.set(-W - 1.3, 0, -D - 0.9);
-    g.rotation.y = 0.25;
-    levelGroup.add(g);
-    propBox(g, len / 2, h / 2, 0.03, 0, h / 2, -0.01, 'tutor', 'wood');
-    // tire: torus leaning back against the fence
+    const gz = -D - 2.6;
+    // tire: torus leaning back against the siding
     const R0 = 0.3,
       tube = 0.1;
     const tire = new THREE.Mesh(
@@ -1609,11 +1588,9 @@ function buildDrivewayClutter() {
       t = new THREE.Group();
     tire.castShadow = true;
     t.add(tire);
-    tire.rotation.x = -lean; // top tipped back onto the fence
-    tire.position.set(0, (R0 + tube) * Math.cos(lean), 0.12 + (R0 + tube) * Math.sin(lean) * 0.5);
-    t.position.copy(g.position);
-    t.rotation.y = g.rotation.y;
-    t.translateX(0.35);
+    tire.rotation.x = -lean; // top tipped back onto the wall
+    tire.position.set(0, (R0 + tube) * Math.cos(lean), 0.2);
+    t.position.set(-GARAGE_DOOR_W / 2 - 0.6, 0, gz);
     levelGroup.add(t);
     // collider: the tire as a ring (a hollow cylinder) of 16 boxes, open in the middle
     tire.updateMatrixWorld(true);
@@ -1643,9 +1620,10 @@ function buildDrivewayClutter() {
 }
 // ---------- Basement corner: beige drywall behind the net and down the left side, white baseboards ----------
 // The side wall stops 0.6 m out, short of where the 30°-left lane gets near it.
+const BASEMENT_SIDE = -1.5;
 function buildBasementCorner() {
   const back = -L.goalD - 0.65,
-    side = -1.5,
+    side = BASEMENT_SIDE,
     front = 0.6,
     h = 2.4,
     right = 4.5;
@@ -1690,11 +1668,12 @@ function buildBasementCorner() {
   wall(side - 0.06, (back + front) / 2, front - back, false); // down the left
 }
 // ---------- Garage: the house front behind the driveway, door centred behind the net ----------
+const GARAGE_DOOR_W = 4.9;
 function buildGarage(z) {
   const g = new THREE.Group(),
     wallW = 8,
     wallH = 3.1,
-    doorW = 4.9,
+    doorW = GARAGE_DOOR_W,
     doorH = 2.15;
   // siding: horizontal lap boards
   const sc = document.createElement('canvas');
@@ -1794,21 +1773,22 @@ function buildGarage(z) {
   g.traverse((m) => m.isMesh && ((m.castShadow = true), (m.receiveShadow = true)));
   g.position.set(0, 0, z);
   levelGroup.add(g);
-  // colliders: the door (booms) and the wall either side and above it (thuds)
-  propBox(g, doorW / 2, doorH / 2, 0.05, 0, doorH / 2, -0.12, 'tutor', 'garage');
+  // colliders: the door (booms) and the wall either side and above it (thuds); each is a deep block
+  // behind its visible face so a hard shot can't push through
+  propBox(g, doorW / 2, doorH / 2, 0.5, 0, doorH / 2, -0.095 - 0.5, 'tutor', 'garage');
   for (const sx of [-1, 1])
     propBox(
       g,
       sideW / 2,
       wallH / 2,
-      0.1,
+      0.5,
       sx * (doorW / 2 + sideW / 2),
       wallH / 2,
-      -0.1,
+      -0.5,
       'tutor',
       'wood',
     );
-  propBox(g, doorW / 2, headH / 2, 0.1, 0, doorH + headH / 2, -0.1, 'tutor', 'wood');
+  propBox(g, doorW / 2, headH / 2, 0.5, 0, doorH + headH / 2, -0.5, 'tutor', 'wood');
 }
 let recycleTex = null;
 function recycleTexture() {
@@ -2000,12 +1980,17 @@ function buildClutter() {
   buildSpareStick();
 }
 // a spare mini-stick, the same model and finish as the one in hand, dropped past the left post
-let spareStick = null;
+let spareStick = null; // { mesh, body, loose }
 function buildSpareStick() {
   if (!stickGeo || L.id !== 'basement') return;
-  if (spareStick) levelGroup.remove(spareStick);
+  if (spareStick) {
+    levelGroup.remove(spareStick.mesh);
+    world.removeBody(spareStick.body);
+  }
+  const len = 1.6 * 0.9,
+    geo = miniStickGeo();
   const mesh = new THREE.Mesh(
-    miniStickGeo(),
+    geo,
     new THREE.MeshStandardMaterial({
       color: 0x161616,
       roughness: 0.95,
@@ -2013,17 +1998,85 @@ function buildSpareStick() {
       side: THREE.DoubleSide,
     }),
   );
-  const len = 1.6 * 0.9;
   mesh.scale.set(len, len, len);
-  mesh.rotation.x = -Math.PI / 2; // shaft along the floor, blade lying flat
   mesh.castShadow = true;
-  const g = new THREE.Group();
-  g.add(mesh);
-  g.position.set(-L.goalW / 2 - 0.3, 0.012, -0.15);
-  g.rotation.y = 0.15;
-  levelGroup.add(g);
-  spareStick = g;
-  propBox(g, 0.025, 0.012, 0.47, 0, 0.0, -0.47, 'plastic', 'wood');
+  levelGroup.add(mesh);
+  // collider from the model's bounds: a thin shaft box plus the blade
+  const bb = geo.boundingBox,
+    top = bb.max.y * len,
+    bl0 = bb.min.x * len,
+    bl1 = bb.max.x * len;
+  const body = new CANNON.Body({
+    mass: 0,
+    material: M.plastic,
+    angularDamping: 0.05,
+    linearDamping: 0.05,
+  });
+  body.addShape(
+    new CANNON.Box(new CANNON.Vec3(0.014, (top - 0.08) / 2, 0.012)),
+    new CANNON.Vec3(0, 0.08 + (top - 0.08) / 2, 0),
+  );
+  body.addShape(
+    new CANNON.Box(new CANNON.Vec3((bl1 - bl0) / 2, 0.035, 0.008)),
+    new CANNON.Vec3((bl0 + bl1) / 2, 0.035, 0),
+  );
+  body.prop = 'wood';
+  // home: blade on the carpet a little out from the corner, shaft resting back into it
+  const cx = BASEMENT_SIDE + 0.03,
+    cz = -L.goalD - 0.65 + 0.03,
+    out = 0.15,
+    base = new THREE.Vector3(cx + out, 0.001, cz + out),
+    tip = new THREE.Vector3(cx, top, cz),
+    q = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      tip.clone().sub(base).normalize(),
+    );
+  // heel into the corner, toe pointing out into the room (the toe is the model's +X)
+  q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 4));
+  body.home = {
+    p: new CANNON.Vec3(base.x, base.y, base.z),
+    q: new CANNON.Quaternion(q.x, q.y, q.z, q.w),
+  };
+  world.addBody(body);
+  spareStick = { mesh, body, loose: false };
+  restSpareStick();
+  // first touch from the ball knocks it loose: from then on it's a real body and falls over
+  body.addEventListener('collide', (e) => {
+    if (e.body !== proj || spareStick?.body !== body || spareStick.loose) return;
+    spareStick.loose = true;
+    body.type = CANNON.Body.DYNAMIC;
+    body.mass = 0.2;
+    body.updateMassProperties();
+    body.velocity.copy(proj.velocity).scale(0.4, body.velocity);
+    // topple: it tips forward along the side wall, out of the corner and clear of the net, with a
+    // short push so the corner contacts don't just stand it back up (see the preStep below)
+    spareStick.fall = new CANNON.Vec3(1, 0, 0); // top heads +z, toward the shooter
+    spareStick.fallT = 0.35;
+    body.angularVelocity.copy(spareStick.fall).scale(5, body.angularVelocity);
+    body.wakeUp();
+    wake();
+  });
+}
+world.addEventListener('preStep', () => {
+  const st = spareStick;
+  if (!st?.loose || !(st.fallT > 0)) return;
+  st.fallT -= STEP;
+  st.body.torque.addScaledVector(0.35, st.fall, st.body.torque);
+});
+function restSpareStick() {
+  const st = spareStick;
+  if (!st) return;
+  const b = st.body;
+  st.loose = false;
+  b.type = CANNON.Body.STATIC;
+  b.mass = 0;
+  b.updateMassProperties();
+  b.velocity.setZero();
+  b.angularVelocity.setZero();
+  b.position.copy(b.home.p);
+  b.quaternion.copy(b.home.q);
+  st.mesh.position.copy(b.position);
+  st.mesh.quaternion.copy(b.quaternion);
 }
 function buildDino() {
   const green = new THREE.MeshStandardMaterial({ color: 0x3fbf4f, roughness: 0.45 }),
@@ -2094,6 +2147,10 @@ function resetDino() {
 }
 const _up = new CANNON.Vec3();
 function syncProps() {
+  if (spareStick?.loose) {
+    spareStick.mesh.position.copy(spareStick.body.position);
+    spareStick.mesh.quaternion.copy(spareStick.body.quaternion);
+  }
   if (!dino) return;
   dinoMesh.position.copy(dino.position);
   dinoMesh.quaternion.copy(dino.quaternion);
@@ -2196,6 +2253,7 @@ function resetProj() {
   netState.z = proj.position.z;
   proj.position.set(spot.x, proj.restY + 0.001, spot.z);
   if (dino?.down) resetDino();
+  // a knocked-over spare stick stays down; it's stood back up when the level is rebuilt
   Object.assign(state, {
     impactAt: 0,
     planeAt: 0,
@@ -3041,8 +3099,10 @@ export function wake() {
 }
 const _camErr = new THREE.Vector3();
 // a resting body jitters ~0.01 m/s in contact; below these it counts as settled
+const moving = (b) =>
+  b.velocity.lengthSquared() > 0.0025 || b.angularVelocity.lengthSquared() > 0.04;
 const dinoMoving = () =>
-  !!dino && (dino.velocity.lengthSquared() > 0.0025 || dino.angularVelocity.lengthSquared() > 0.04);
+  (!!dino && moving(dino)) || (!!spareStick?.loose && moving(spareStick.body));
 function isQuiet() {
   if (state.phase !== 'ready' || finger.on || trailPts.length || trPts.length || chase.w > 0.001)
     return false;
