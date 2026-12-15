@@ -1063,7 +1063,7 @@ function buildLevel(i) {
 }
 function buildFloor() {
   const tex = floorTexture(L.floor),
-    size = Math.max(14, L.dist * 2.4);
+    size = L.id === 'basement' ? 22 : Math.max(14, L.dist * 2.4); // basement: reaches the open side
   tex.map.repeat.set(size / 3, size / 3);
   tex.map.wrapS = tex.map.wrapT = THREE.RepeatWrapping;
   const floor = new THREE.Mesh(
@@ -1848,11 +1848,13 @@ function buildDrivewayClutter() {
 // The side wall stops 0.6 m out, short of where the 30°-left lane gets near it.
 const BASEMENT_SIDE = -1.5, // left wall
   BASEMENT_RIGHT = 3, // right wall: twice as far from the net as the left
-  BASEMENT_FRONT = 7.6, // wall behind the camera (the furthest shooting spot puts it at z = 6.2)
+  BASEMENT_FRONT = 7.6, // how far back past the camera the right wall and ceiling run (furthest camera: z = 6.2)
+  BASEMENT_NOOK = 0.6, // where the short left wall ends and the wall across to the left begins
+  BASEMENT_OPEN = -7, // how far that wall runs left, into the rest of the basement
   BASEMENT_H = 2.59; // 8.5 ft ceiling
 function buildBasementCorner() {
-  // a closed room: the corner behind the net on the left, the right wall twice as far from the
-  // net, both side walls running back past the camera to a wall behind it, and a white drywall
+  // the corner behind the net on the left, the right wall twice as far from the net and running back
+  // past the camera, the room opening out to the left past a short left wall, and a white drywall
   // ceiling at 8.5 ft. Every surface is solid (balls bounce off them all).
   const back = -L.goalD - 0.65,
     side = BASEMENT_SIDE,
@@ -1897,12 +1899,17 @@ function buildBasementCorner() {
     );
     b.prop = 'wood';
   };
+  // plan view: the net's corner is a short alcove; past the short left wall the room opens out to
+  // the left (a wall runs across from its end), while the right wall runs back past the camera
+  const nook = BASEMENT_NOOK,
+    open = BASEMENT_OPEN;
   wall((side + right) / 2, back - 0.06, right - side, true, 1); // behind the net
-  wall(side - 0.06, (back + front) / 2, front - back, false, 1); // down the left
+  wall(side - 0.06, (back + nook) / 2, nook - back, false, 1); // the short left wall
+  wall((open + side) / 2 - 0.06, nook + 0.06, side - open + 0.12, true, 1); // across to the left
   wall(right + 0.06, (back + front) / 2, front - back, false, -1); // down the right
-  wall((side + right) / 2, front + 0.06, right - side, true, -1); // behind the camera
+  wall(open - 0.06, (nook + front) / 2, front - nook, false, 1); // far end of the open side, rarely seen
   // ceiling: white painted drywall, faint sheet seams every 4 ft across the room
-  const W = right - side,
+  const W = right - open,
     D = front - back,
     c = document.createElement('canvas');
   c.width = 256;
@@ -1928,11 +1935,11 @@ function buildBasementCorner() {
     new THREE.MeshBasicMaterial({ map: ct, color: 0xd6d5d0 }),
   );
   ceil.rotation.x = Math.PI / 2; // facing down
-  ceil.position.set((side + right) / 2, h, (back + front) / 2);
+  ceil.position.set((open + right) / 2, h, (back + front) / 2);
   levelGroup.add(ceil);
   const cb = addStatic(
     new CANNON.Box(new CANNON.Vec3(W / 2, 0.08, D / 2)),
-    new CANNON.Vec3((side + right) / 2, h + 0.08, (back + front) / 2),
+    new CANNON.Vec3((open + right) / 2, h + 0.08, (back + front) / 2),
     'tutor',
   );
   cb.prop = 'wood';
@@ -2883,11 +2890,10 @@ function placeSpot() {
 }
 function moveSpot() {
   // angles (-30°..+30° in 10° steps; fewer in the basement) come from a shuffled bag: each visited once per cycle
-  // the basement is a closed room with the net near its left wall: only -10°..+20° keep the
-  // camera inside it
+  // the basement's right wall runs past the camera: only up to +20° keeps the camera inside it
   const n = Math.round(spot.a / SPOT_STEP),
     m = Math.round(SPOT_ANG / SPOT_STEP),
-    [kLo, kHi] = L.id === 'basement' ? [-1, 2] : [-m, m];
+    [kLo, kHi] = L.id === 'basement' ? [-m, 2] : [-m, m];
   if (!spot.bag?.length) {
     const first = spot.bag0;
     spot.bag0 = false;
