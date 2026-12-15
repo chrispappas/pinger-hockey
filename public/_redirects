@@ -1,0 +1,8 @@
+# Cloudflare Pages: the scene routes serve the app; anything else that isn't a file is a real 404
+# (404.html), so a stale or mistyped asset URL can never come back as HTML with a 200.
+/basement /index.html 200
+/driveway /index.html 200
+/rink /index.html 200
+/basement/ /index.html 200
+/driveway/ /index.html 200
+/rink/ /index.html 200
