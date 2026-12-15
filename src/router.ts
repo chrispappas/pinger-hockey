@@ -3,7 +3,7 @@ import { rebuildLevel, setLevel } from './game/engine';
 import { S, type SceneId } from './store';
 
 // URLs: / (welcome), /basement?dino=on|off&props=on|off,
-// /driveway?net=driveway|nhl&tutor=on|off&props=on|off, /rink?tutor=on|off.
+// /driveway?net=driveway|nhl&tutor=on|off&props=on|off&mat=on|off, /rink?tutor=on|off.
 // Query params override the saved options; the saved options fill in what the URL leaves out.
 
 const sceneIndex = (id: string) => LEVELS.findIndex((l) => l.id === id);
@@ -11,6 +11,7 @@ export const hasNetChoice = (id: SceneId) => id === 'driveway';
 export const hasTutor = (id: SceneId) => id !== 'basement';
 export const hasDino = (id: SceneId) => id === 'basement';
 export const hasProps = (id: SceneId) => id !== 'rink';
+export const hasMat = (id: SceneId) => id === 'driveway';
 const onOff = (v: boolean) => (v ? 'on' : 'off');
 const isOn = (v: string) => ['on', '1', 'true'].includes(v);
 
@@ -26,6 +27,7 @@ export function sceneUrl(id: SceneId) {
   if (hasTutor(id)) q.set('tutor', onOff(S.tutorOn.value));
   if (hasDino(id)) q.set('dino', onOff(S.dinoOn.value));
   if (hasProps(id)) q.set('props', onOff(S.propsOn.value));
+  if (hasMat(id)) q.set('mat', onOff(S.matOn.value));
   const qs = q.toString();
   return `/${id}${qs ? `?${qs}` : ''}`;
 }
@@ -39,6 +41,7 @@ function readQuery() {
     ['tutor', S.tutorOn],
     ['dino', S.dinoOn],
     ['props', S.propsOn],
+    ['mat', S.matOn],
   ] as const) {
     const v = q.get(k);
     if (v !== null) sig.value = isOn(v);

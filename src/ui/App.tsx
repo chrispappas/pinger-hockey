@@ -11,6 +11,7 @@ import {
   hasDino,
   hasNetChoice,
   hasProps,
+  hasMat,
   hasTutor,
   optionsChanged,
 } from '../router';
@@ -68,7 +69,7 @@ function QuickToggles() {
           </button>
         </nav>
       )}
-      {(hasTutor(id) || hasDino(id) || hasProps(id)) && (
+      {(hasTutor(id) || hasDino(id) || hasProps(id) || hasMat(id)) && (
         <nav class="quick right" aria-label="Scene options">
           {hasTutor(id) && (
             <button aria-pressed={S.tutorOn.value} onClick={() => set(S.tutorOn, !S.tutorOn.value)}>
@@ -83,6 +84,11 @@ function QuickToggles() {
           {hasProps(id) && (
             <button aria-pressed={S.propsOn.value} onClick={() => set(S.propsOn, !S.propsOn.value)}>
               {S.propsOn.value ? 'Clutter on' : 'Clutter off'}
+            </button>
+          )}
+          {hasMat(id) && (
+            <button aria-pressed={S.matOn.value} onClick={() => set(S.matOn, !S.matOn.value)}>
+              {S.matOn.value ? 'Mat on' : 'Mat off'}
             </button>
           )}
         </nav>
@@ -221,6 +227,19 @@ function SceneTab() {
               Off
             </button>
             <button aria-pressed={S.propsOn.value} onClick={() => set(S.propsOn, true)}>
+              On
+            </button>
+          </div>
+        </>
+      )}
+      {hasMat(id) && (
+        <>
+          <p class="lbl">Shooting mat</p>
+          <div class="seg">
+            <button aria-pressed={!S.matOn.value} onClick={() => set(S.matOn, false)}>
+              Off
+            </button>
+            <button aria-pressed={S.matOn.value} onClick={() => set(S.matOn, true)}>
               On
             </button>
           </div>

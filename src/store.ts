@@ -45,6 +45,8 @@ export const S = {
   dinoOn: persisted<boolean>('fs-dino', true),
   /** loose clutter props (buildClutter, buildDrivewayClutter): whatever those build */
   propsOn: persisted<boolean>('fs-props', true),
+  /** the driveway's plastic shooting mat under the shooting spot */
+  matOn: persisted<boolean>('fs-mat', true),
   hand: persisted<Hand>('fs-hand', 'R'),
 };
 

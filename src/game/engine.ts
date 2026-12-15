@@ -87,19 +87,20 @@ for (const n of [
   'glass',
 ])
   M[n] = new CANNON.Material(n);
-const cm = (a, b, friction, restitution) =>
-  world.addContactMaterial(
-    new CANNON.ContactMaterial(M[a], M[b], {
-      friction,
-      restitution,
-      contactEquationStiffness: 1e8,
-      contactEquationRelaxation: 3,
-    }),
-  );
+const cm = (a, b, friction, restitution) => {
+  const c = new CANNON.ContactMaterial(M[a], M[b], {
+    friction,
+    restitution,
+    contactEquationStiffness: 1e8,
+    contactEquationRelaxation: 3,
+  });
+  world.addContactMaterial(c);
+  return c;
+};
 cm('ball', 'carpet', 0.6, 0.42);
 cm('ball', 'asphalt', 0.5, 0.72);
 cm('puck', 'carpet', 0.55, 0.08);
-cm('puck', 'asphalt', 0.5, 0.22);
+const puckAsphalt = cm('puck', 'asphalt', 0.5, 0.22); // friction drops on the shooting mat (onMat)
 cm('puck', 'ice', 0.02, 0.15);
 cm('ball', 'ice', 0.05, 0.6);
 cm('plastic', 'ice', 0.05, 0.1);
@@ -1249,6 +1250,7 @@ function buildGoalAndProps() {
   spareStick = null;
   tutor = null;
   garage = null;
+  mat = null;
   buildStick();
   // the dino and the loose props are options (the room itself always stays); the ad shows them all
   const dinoOn = S.dinoOn.value || !!AD,
@@ -1260,6 +1262,7 @@ function buildGoalAndProps() {
   } else if (L.id === 'driveway') {
     buildGarage(-L.goalD - 2.6); // the house always stays; the tire leans on its wall
     if (propsOn) buildDrivewayClutter();
+    if (S.matOn.value || AD) buildMat();
   }
   if (L.id !== 'basement' && S.tutorOn.value && !AD) buildTutor();
 
@@ -2216,6 +2219,74 @@ function rinkTexture() {
 // ---------- Garage: the house front behind the driveway, door centred behind the net ----------
 const GARAGE_DOOR_W = 4.9;
 // the garage wall's extent, for the face clamp in tick (null off the driveway)
+// ---------- Shooting mat (driveway) ----------
+// A slick plastic shooting pad under the puck, like the ones you lay on the driveway: it moves with
+// the shooting spot (you'd carry it over). On it the puck slides with far less friction than on
+// asphalt, so the same swipe comes off the blade faster (MAT.speed).
+const MAT = { w: 1.8, d: 1.1, mu: 0.12, roll: 0.2, friction: 0.08, speed: 1.15 };
+let mat = null,
+  matTex = null;
+function matTexture() {
+  if (matTex) return matTex;
+  // interlocking white tiles (30 cm), faint seams, and grey scuffs where pucks have been fired
+  const N = 512,
+    c = document.createElement('canvas');
+  c.width = c.height = N;
+  const g = c.getContext('2d');
+  g.fillStyle = '#d9dcdf';
+  g.fillRect(0, 0, N, N);
+  const T = N / 6;
+  g.strokeStyle = 'rgba(80,90,100,.35)';
+  g.lineWidth = 2;
+  for (let i = 1; i < 6; i++) {
+    g.beginPath();
+    g.moveTo(i * T, 0);
+    g.lineTo(i * T, N);
+    g.moveTo(0, i * T);
+    g.lineTo(N, i * T);
+    g.stroke();
+  }
+  for (let i = 0; i < 70; i++) {
+    const x = N * (0.25 + Math.random() * 0.5),
+      y = N * (0.3 + Math.random() * 0.4),
+      l = 10 + Math.random() * 60,
+      a = -Math.PI / 2 + (Math.random() - 0.5) * 0.8;
+    g.strokeStyle = `rgba(40,40,45,${0.04 + Math.random() * 0.1})`;
+    g.lineWidth = 1 + Math.random() * 3;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+    g.stroke();
+  }
+  matTex = new THREE.CanvasTexture(c);
+  matTex.colorSpace = THREE.SRGBColorSpace;
+  matTex.anisotropy = 8;
+  return matTex;
+}
+function buildMat() {
+  const m = new THREE.Mesh(
+    new THREE.BoxGeometry(MAT.w, 0.006, MAT.d),
+    new THREE.MeshStandardMaterial({ map: matTexture(), roughness: 0.35 }),
+  );
+  m.receiveShadow = true;
+  levelGroup.add(m);
+  mat = m;
+  placeMat();
+}
+function placeMat() {
+  if (!mat) return;
+  mat.position.set(spot.x, 0.003, spot.z);
+  mat.rotation.y = spot.a;
+}
+/** Is a point on the shooting mat? (in the mat's own frame: it follows the spot's angle) */
+function onMat(p) {
+  if (!mat) return false;
+  const dx = p.x - mat.position.x,
+    dz = p.z - mat.position.z,
+    c = Math.cos(spot.a),
+    s = Math.sin(spot.a);
+  return Math.abs(dx * c - dz * s) < MAT.w / 2 && Math.abs(dx * s + dz * c) < MAT.d / 2;
+}
 let garage = null;
 // A hard shot sinks up to half a metre into the wall before cannon pushes it back out, which looks
 // like it went through: once a step has registered the hit (sound, call), put the puck back on the
@@ -2758,6 +2829,7 @@ function placeSpot() {
   spot.x = spot.r * Math.sin(spot.a);
   spot.z = spot.r * Math.cos(spot.a);
   spotPt(camHome, 0, spot.cy, spot.r + spot.back);
+  placeMat();
   camera.position.copy(camHome);
   frameCamera();
   resetProj();
@@ -3180,12 +3252,15 @@ function shoot(g) {
   warmClips();
   const isBall = proj.kind === 'ball';
   // the same swipe comes off the blade faster on levels with a speedScale (fresh ice is quick)
+  // off the slick shooting mat the puck leaves the blade quicker than off grippy asphalt
+  const slick = !isBall && onMat(proj.position) ? MAT.speed : 1,
+    top = L.maxSpeed * slick;
   let speed = THREE.MathUtils.clamp(
-    (g.pxs / innerHeight) * 4.5 * (L.speedScale ?? 1),
-    L.maxSpeed * 0.45,
-    L.maxSpeed,
+    (g.pxs / innerHeight) * 4.5 * (L.speedScale ?? 1) * slick,
+    top * 0.45,
+    top,
   );
-  if (g.slap) speed = Math.min(L.maxSpeed * 1.35, speed * (1.2 + 0.4 * g.charge) + 2);
+  if (g.slap) speed = Math.min(top * 1.35, speed * (1.2 + 0.4 * g.charge) + 2);
   // aim: release point on the goal plane (clamped to sensible heights)
   ray.setFromCamera(
     new THREE.Vector2((g.release.x / innerWidth) * 2 - 1, -(g.release.y / innerHeight) * 2 + 1),
@@ -3479,6 +3554,7 @@ const _qy = new CANNON.Quaternion(),
   _Y = new CANNON.Vec3(0, 1, 0);
 world.addEventListener('postStep', () => {
   if (!proj || proj.kind !== 'puck') return;
+  puckAsphalt.friction = onMat(proj.position) ? MAT.friction : 0.5; // slick plastic vs grippy asphalt
   const h = STEP,
     p = proj.position,
     v = proj.velocity;
@@ -3494,7 +3570,7 @@ world.addEventListener('postStep', () => {
     }
     const hs = Math.hypot(v.x, v.z);
     if (hs > 0) {
-      const ns = Math.max(0, hs - PUCK_MU[L.floor] * 9.81 * h);
+      const ns = Math.max(0, hs - (onMat(p) ? MAT.mu : PUCK_MU[L.floor]) * 9.81 * h);
       v.x *= ns / hs;
       v.z *= ns / hs;
     }
@@ -3768,7 +3844,7 @@ function tick() {
   const p = proj.position,
     v = proj.velocity;
   if (p.y < proj.restY + 0.006) {
-    const k = ROLL[proj.kind][L.floor],
+    const k = proj.kind === 'puck' && onMat(p) ? MAT.roll : ROLL[proj.kind][L.floor],
       hs = Math.hypot(v.x, v.z);
     if (hs > 0) {
       const ns = Math.max(0, hs - k * dt);
