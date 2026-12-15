@@ -1641,6 +1641,54 @@ function buildDrivewayClutter() {
     world.addBody(body);
   }
 }
+// ---------- Basement corner: beige drywall behind the net and down the left side, white baseboards ----------
+// The side wall stops 0.6 m out, short of where the 30°-left lane gets near it.
+function buildBasementCorner() {
+  const back = -L.goalD - 0.65,
+    side = -1.5,
+    front = 0.6,
+    h = 2.4,
+    right = 4.5;
+  const paint = new THREE.MeshStandardMaterial({ color: 0xd8c8a6, roughness: 0.95 }),
+    trim = new THREE.MeshStandardMaterial({ color: 0xf7f6f1, roughness: 0.5 });
+  const wall = (cx, cz, len, alongX) => {
+    const m = new THREE.Mesh(
+      alongX ? new THREE.BoxGeometry(len, h, 0.12) : new THREE.BoxGeometry(0.12, h, len),
+      paint,
+    );
+    m.position.set(cx, h / 2, cz);
+    m.receiveShadow = true;
+    levelGroup.add(m);
+    // baseboard: a tall flat board with a rounded cap on top
+    const off = 0.07,
+      bb = new THREE.Mesh(
+        alongX ? new THREE.BoxGeometry(len, 0.11, 0.02) : new THREE.BoxGeometry(0.02, 0.11, len),
+        trim,
+      ),
+      cap = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, len, 8), trim);
+    if (alongX) {
+      bb.position.set(cx, 0.055, cz + off);
+      cap.rotation.z = Math.PI / 2;
+      cap.position.set(cx, 0.112, cz + off - 0.002);
+    } else {
+      bb.position.set(cx + off, 0.055, cz);
+      cap.rotation.x = Math.PI / 2;
+      cap.position.set(cx + off - 0.002, 0.112, cz);
+    }
+    bb.receiveShadow = true;
+    levelGroup.add(bb, cap);
+    const b = addStatic(
+      new CANNON.Box(
+        alongX ? new CANNON.Vec3(len / 2, h / 2, 0.08) : new CANNON.Vec3(0.08, h / 2, len / 2),
+      ),
+      new CANNON.Vec3(cx, h / 2, cz),
+      'tutor',
+    );
+    b.prop = 'wood';
+  };
+  wall((side + right) / 2, back - 0.06, right - side, true); // behind the net
+  wall(side - 0.06, (back + front) / 2, front - back, false); // down the left
+}
 // ---------- Garage: the house front behind the driveway, door centred behind the net ----------
 function buildGarage(z) {
   const g = new THREE.Group(),
@@ -1845,6 +1893,7 @@ function recycleTexture() {
 // Lanes run from spots within ±30° and 4 m to the goal mouth, so everything sits behind the net
 // or well wide of the posts.
 function buildClutter() {
+  buildBasementCorner();
   const W = L.goalW / 2,
     D = L.goalD;
   // soccer ball behind the net, left: classic white ball with black pentagons. The pentagons sit on
@@ -1971,7 +2020,7 @@ function buildSpareStick() {
   const g = new THREE.Group();
   g.add(mesh);
   g.position.set(-L.goalW / 2 - 0.3, 0.012, -0.15);
-  g.rotation.y = 0.5;
+  g.rotation.y = 0.15;
   levelGroup.add(g);
   spareStick = g;
   propBox(g, 0.025, 0.012, 0.47, 0, 0.0, -0.47, 'plastic', 'wood');
