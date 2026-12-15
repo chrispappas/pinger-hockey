@@ -1229,7 +1229,7 @@ function buildGoalAndProps() {
       )
     : new THREE.Mesh(
         new THREE.CylinderGeometry(pr, pr, ph, 40),
-        new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.45 }),
+        new THREE.MeshStandardMaterial({ color: 0x0b0b0b, roughness: 0.92 }), // vulcanised rubber: matte black
       );
   projMesh.castShadow = true;
   levelGroup.add(projMesh);
