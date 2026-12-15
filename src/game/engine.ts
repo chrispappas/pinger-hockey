@@ -1264,6 +1264,7 @@ new GLTFLoader().load(
   () => {},
 );
 function buildStick() {
+  wake();
   if (stickGeo) return buildModelStick();
   const s = L.id === 'basement' ? 0.45 : 1,
     wood = L.id !== 'basement';
@@ -1676,6 +1677,7 @@ function frameCamera() {
   }
 }
 function resetProj() {
+  wake();
   proj.velocity.setZero();
   proj.angularVelocity.setZero();
   proj.quaternion.set(0, 0, 0, 1);
@@ -1831,6 +1833,7 @@ function sample(e) {
   if (pts.length > 400) pts.splice(0, pts.length - 400);
 }
 cvs.addEventListener('pointerdown', (e) => {
+  wake();
   if (state.phase !== 'ready' || activeId !== null) return;
   audio();
   activeId = e.pointerId;
@@ -1846,6 +1849,7 @@ cvs.addEventListener('pointerdown', (e) => {
 });
 cvs.addEventListener('pointermove', (e) => {
   if (e.pointerId !== activeId) return;
+  wake();
   sample(e);
   if (trailColor === '#fff' && readGesture(true)?.slap) trailColor = '#ffd400';
 });
@@ -2497,6 +2501,40 @@ const _cb = new THREE.Vector3(),
   chase = { w: 0 };
 const clock = new THREE.Clock();
 let prevZ = 0;
+// ---------- Loop scheduling: sleep when nothing moves (battery) ----------
+// The loop stops once the puck is set, the stick is at rest, the camera has settled and the
+// trails have faded. Input, level changes, resets and resizes wake it.
+let running = false,
+  quietFrames = 0;
+export function wake() {
+  quietFrames = 0;
+  if (running) return;
+  running = true;
+  clock.getDelta(); // don't count the sleep as one huge frame
+  requestAnimationFrame(tick);
+}
+const _camErr = new THREE.Vector3();
+// a resting body jitters ~0.01 m/s in contact; below these it counts as settled
+const dinoMoving = () =>
+  !!dino && (dino.velocity.lengthSquared() > 0.0025 || dino.angularVelocity.lengthSquared() > 0.04);
+function isQuiet() {
+  if (state.phase !== 'ready' || finger.on || trailPts.length || trPts.length || chase.w > 0.001)
+    return false;
+  if (stick && stick.cur.distanceToSquared(restBlade()) > 1e-8) return false;
+  if (_camErr.copy(camera.position).sub(camHome).lengthSq() > 1e-8) return false;
+  if (dinoMoving()) return false;
+  return true;
+}
+function next() {
+  quietFrames = isQuiet() ? quietFrames + 1 : 0;
+  if (quietFrames > 20) {
+    running = false;
+    ring.material.opacity = 0.6; // freeze the pulse at a visible level
+    renderer.render(scene, camera);
+    return;
+  }
+  requestAnimationFrame(tick);
+}
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
   prevZ = proj.position.z;
@@ -2509,7 +2547,8 @@ function tick() {
     !state.hitTutor &&
     !netState.in &&
     state.shotT < 1.0;
-  world.step(STEP, dt * (slowmo ? 0.45 : 1), 80);
+  // physics only runs while a shot is live or a prop is still settling; a set puck needs none
+  if (state.phase !== 'ready' || dinoMoving()) world.step(STEP, dt * (slowmo ? 0.45 : 1), 80);
   // rolling / sliding resistance when on the floor
   const p = proj.position,
     v = proj.velocity;
@@ -2558,7 +2597,7 @@ function tick() {
   else camT += dt;
   if ((state.phase === 'done' && !state.scored) || (state.phase !== 'ready' && shotSettled())) {
     renderer.render(scene, camera);
-    requestAnimationFrame(tick);
+    next();
     return;
   }
   // subtle camera follow
@@ -2592,7 +2631,7 @@ function tick() {
   camera.position.lerp(base, chase.w > 0.001 ? 0.35 : 0.08);
   camera.lookAt(look);
   renderer.render(scene, camera);
-  requestAnimationFrame(tick);
+  next();
 }
 
 // ---------- Public API (used by the UI) ----------
@@ -2616,10 +2655,11 @@ export function start() {
   });
   addEventListener('resize', () => {
     renderer.setSize(innerWidth, innerHeight);
+    wake();
     if (L) frameCamera();
   });
   buildLevel(S.level.value);
   updateStats();
-  tick();
+  wake();
   hideHint(1000);
 }
