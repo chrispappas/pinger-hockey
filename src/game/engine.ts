@@ -314,6 +314,7 @@ const neighbourhood = {
   },
 };
 function missReaction() {
+  if (state.hitGarage) return; // already made its own racket
   // only big misses reach the neighbourhood: well over the bar (glass more likely) or far wide
   if (!state.planeAt) return;
   const high = state.planeY > L.goalH + 0.4,
@@ -1541,6 +1542,7 @@ function propBox(obj, hx, hy, hz, cx, cy, cz, mat, prop) {
 function buildDrivewayClutter() {
   const W = L.goalW / 2,
     D = L.goalD;
+  buildGarage(-D - 2.6);
   // blue recycling bin, behind the net to the right
   {
     const blue = new THREE.MeshStandardMaterial({ color: 0x1f5fbf, roughness: 0.55 }),
@@ -1638,6 +1640,127 @@ function buildDrivewayClutter() {
     body.prop = 'rubber';
     world.addBody(body);
   }
+}
+// ---------- Garage: the house front behind the driveway, door centred behind the net ----------
+function buildGarage(z) {
+  const g = new THREE.Group(),
+    wallW = 8,
+    wallH = 3.1,
+    doorW = 4.9,
+    doorH = 2.15;
+  // siding: horizontal lap boards
+  const sc = document.createElement('canvas');
+  sc.width = 256;
+  sc.height = 256;
+  const sg = sc.getContext('2d');
+  sg.fillStyle = '#c9c1b2';
+  sg.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 32) {
+    const grd = sg.createLinearGradient(0, y, 0, y + 32);
+    grd.addColorStop(0, '#ddd6c8');
+    grd.addColorStop(0.85, '#c4bcad');
+    grd.addColorStop(1, '#8f887c');
+    sg.fillStyle = grd;
+    sg.fillRect(0, y, 256, 32);
+  }
+  const sTex = new THREE.CanvasTexture(sc);
+  sTex.colorSpace = THREE.SRGBColorSpace;
+  sTex.wrapS = sTex.wrapT = THREE.RepeatWrapping;
+  const siding = (w, h) => {
+    const t = sTex.clone();
+    t.needsUpdate = true;
+    t.repeat.set(w / 1.2, h / 1.2);
+    return new THREE.MeshStandardMaterial({ map: t, roughness: 0.85 });
+  };
+  const sideW = (wallW - doorW) / 2;
+  for (const sx of [-1, 1]) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(sideW, wallH, 0.2), siding(sideW, wallH));
+    m.position.set(sx * (doorW / 2 + sideW / 2), wallH / 2, -0.1);
+    g.add(m);
+  }
+  const headH = wallH - doorH;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(doorW, headH, 0.2), siding(doorW, headH));
+  head.position.set(0, doorH + headH / 2, -0.1);
+  g.add(head);
+  // door: four sectional rows of raised panels, a row of small windows up top
+  const dc = document.createElement('canvas');
+  dc.width = 1024;
+  dc.height = 448;
+  const dg = dc.getContext('2d');
+  dg.fillStyle = '#f1f0ec';
+  dg.fillRect(0, 0, 1024, 448);
+  const rows = 4,
+    cols = 8,
+    rh = 448 / rows,
+    cw = 1024 / cols;
+  for (let r = 0; r < rows; r++) {
+    // section seam
+    dg.fillStyle = '#b9b7b0';
+    dg.fillRect(0, r * rh, 1024, 3);
+    for (let c = 0; c < cols; c++) {
+      const x = c * cw + 12,
+        y = r * rh + 16,
+        w = cw - 24,
+        h = rh - 32;
+      if (r === 0) {
+        dg.fillStyle = '#2d3a46';
+        dg.fillRect(x + 6, y + 8, w - 12, h - 16);
+        dg.fillStyle = 'rgba(255,255,255,.18)';
+        dg.fillRect(x + 6, y + 8, (w - 12) * 0.35, h - 16);
+        continue;
+      }
+      // raised panel: light top/left bevel, shadow bottom/right
+      dg.fillStyle = '#d8d6cf';
+      dg.fillRect(x, y + h - 5, w, 5);
+      dg.fillRect(x + w - 5, y, 5, h);
+      dg.fillStyle = '#ffffff';
+      dg.fillRect(x, y, w, 4);
+      dg.fillRect(x, y, 4, h);
+    }
+  }
+  const dTex = new THREE.CanvasTexture(dc);
+  dTex.colorSpace = THREE.SRGBColorSpace;
+  dTex.anisotropy = 4;
+  const door = new THREE.Mesh(
+    new THREE.BoxGeometry(doorW, doorH, 0.05),
+    new THREE.MeshStandardMaterial({ map: dTex, roughness: 0.5, metalness: 0.15 }),
+  );
+  door.position.set(0, doorH / 2, -0.12);
+  g.add(door);
+  // white trim round the opening, and a dark eave along the top
+  const trim = new THREE.MeshStandardMaterial({ color: 0xf6f6f2, roughness: 0.6 });
+  for (const sx of [-1, 1]) {
+    const t = new THREE.Mesh(new THREE.BoxGeometry(0.12, doorH + 0.12, 0.06), trim);
+    t.position.set(sx * (doorW / 2 + 0.06), (doorH + 0.12) / 2, 0.02);
+    g.add(t);
+  }
+  const top = new THREE.Mesh(new THREE.BoxGeometry(doorW + 0.24, 0.12, 0.06), trim);
+  top.position.set(0, doorH + 0.06, 0.02);
+  g.add(top);
+  const eave = new THREE.Mesh(
+    new THREE.BoxGeometry(wallW + 0.4, 0.22, 0.5),
+    new THREE.MeshStandardMaterial({ color: 0x3b3f45, roughness: 0.8 }),
+  );
+  eave.position.set(0, wallH + 0.11, 0.05);
+  g.add(eave);
+  g.traverse((m) => m.isMesh && ((m.castShadow = true), (m.receiveShadow = true)));
+  g.position.set(0, 0, z);
+  levelGroup.add(g);
+  // colliders: the door (booms) and the wall either side and above it (thuds)
+  propBox(g, doorW / 2, doorH / 2, 0.05, 0, doorH / 2, -0.12, 'tutor', 'garage');
+  for (const sx of [-1, 1])
+    propBox(
+      g,
+      sideW / 2,
+      wallH / 2,
+      0.1,
+      sx * (doorW / 2 + sideW / 2),
+      wallH / 2,
+      -0.1,
+      'tutor',
+      'wood',
+    );
+  propBox(g, doorW / 2, headH / 2, 0.1, 0, doorH + headH / 2, -0.1, 'tutor', 'wood');
 }
 let recycleTex = null;
 function recycleTexture() {
@@ -2032,6 +2155,7 @@ function resetProj() {
     predict: null,
     hitTutor: false,
     hitDino: false,
+    hitGarage: false,
     dinoDown: false,
     netInside: false,
     phase: 'ready',
@@ -2076,6 +2200,12 @@ function onCollide(e) {
       if (first) state.hitPost = true;
       flash();
     }
+  } else if (other.prop === 'garage') {
+    // the door booms on a real hit, just rattles on a dribbler
+    if (v > 3) {
+      if (!state.hitGarage) neighbourhood.garage();
+      state.hitGarage = true;
+    } else if (v > 0.3) noise(0.08, 500, Math.min(0.4, v * 0.1));
   } else if (other.prop) {
     // clutter: plastic bin booms, wood and rubber knock dully, soft stuff barely makes a sound
     if (v > 0.3) {
