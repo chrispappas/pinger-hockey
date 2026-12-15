@@ -1473,24 +1473,112 @@ function miniStickGeo() {
   miniGeo.computeBoundingBox();
   return miniGeo;
 }
-/** The model stick's finish: wood on the driveway and rink, black composite in the basement.
- *  The menu's stick icons (stickIcon) render with it too, so a new skin (tape etc.) shows up
- *  there by changing it here. */
-function stickSkin(wood) {
-  return wood
-    ? new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: 0.7, side: THREE.DoubleSide })
-    : new THREE.MeshStandardMaterial({
-        color: 0x161616,
-        roughness: 0.95,
-        metalness: 0,
-        side: THREE.DoubleSide,
-      });
+// ---------- Stick skins ----------
+// Each scene's stick finish, plus white tape over the middle 85% of the blade. Everything that draws
+// the model stick (in hand, the basement's spare, the menu icon) goes through stickSkin, so a new
+// skin or tape colour shows up everywhere by changing it here.
+export const SCENE_SKIN = { basement: 'composite', driveway: 'wood', rink: 'carbon' };
+const TAPE = { color: 0xf4f4f0, from: 0.075, to: 0.925 }; // along the blade, heel 0 -> toe 1
+// the blade in the model's own coordinates (see the GLB loader: 1 unit tall, toe along +X): it curves
+// from the heel, where it leaves the shaft, down to the toe; tape position is measured along that chord
+const BLADE = { heel: [-0.056, 0.105], toe: [0.052, 0.006], top: 0.125 };
+let carbonTex = null;
+function carbonTexture() {
+  if (carbonTex) return carbonTex;
+  // 2x2 twill: tows alternate horizontal / vertical in a checkerboard, each with a soft sheen
+  const N = 8,
+    C = 32,
+    c = document.createElement('canvas');
+  c.width = c.height = N * C;
+  const g = c.getContext('2d');
+  for (let i = 0; i < N; i++)
+    for (let j = 0; j < N; j++) {
+      const horiz = (i + j) % 2 === 0,
+        x = i * C,
+        y = j * C,
+        grd = horiz
+          ? g.createLinearGradient(x, y, x, y + C)
+          : g.createLinearGradient(x, y, x + C, y);
+      grd.addColorStop(0, '#111215');
+      grd.addColorStop(0.5, horiz ? '#6a6f78' : '#4a4e56');
+      grd.addColorStop(1, '#111215');
+      g.fillStyle = grd;
+      g.fillRect(x, y, C, C);
+      g.strokeStyle = 'rgba(0,0,0,.55)';
+      g.lineWidth = 1.5;
+      g.strokeRect(x + 0.5, y + 0.5, C - 1, C - 1);
+    }
+  carbonTex = new THREE.CanvasTexture(c);
+  carbonTex.colorSpace = THREE.SRGBColorSpace;
+  carbonTex.wrapS = carbonTex.wrapT = THREE.RepeatWrapping;
+  // the model's UVs run 12/unit across the shaft and 3/unit along it: chunky ~1.5 cm checks both
+  // ways, so the weave still reads at play distance
+  carbonTex.repeat.set(0.7, 2.8);
+  carbonTex.anisotropy = 8;
+  return carbonTex;
+}
+function stickSkin(kind) {
+  const common = { side: THREE.DoubleSide };
+  const mat =
+    kind === 'wood'
+      ? new THREE.MeshStandardMaterial({ ...common, map: woodTexture(), roughness: 0.7 })
+      : kind === 'carbon'
+        ? new THREE.MeshPhysicalMaterial({
+            ...common,
+            map: carbonTexture(),
+            roughness: 0.4,
+            metalness: 0.25,
+            clearcoat: 1,
+            clearcoatRoughness: 0.15,
+          })
+        : new THREE.MeshStandardMaterial({ ...common, color: 0x161616, roughness: 0.95 });
+  return withTape(mat);
+}
+// Tape, painted in the shader from the model-space position: no extra geometry or UVs needed.
+function withTape(mat) {
+  const [hx, hy] = BLADE.heel,
+    [tx, ty] = BLADE.toe,
+    dx = tx - hx,
+    dy = ty - hy,
+    l2 = dx * dx + dy * dy;
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.tapeColor = { value: new THREE.Color(TAPE.color) };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vObj;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying vec3 vObj;\nuniform vec3 tapeColor;\nfloat tapeT; bool onTape;',
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        tapeT = dot(vObj.xy - vec2(${hx.toFixed(4)}, ${hy.toFixed(4)}), vec2(${dx.toFixed(4)}, ${dy.toFixed(4)})) / ${l2.toFixed(6)};
+        onTape = vObj.y < ${BLADE.top.toFixed(3)} && tapeT > ${TAPE.from.toFixed(3)} && tapeT < ${TAPE.to.toFixed(3)};
+        if (onTape) {
+          // overlapping wraps: a faint darker seam every turn
+          float seam = smoothstep(0.0, 0.08, abs(fract(tapeT * 22.0) - 0.5) - 0.42);
+          diffuseColor.rgb = tapeColor * (0.93 - 0.12 * seam);
+        }`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        '#include <roughnessmap_fragment>\nif (onTape) roughnessFactor = 0.9;',
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        '#include <metalnessmap_fragment>\nif (onTape) metalnessFactor = 0.0;',
+      );
+  };
+  mat.customProgramCacheKey = () => 'tape';
+  return mat;
 }
 function buildModelStick() {
   const s = L.id === 'basement' ? 0.45 : 1,
-    wood = L.id !== 'basement',
+    wood = L.id !== 'basement', // full-size stick (wood or carbon) vs the basement mini-stick
     len = 1.6 * (wood ? 1 : 0.9); // mini: near full-size blade, shaft cut short below
-  const mat = stickSkin(wood);
+  const mat = stickSkin(SCENE_SKIN[L.id]);
   // mini-stick: same blade & shaft scaled down, then the shaft (above the blade) cut shorter still
   const geo = wood ? stickGeo : miniStickGeo();
   const mesh = new THREE.Mesh(geo, mat);
@@ -1511,12 +1599,12 @@ function buildModelStick() {
   };
   stickRest(true);
 }
-/** A picture of the mini-stick (wood, or the basement's black composite) as a righty holds it (shaft leaning left, toe to the right),
+/** A picture of the mini-stick in a skin (SCENE_SKIN) as a righty holds it (shaft leaning left, toe to the right),
  *  rendered once per page load on its own small canvas (a few ms, then the context is freed),
  *  with the same skin as the stick in hand. Resolves to a PNG data URL. */
 const iconUrls = {};
-export function stickIcon(wood = true) {
-  return (iconUrls[+wood] ||= stickReady.then(() => {
+export function stickIcon(kind = 'wood') {
+  return (iconUrls[kind] ||= stickReady.then(() => {
     const W = 160,
       r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     r.setSize(W, W);
@@ -1527,7 +1615,7 @@ export function stickIcon(wood = true) {
     const key = new THREE.DirectionalLight(0xffffff, 2.2);
     key.position.set(1, 2, 3);
     sc.add(key);
-    const mesh = new THREE.Mesh(miniStickGeo(), stickSkin(wood));
+    const mesh = new THREE.Mesh(miniStickGeo(), stickSkin(kind));
     mesh.rotation.set(0.25, 0, 0.6); // lean the shaft left, tip the blade face toward us a little
     const g = new THREE.Group();
     g.add(mesh);
@@ -2452,15 +2540,7 @@ function buildSpareStick() {
   }
   const len = 1.6 * 0.9,
     geo = miniStickGeo();
-  const mesh = new THREE.Mesh(
-    geo,
-    new THREE.MeshStandardMaterial({
-      color: 0x161616,
-      roughness: 0.95,
-      metalness: 0,
-      side: THREE.DoubleSide,
-    }),
-  );
+  const mesh = new THREE.Mesh(geo, stickSkin('composite'));
   mesh.scale.set(len, len, len);
   mesh.castShadow = true;
   // collider from the model's bounds: a thin shaft box plus the blade. The body's origin is its centre

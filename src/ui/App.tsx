@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { LEVELS } from '../game/levels';
-import { rebuildStick, stickIcon } from '../game/engine';
+import { rebuildStick, SCENE_SKIN, stickIcon } from '../game/engine';
 import { install, installable } from '../install';
 import wpgLogo from '../assets/wpg-logo.svg?url';
 import { S, type Hand, type MenuTab } from '../store';
@@ -117,8 +117,8 @@ function Card() {
 function StickIcon({ flip = false }: { flip?: boolean }) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
-    stickIcon().then(setSrc);
-  }, []);
+    stickIcon(SCENE_SKIN[currentScene()]).then(setSrc);
+  }, [S.level.value]);
   return src ? <img class={`stick${flip ? ' flip' : ''}`} src={src} alt="" /> : null;
 }
 
