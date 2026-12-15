@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import stickUrl from '../assets/hockey_stick.glb?url';
 import glassUrl from '../assets/window-break.mp3?url';
 import catUrl from '../assets/cat-scream.mp3?url';
@@ -1943,6 +1944,65 @@ function buildBasementCorner() {
     'tutor',
   );
   cb.prop = 'wood';
+  buildTv(back, (side + right) / 2, h);
+}
+let screenEnvTex = null;
+function screenEnv() {
+  if (!screenEnvTex) {
+    const pm = new THREE.PMREMGenerator(renderer);
+    screenEnvTex = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    pm.dispose();
+  }
+  return screenEnvTex;
+}
+// A 55" flat-screen on the back wall, centred in the alcove (right of the net), top ~35 cm under
+// the ceiling, tilted down a little on its mount. Off: a glossy black panel. Balls bounce off it.
+function buildTv(wallZ, cx, ceilH) {
+  const W = 1.23, // 55" 16:9 panel (1.21 x 0.68 m picture) plus a thin bezel
+    H = 0.71,
+    T = 0.045,
+    tilt = 0.14, // ~8° down
+    top = ceilH - 0.35,
+    // bottom edge 6 cm off the wall on the mount, the top leaning out so the screen faces down
+    cy = top - (H / 2) * Math.cos(tilt),
+    cz = wallZ + 0.06 + T / 2 + (H / 2) * Math.sin(tilt);
+  const g = new THREE.Group();
+  g.position.set(cx, cy, cz);
+  g.rotation.x = tilt; // top out from the wall, face looking down into the room
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(W, H, T),
+    new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.5, metalness: 0.3 }),
+  );
+  body.castShadow = true;
+  const screen = new THREE.Mesh(
+    new THREE.PlaneGeometry(W - 0.02, H - 0.02),
+    new THREE.MeshPhysicalMaterial({
+      color: 0x050506,
+      roughness: 0.08,
+      metalness: 0,
+      clearcoat: 1,
+      clearcoatRoughness: 0.04,
+      reflectivity: 0.6,
+      envMap: screenEnv(), // a soft generic room to reflect, so the gloss reads
+      envMapIntensity: 0.35,
+    }),
+  );
+  screen.position.z = T / 2 + 0.001;
+  // wall mount: a short dark arm from the wall to the back of the set
+  const arm = new THREE.Mesh(
+    new THREE.BoxGeometry(0.3, 0.2, 0.06),
+    new THREE.MeshStandardMaterial({ color: 0x222224, roughness: 0.6 }),
+  );
+  arm.position.set(cx, top - 0.2, wallZ + 0.03);
+  g.add(body, screen);
+  levelGroup.add(g, arm);
+  const b = addStatic(
+    new CANNON.Box(new CANNON.Vec3(W / 2, H / 2, T / 2)),
+    new CANNON.Vec3(cx, cy, cz),
+    'plastic',
+    new CANNON.Quaternion().setFromEuler(tilt, 0, 0),
+  );
+  b.prop = 'wood';
 }
 // ---------- Rink: NHL dimensions, goal line at z = 0 ----------
 // End boards 11 ft behind the goal line, 85 ft wide, 28 ft corner radius. Boards are 42 in high
