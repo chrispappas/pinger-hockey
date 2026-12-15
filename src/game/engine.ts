@@ -1262,6 +1262,7 @@ new GLTFLoader().load(
     if (L && levelGroup) {
       if (stick) levelGroup.remove(stick.g);
       buildStick();
+      if (L.id === 'basement') buildSpareStick();
     }
   },
   () => {},
@@ -1369,6 +1370,22 @@ function updateStick() {
   if (stick.shaftPivot) stick.shaftPivot.scale.y = len;
 }
 
+let miniGeo = null;
+function miniStickGeo() {
+  if (miniGeo) return miniGeo;
+  miniGeo = stickGeo.clone();
+  const p = miniGeo.attributes.position,
+    top = 0.13,
+    k = 0.6;
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    if (y > top) p.setY(i, top + (y - top) * k);
+  }
+  p.needsUpdate = true;
+  miniGeo.computeVertexNormals();
+  miniGeo.computeBoundingBox();
+  return miniGeo;
+}
 function buildModelStick() {
   const s = L.id === 'basement' ? 0.45 : 1,
     wood = L.id !== 'basement',
@@ -1382,20 +1399,7 @@ function buildModelStick() {
         side: THREE.DoubleSide,
       });
   // mini-stick: same blade & shaft scaled down, then the shaft (above the blade) cut shorter still
-  let geo = stickGeo;
-  if (!wood) {
-    geo = stickGeo.clone();
-    const p = geo.attributes.position,
-      top = 0.13,
-      k = 0.6;
-    for (let i = 0; i < p.count; i++) {
-      const y = p.getY(i);
-      if (y > top) p.setY(i, top + (y - top) * k);
-    }
-    p.needsUpdate = true;
-    geo.computeVertexNormals();
-    geo.computeBoundingBox();
-  }
+  const geo = wood ? stickGeo : miniStickGeo();
   const mesh = new THREE.Mesh(geo, mat);
   mesh.scale.set(len * HS(), len, len);
   mesh.castShadow = true;
@@ -1524,36 +1528,59 @@ function buildTutor() {
 function buildClutter() {
   const W = L.goalW / 2,
     D = L.goalD;
-  // soccer ball behind the net, left: white panels with black pentagon spots
+  // soccer ball behind the net, left: classic white ball with black pentagons. The pentagons sit on
+  // the 12 vertices of an icosahedron; each face of a finely subdivided sphere is coloured by whether
+  // it falls inside one (a pentagon with corners pointing at the neighbouring vertices).
   {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 128;
-    const g = c.getContext('2d');
-    g.fillStyle = '#f4f4f4';
-    g.fillRect(0, 0, 256, 128);
-    g.fillStyle = '#1a1a1a';
-    const spot = (x, y, r) => {
-      g.beginPath();
-      for (let k = 0; k < 5; k++) {
-        const a = (k / 5) * Math.PI * 2 - Math.PI / 2;
-        g.lineTo(x + Math.cos(a) * r * 1.6, y + Math.sin(a) * r);
-      }
-      g.fill();
-    };
-    for (let i = 0; i < 5; i++) {
-      spot(i * 51 + 10, 30, 12);
-      spot(i * 51 + 35, 98, 12);
-    }
-    spot(128, 4, 30);
-    spot(128, 124, 30);
-    const tx = new THREE.CanvasTexture(c);
-    tx.colorSpace = THREE.SRGBColorSpace;
     const r = 0.11,
       pos = new THREE.Vector3(-W - 0.35, r, -D - 0.25);
+    const ico = new THREE.IcosahedronGeometry(1, 0),
+      ip = ico.attributes.position,
+      verts = [];
+    for (let i = 0; i < ip.count; i++) {
+      const v = new THREE.Vector3().fromBufferAttribute(ip, i).normalize();
+      if (!verts.some((u) => u.distanceToSquared(v) < 1e-6)) verts.push(v);
+    }
+    const geo = new THREE.IcosahedronGeometry(r, 5).toNonIndexed(),
+      gp = geo.attributes.position,
+      col = new Float32Array(gp.count * 3),
+      c = new THREE.Vector3(),
+      a = new THREE.Vector3(),
+      b = new THREE.Vector3();
+    const inPentagon = (d) => {
+      // nearest vertex, then a pentagon of ~0.36 rad circumradius in that vertex's tangent plane
+      let best = verts[0],
+        bd = -2;
+      for (const v of verts) {
+        const t = v.dot(d);
+        if (t > bd) ((bd = t), (best = v));
+      }
+      const ang = Math.acos(Math.min(1, bd));
+      if (ang > 0.37) return false;
+      // reference direction: towards one neighbouring vertex (neighbours are 63.4° away)
+      const nb = verts.find((v) => v !== best && Math.abs(v.dot(best) - 0.4472) < 0.01);
+      a.copy(nb).addScaledVector(best, -nb.dot(best)).normalize();
+      b.crossVectors(best, a);
+      const x = d.dot(a),
+        y = d.dot(b),
+        phi = Math.atan2(y, x),
+        sector = (2 * Math.PI) / 5,
+        local = (((phi % sector) + sector) % sector) - sector / 2;
+      // inside a regular pentagon: apothem / cos(angle from the edge normal)
+      return ang < (0.36 * Math.cos(Math.PI / 5)) / Math.cos(local);
+    };
+    for (let i = 0; i < gp.count; i += 3) {
+      c.set(0, 0, 0);
+      for (let k = 0; k < 3; k++) c.add(a.fromBufferAttribute(gp, i + k));
+      const dark = inPentagon(c.normalize().clone());
+      for (let k = 0; k < 3; k++)
+        col.set(dark ? [0.03, 0.03, 0.03] : [0.92, 0.92, 0.9], (i + k) * 3);
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.computeVertexNormals();
     const ball = new THREE.Mesh(
-      new THREE.SphereGeometry(r, 32, 20),
-      new THREE.MeshStandardMaterial({ map: tx, roughness: 0.55 }),
+      geo,
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45 }),
     );
     ball.position.copy(pos);
     ball.rotation.set(0.4, 1.1, 0.2);
@@ -1600,26 +1627,32 @@ function buildClutter() {
     sock.receiveShadow = true;
     levelGroup.add(sock);
   }
-  // a spare mini-stick dropped off to the side, past the left post
-  {
-    const red = new THREE.MeshStandardMaterial({ color: 0xc8202a, roughness: 0.6 }),
-      tape = new THREE.MeshStandardMaterial({ color: 0x1b1b1b, roughness: 0.95 }),
-      g = new THREE.Group();
-    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.02, 0.026), red);
-    shaft.position.set(0.31, 0.013, 0);
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.012, 0.05), tape);
-    blade.position.set(-0.06, 0.006, 0.02);
-    blade.rotation.y = -0.35;
-    const knob = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.024, 0.03), tape);
-    knob.position.set(0.6, 0.013, 0);
-    for (const m of [shaft, blade, knob]) {
-      m.castShadow = true;
-      g.add(m);
-    }
-    g.position.set(-W - 0.55, 0, 0.15);
-    g.rotation.y = 2.2;
-    levelGroup.add(g);
-  }
+  buildSpareStick();
+}
+// a spare mini-stick, the same model and finish as the one in hand, dropped past the left post
+let spareStick = null;
+function buildSpareStick() {
+  if (!stickGeo || L.id !== 'basement') return;
+  if (spareStick) levelGroup.remove(spareStick);
+  const mesh = new THREE.Mesh(
+    miniStickGeo(),
+    new THREE.MeshStandardMaterial({
+      color: 0x161616,
+      roughness: 0.95,
+      metalness: 0,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const len = 1.6 * 0.9;
+  mesh.scale.set(len, len, len);
+  mesh.rotation.x = -Math.PI / 2; // shaft along the floor, blade lying flat
+  mesh.castShadow = true;
+  const g = new THREE.Group();
+  g.add(mesh);
+  g.position.set(-L.goalW / 2 - 0.3, 0.012, -0.15);
+  g.rotation.y = 0.5;
+  levelGroup.add(g);
+  spareStick = g;
 }
 function buildDino() {
   const green = new THREE.MeshStandardMaterial({ color: 0x3fbf4f, roughness: 0.45 }),
