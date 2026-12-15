@@ -1,0 +1,2625 @@
+// @ts-nocheck -- the simulation core is ported verbatim from the original single-file game and
+// is not yet typed; the data, store and UI modules around it are strict TypeScript.
+import * as THREE from 'three';
+import * as CANNON from 'cannon-es';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import stickUrl from '../assets/hockey_stick.glb?url';
+import glassUrl from '../assets/window-break.mp3?url';
+import catUrl from '../assets/cat-scream.mp3?url';
+import logoUrl from '../assets/wpg-logo.svg?url';
+import { LEVELS } from './levels';
+import { CARDS, pick, softPost } from './cards';
+import { S } from '../store';
+
+const CLIPS = { glass: glassUrl, cat: catUrl };
+const stage = document.getElementById('stage');
+
+// ---------- Renderer / scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+stage.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.05, 100);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x664444, 1.1));
+const key = new THREE.DirectionalLight(0xffffff, 2.4);
+key.position.set(2.5, 6, 4);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 0.5, far: 20 });
+key.shadow.bias = -0.0005;
+key.shadow.radius = 4;
+scene.add(key);
+const rim = new THREE.DirectionalLight(0xffeedd, 1.2);
+rim.position.set(-3, 3, -5);
+scene.add(rim);
+
+// ---------- Physics ----------
+const STEP = 1 / 960; // small step so a 34 m/s puck can't skip past a post
+const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.81, 0) });
+world.allowSleep = false;
+world.defaultContactMaterial.contactEquationStiffness = 1e8;
+const M = {};
+for (const n of ['ball', 'puck', 'carpet', 'asphalt', 'metal', 'net', 'tutor', 'plastic'])
+  M[n] = new CANNON.Material(n);
+const cm = (a, b, friction, restitution) =>
+  world.addContactMaterial(
+    new CANNON.ContactMaterial(M[a], M[b], {
+      friction,
+      restitution,
+      contactEquationStiffness: 1e8,
+      contactEquationRelaxation: 3,
+    }),
+  );
+cm('ball', 'carpet', 0.6, 0.42);
+cm('ball', 'asphalt', 0.5, 0.72);
+cm('puck', 'carpet', 0.55, 0.08);
+cm('puck', 'asphalt', 0.18, 0.22);
+cm('ball', 'metal', 0.1, 0.78);
+cm('puck', 'metal', 0.12, 0.55);
+cm('ball', 'tutor', 0.4, 0.45);
+cm('puck', 'tutor', 0.3, 0.3);
+cm('ball', 'plastic', 0.4, 0.5);
+cm('plastic', 'carpet', 0.7, 0.1);
+cm('ball', 'net', 0.9, 0.04);
+cm('puck', 'net', 0.9, 0.02);
+// rolling/sliding resistance per surface (cannon has no rolling friction)
+const ROLL = { ball: { carpet: 2.2, asphalt: 0.35 }, puck: { carpet: 3.5, asphalt: 0.25 } };
+
+// ---------- Textures ----------
+// generated once per surface and reused for the rest of the session (cracks/specks stay put)
+const texCache = {};
+function floorTexture(kind) {
+  return (texCache[kind] ||= makeFloorTexture(kind));
+}
+function makeFloorTexture(kind) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 1024;
+  const g = c.getContext('2d');
+  const base = kind === 'carpet' ? [70, 58, 92] : [58, 60, 66];
+  g.fillStyle = `rgb(${base})`;
+  g.fillRect(0, 0, 1024, 1024);
+  const img = g.getImageData(0, 0, 1024, 1024),
+    d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const n = (Math.random() - 0.5) * (kind === 'carpet' ? 38 : 60);
+    const s = kind === 'asphalt' && Math.random() < 0.02 ? 60 : 0;
+    d[i] += n + s;
+    d[i + 1] += n + s;
+    d[i + 2] += n + s;
+  }
+  g.putImageData(img, 0, 0);
+  if (kind === 'asphalt') {
+    g.strokeStyle = 'rgba(20,20,20,.6)';
+    g.lineWidth = 3;
+    for (let k = 0; k < 5; k++) {
+      g.beginPath();
+      let x = Math.random() * 1024,
+        y = Math.random() * 1024;
+      g.moveTo(x, y);
+      for (let j = 0; j < 8; j++) {
+        x += (Math.random() - 0.5) * 90;
+        y += (Math.random() - 0.5) * 90;
+        g.lineTo(x, y);
+      }
+      g.stroke();
+    }
+  }
+  // radial alpha fade so the floor "floats" on the gradient
+  const a = document.createElement('canvas');
+  a.width = a.height = 1024;
+  const ag = a.getContext('2d');
+  const rg = ag.createRadialGradient(512, 512, 120, 512, 512, 512);
+  rg.addColorStop(0, '#fff');
+  rg.addColorStop(0.55, '#fff');
+  rg.addColorStop(1, '#000');
+  ag.fillStyle = rg;
+  ag.fillRect(0, 0, 1024, 1024);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return { map: t, alphaMap: new THREE.CanvasTexture(a) };
+}
+function netTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.strokeStyle = '#fff';
+  g.lineWidth = 3;
+  g.beginPath();
+  g.moveTo(0, 0);
+  g.lineTo(64, 64);
+  g.moveTo(64, 0);
+  g.lineTo(0, 64);
+  g.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+// ---------- Audio (synthesized) ----------
+let ac = null;
+const audio = () => {
+  if (!ac) {
+    try {
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+    } catch {}
+  }
+  if (ac?.state === 'suspended') ac.resume();
+  return ac;
+};
+function dullPing(vol) {
+  // back centre bar: lower, shorter, damped ring
+  const a = audio();
+  if (!a || S.muted.value) return;
+  const t = a.currentTime;
+  const out = a.createGain();
+  out.gain.value = Math.min(1, vol) * 0.45;
+  out.connect(a.destination);
+  [
+    [720, 1, 0.35],
+    [2.3 * 720, 0.4, 0.18],
+    [4.1 * 720, 0.15, 0.08],
+  ].forEach(([f, amp, dur]) => {
+    const o = a.createOscillator(),
+      g = a.createGain();
+    o.type = 'sine';
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(amp, t + 0.002);
+    g.gain.exponentialRampToValueAtTime(1e-4, t + dur);
+    o.connect(g).connect(out);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  });
+  noise(0.05, 900, vol * 0.5);
+}
+// driveway misses: the puck sails off into the neighbourhood
+function osc(type, f0, pts, dur, vol, filt) {
+  // pts: [[t,freq],...] glide; vibrato via LFO
+  const a = audio();
+  if (!a || S.muted.value) return;
+  const t = a.currentTime;
+  const o = a.createOscillator();
+  o.type = type;
+  o.frequency.setValueAtTime(f0, t);
+  pts.forEach(([dt, f]) => o.frequency.linearRampToValueAtTime(f, t + dt));
+  const lfo = a.createOscillator(),
+    lg = a.createGain();
+  lfo.frequency.value = 6.5;
+  lg.gain.value = f0 * 0.03;
+  lfo.connect(lg).connect(o.frequency);
+  const g = a.createGain();
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(vol, t + 0.06);
+  g.gain.setValueAtTime(vol, t + dur * 0.7);
+  g.gain.exponentialRampToValueAtTime(1e-4, t + dur);
+  let node = o;
+  (filt || []).forEach(([fq, q]) => {
+    const b = a.createBiquadFilter();
+    b.type = 'bandpass';
+    b.frequency.value = fq;
+    b.Q.value = q;
+    node.connect(b);
+    node = b;
+  });
+  node.connect(g).connect(a.destination);
+  o.start(t);
+  lfo.start(t);
+  o.stop(t + dur + 0.05);
+  lfo.stop(t + dur + 0.05);
+}
+// recorded clips (Pixabay, free use), decoded on first use; synth falls back until ready
+const clipBuf = {};
+function playClip(name, vol = 0.8) {
+  const a = audio();
+  if (!a || S.muted.value) return false;
+  if (!clipBuf[name]) {
+    clipBuf[name] = 'loading';
+    fetch(CLIPS[name])
+      .then((r) => r.arrayBuffer())
+      .then((d) => a.decodeAudioData(d))
+      .then(
+        (b) => (clipBuf[name] = b),
+        () => delete clipBuf[name],
+      );
+    return false;
+  }
+  if (clipBuf[name] === 'loading') return false;
+  const s = a.createBufferSource(),
+    g = a.createGain();
+  s.buffer = clipBuf[name];
+  g.gain.value = vol;
+  s.connect(g).connect(a.destination);
+  s.start();
+  return true;
+}
+function warmClips() {
+  for (const k of Object.keys(CLIPS)) if (!clipBuf[k]) playClip(k, 0);
+}
+const neighbourhood = {
+  glass() {
+    if (playClip('glass', 0.9)) return;
+    noise(0.05, 3000, 0.7, 'highpass');
+    for (let i = 0; i < 14; i++)
+      setTimeout(
+        () => {
+          ping(0.05 + Math.random() * 0.12);
+          noise(0.04, 5000 + Math.random() * 4000, 0.25, 'highpass');
+        },
+        40 + Math.random() * 700,
+      );
+  },
+  scream() {
+    for (const [fq, q] of [
+      [1100, 4],
+      [2600, 6],
+    ])
+      osc(
+        'sawtooth',
+        900,
+        [
+          [0.15, 1250],
+          [1.0, 1150],
+          [1.4, 800],
+        ],
+        1.4,
+        0.35,
+        [[fq, q]],
+      );
+  },
+  cat() {
+    if (playClip('cat', 0.8)) return;
+    osc(
+      'sawtooth',
+      420,
+      [
+        [0.25, 780],
+        [0.7, 900],
+        [1.1, 520],
+      ],
+      1.2,
+      0.3,
+      [[900, 3]],
+    );
+    osc(
+      'square',
+      420,
+      [
+        [0.25, 780],
+        [0.7, 900],
+        [1.1, 520],
+      ],
+      1.2,
+      0.04,
+    );
+  },
+  garage() {
+    noise(0.04, 2500, 0.5);
+    [
+      [62, 1, 2],
+      [97, 0.6, 1.6],
+      [151, 0.4, 1.2],
+      [233, 0.25, 0.8],
+    ].forEach(([f, amp, dur]) => osc('sine', f, [], dur, amp * 0.6));
+    noise(1.2, 300, 0.35);
+  },
+  can() {
+    noise(0.12, 220, 0.9);
+    osc('sine', 110, [[0.2, 80]], 0.3, 0.5);
+  },
+};
+function missReaction() {
+  // only big misses reach the neighbourhood: well over the bar (glass more likely) or far wide
+  if (!state.planeAt) return;
+  const high = state.planeY > L.goalH + 0.4,
+    wide = Math.abs(state.planeX) > L.goalW / 2 + 0.6;
+  if (!high && !wide) return;
+  if (Math.random() < (high ? 0.35 : 0.15)) {
+    neighbourhood.glass();
+    return;
+  }
+  const pick = ['scream', 'cat', 'garage', 'can', null][Math.floor(Math.random() * 5)];
+  if (pick) neighbourhood[pick]();
+}
+function swish(vol) {
+  // soft airy brush: slow swell, gentle fade, highs only (no transient)
+  const a = audio();
+  if (!a || S.muted.value) return;
+  const t = a.currentTime,
+    dur = 0.35;
+  const b = a.createBuffer(1, Math.ceil(a.sampleRate * dur), a.sampleRate),
+    d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const s = a.createBufferSource();
+  s.buffer = b;
+  const hp = a.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 2500;
+  const lp = a.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(9000, t);
+  lp.frequency.linearRampToValueAtTime(5000, t + dur);
+  const g = a.createGain();
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(vol, t + 0.07);
+  g.gain.exponentialRampToValueAtTime(1e-4, t + dur);
+  s.connect(hp).connect(lp).connect(g).connect(a.destination);
+  s.start(t);
+  s.stop(t + dur);
+}
+function ping(vol) {
+  // metal post: inharmonic partials, long ring
+  const a = audio();
+  if (!a || S.muted.value) return;
+  const t = a.currentTime;
+  const out = a.createGain();
+  out.gain.value = Math.min(1, vol) * 0.5;
+  out.connect(a.destination);
+  [
+    [1870, 1, 1.6],
+    [2.76 * 1870, 0.5, 0.9],
+    [5.4 * 1870, 0.28, 0.5],
+    [8.93 * 1870, 0.15, 0.25],
+    [1870 * 1.004, 0.6, 1.5],
+  ].forEach(([f, amp, dur]) => {
+    const o = a.createOscillator(),
+      g = a.createGain();
+    o.type = 'sine';
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(amp, t + 0.002);
+    g.gain.exponentialRampToValueAtTime(1e-4, t + dur);
+    o.connect(g).connect(out);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  });
+  noise(0.03, 6000, vol * 0.6, 'highpass');
+}
+function noise(dur, freq, vol, type = 'lowpass') {
+  const a = audio();
+  if (!a || S.muted.value) return;
+  const t = a.currentTime;
+  const b = a.createBuffer(1, Math.ceil(a.sampleRate * dur), a.sampleRate),
+    d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2;
+  const s = a.createBufferSource();
+  s.buffer = b;
+  const f = a.createBiquadFilter();
+  f.type = type;
+  f.frequency.value = freq;
+  const g = a.createGain();
+  g.gain.value = Math.min(1, vol);
+  s.connect(f).connect(g).connect(a.destination);
+  s.start(t);
+}
+// tarp stretched on a frame: a deep, hollow drum THUMP (pitch-dropping sine + body tone + muffled slap)
+function drumThump(vol) {
+  const a = audio();
+  if (!a || S.muted.value) return;
+  const t = a.currentTime;
+  const out = a.createGain();
+  out.gain.value = vol;
+  out.connect(a.destination);
+  for (const [f0, f1, amp, dur] of [
+    [130, 48, 1, 0.55],
+    [88, 70, 0.45, 0.7],
+    [210, 120, 0.18, 0.2],
+  ]) {
+    const o = a.createOscillator(),
+      g = a.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.6);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(amp, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(1e-4, t + dur);
+    o.connect(g).connect(out);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+  noise(0.06, 400, vol * 0.5);
+}
+// referee's pea whistle: bright tone with a fast trill (the pea rattling), plus breath noise
+let whistleAt = 0;
+function whistle() {
+  const a = audio();
+  whistleAt = performance.now();
+  if (!a || S.muted.value) return;
+  const t = a.currentTime,
+    d = 0.7;
+  const o = a.createOscillator(),
+    lfo = a.createOscillator(),
+    lg = a.createGain(),
+    g = a.createGain();
+  o.type = 'sine';
+  o.frequency.value = 2900;
+  lfo.frequency.value = 28;
+  lg.gain.value = 160;
+  lfo.connect(lg).connect(o.frequency);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(0.22, t + 0.03);
+  g.gain.setValueAtTime(0.22, t + d - 0.12);
+  g.gain.exponentialRampToValueAtTime(1e-4, t + d);
+  o.connect(g).connect(a.destination);
+  o.start(t);
+  lfo.start(t);
+  o.stop(t + d + 0.05);
+  lfo.stop(t + d + 0.05);
+  noise(d, 5000, 0.08, 'highpass');
+}
+function horn() {
+  const a = audio();
+  if (!a || S.muted.value || !S.hornOn.value) return;
+  const t = a.currentTime;
+  const g = a.createGain();
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(0.12, t + 0.05);
+  g.gain.setValueAtTime(0.12, t + 1.1);
+  g.gain.exponentialRampToValueAtTime(1e-4, t + 1.6);
+  const f = a.createBiquadFilter();
+  f.type = 'lowpass';
+  f.frequency.value = 1600;
+  f.connect(g).connect(a.destination);
+  [174.6, 220, 261.6, 349.2].forEach((fr) => {
+    const o = a.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.value = fr;
+    o.connect(f);
+    o.start(t);
+    o.stop(t + 1.7);
+  });
+}
+let hintT;
+function hideHint(ms) {
+  clearTimeout(hintT);
+  hintT = setTimeout(() => {
+    const h = document.getElementById('hint');
+    h.style.opacity = 0;
+    setTimeout(() => (h.style.display = 'none'), 400);
+  }, ms);
+}
+function nudgeHint() {
+  const h = document.getElementById('hint');
+  h.style.display = '';
+  h.style.opacity = 1;
+  hideHint(1000);
+  h.animate(
+    [{ transform: 'translateX(-8px)' }, { transform: 'translateX(8px)' }, { transform: 'none' }],
+    { duration: 250 },
+  );
+}
+const sfx = {
+  shot(kind, v, slap) {
+    noise(0.06, kind === 'puck' ? 2500 : 1200, 0.25 + v * 0.02);
+    if (kind === 'puck') noise(0.02, 800, 0.5);
+    if (slap) {
+      noise(0.09, 3500, 0.9, 'highpass');
+      noise(0.12, 220, 0.9);
+    }
+  },
+  surface(kind, floor, v) {
+    if (v < 0.4) return;
+    noise(
+      kind === 'puck' ? 0.025 : 0.05,
+      floor === 'carpet' ? 500 : kind === 'puck' ? 2200 : 1100,
+      Math.min(0.6, v * 0.08),
+    );
+  },
+  thunk(v) {
+    if (v < 0.3) return;
+    noise(0.12, 180, Math.min(0.8, v * 0.09));
+    noise(0.03, 900, Math.min(0.3, v * 0.03));
+  },
+  net(v) {
+    if (v < 0.3) return;
+    swish(0.025 + 0.07 * Math.min(1, v / 20));
+  }, // basketball swish
+};
+
+// NHL net (kept for a later level), built to regulation proportions (metres): 72"×48" interior mouth, 2⅜" red front
+// pipe; white rear frame: base flares to an 88" rear span 40" deep with 18" corner radii, a D-shaped top
+// shelf 18.5" back, and a padded centre spine; off-white 1⅝" mesh with a 6" skirt along the base.
+const NHL = {
+  W: 1.8288,
+  H: 1.2192,
+  D: 1.016,
+  rearW: 2.2352,
+  cornerR: 0.4572,
+  shelf: 0.4699,
+  pipe: 0.0603 / 2,
+  mesh: 0.0413,
+  skirt: 0.1524,
+};
+let netBack = null; // (x,y) -> z of the back mesh, for the in-net containment
+function buildPipeNet() {
+  const P = (x, y, z) => new THREE.Vector3(x, y, z),
+    r = NHL.pipe,
+    rr = 0.02;
+  const X = NHL.W / 2 + r,
+    Y = NHL.H + r,
+    D = NHL.D,
+    RX = NHL.rearW / 2,
+    CR = NHL.cornerR,
+    rc = 0.16; // pipe centre lines
+  const red = new THREE.MeshStandardMaterial({ color: 0xc8102e, metalness: 0.2, roughness: 0.3 });
+  const white = new THREE.MeshStandardMaterial({ color: 0xf5f5f5, metalness: 0.1, roughness: 0.4 });
+  const canvas = new THREE.MeshStandardMaterial({
+    color: 0xeaeaea,
+    roughness: 0.85,
+    side: THREE.DoubleSide,
+  });
+  const mouth = new THREE.CurvePath();
+  mouth.add(new THREE.LineCurve3(P(-X, 0, 0), P(-X, Y - rc, 0)));
+  mouth.add(new THREE.QuadraticBezierCurve3(P(-X, Y - rc, 0), P(-X, Y, 0), P(-X + rc, Y, 0)));
+  mouth.add(new THREE.LineCurve3(P(-X + rc, Y, 0), P(X - rc, Y, 0)));
+  mouth.add(new THREE.QuadraticBezierCurve3(P(X - rc, Y, 0), P(X, Y, 0), P(X, Y - rc, 0)));
+  mouth.add(new THREE.LineCurve3(P(X, Y - rc, 0), P(X, 0, 0)));
+  // base: flare back and out from each post to the rear span, 18" corners, straight rear rail
+  const by = rr,
+    base = new THREE.CurvePath();
+  base.add(new THREE.LineCurve3(P(-X, by, 0), P(-RX, by, -(D - CR))));
+  base.add(
+    new THREE.QuadraticBezierCurve3(P(-RX, by, -(D - CR)), P(-RX, by, -D), P(-RX + CR, by, -D)),
+  );
+  base.add(new THREE.LineCurve3(P(-RX + CR, by, -D), P(RX - CR, by, -D)));
+  base.add(
+    new THREE.QuadraticBezierCurve3(P(RX - CR, by, -D), P(RX, by, -D), P(RX, by, -(D - CR))),
+  );
+  base.add(new THREE.LineCurve3(P(RX, by, -(D - CR)), P(X, by, 0)));
+  const wt = X - rc,
+    kt = NHL.shelf / 0.75;
+  const top = new THREE.CubicBezierCurve3(
+    P(-wt, Y, 0),
+    P(-wt * 0.8, Y, -kt),
+    P(wt * 0.8, Y, -kt),
+    P(wt, Y, 0),
+  );
+  const spine = new THREE.QuadraticBezierCurve3(
+    top.getPoint(0.5),
+    P(0, Y * 0.35, -D * 0.98),
+    P(0, by, -D),
+  );
+  const pipe = (c, seg, rad, mat) => {
+    const m = new THREE.Mesh(new THREE.TubeGeometry(c, seg, rad, 16, false), mat);
+    m.castShadow = true;
+    levelGroup.add(m);
+  };
+  pipe(mouth, 160, r, red);
+  pipe(base, 140, rr, white);
+  pipe(top, 60, rr, white);
+  pipe(spine, 24, rr, white);
+  pipe(spine, 24, 0.045, canvas); // padded spine
+  for (let i = 0; i < 6; i++)
+    pipeCyl(spine.getPoint(i / 6), spine.getPoint((i + 1) / 6), 0.045, 'isSpine');
+  // physics: red posts + crossbar ring; white base thunks
+  const cyl = (a, b, rad, flag) => {
+    const len = a.distanceTo(b),
+      mid = a.clone().add(b).multiplyScalar(0.5);
+    const q = new THREE.Quaternion().setFromUnitVectors(P(0, 1, 0), b.clone().sub(a).normalize());
+    addStatic(
+      new CANNON.Cylinder(rad, rad, len, 12),
+      new CANNON.Vec3(mid.x, mid.y, mid.z),
+      'metal',
+      new CANNON.Quaternion(q.x, q.y, q.z, q.w),
+    )[flag] = true;
+  };
+  for (let i = 0; i < 24; i++) {
+    const [a, b] = puckIron(mouth.getPoint(i / 24), mouth.getPoint((i + 1) / 24));
+    cyl(a, b, r, 'isFrame');
+  }
+  for (let i = 0; i < 20; i++)
+    cyl(base.getPoint(i / 20), base.getPoint((i + 1) / 20), rr + 0.01, 'isBase');
+  // mesh between hoops (+ roof), and a 6" opaque skirt standing on the base rail
+  const surface = (A, B, nu, nv, mat, repU, phys = true) => {
+    const pos = [],
+      uv = [],
+      idx = [];
+    for (let i = 0; i <= nu; i++) {
+      const t = i / nu,
+        a = A(t),
+        b = B(t),
+        span = a.distanceTo(b);
+      for (let j = 0; j <= nv; j++) {
+        const s = j / nv,
+          p = a.clone().lerp(b, s);
+        pos.push(p.x, p.y, p.z);
+        uv.push(t * repU, (s * span) / NHL.mesh);
+      }
+    }
+    for (let i = 0; i < nu; i++)
+      for (let j = 0; j < nv; j++) {
+        const a = i * (nv + 1) + j,
+          b = a + nv + 1;
+        idx.push(a, b, a + 1, b, b + 1, a + 1);
+      }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, mat);
+    m.castShadow = true;
+    levelGroup.add(m);
+    if (!phys) return;
+    const C = P(0, Y / 2, -D / 3),
+      ex = new THREE.Vector3(),
+      ey = new THREE.Vector3(),
+      ez = new THREE.Vector3(),
+      M4 = new THREE.Matrix4();
+    for (let i = 0; i < nu; i += 2) {
+      const t0 = i / nu,
+        t1 = Math.min(1, (i + 2) / nu),
+        p0 = A(t0),
+        p1 = A(t1),
+        p2 = B(t0),
+        p3 = B(t1);
+      const c = p0.clone().add(p1).add(p2).add(p3).multiplyScalar(0.25);
+      if ([p0, p1, p2, p3].some((q) => q.z > -0.02 && q.y < Y - 0.05)) continue; // keep the goal mouth clear of net colliders
+      ex.copy(p1).add(p3).sub(p0).sub(p2).multiplyScalar(0.5);
+      const w = ex.length();
+      if (w < 1e-4) continue;
+      ex.normalize();
+      ey.copy(p2).add(p3).sub(p0).sub(p1).multiplyScalar(0.5);
+      const h = ey.length();
+      ez.crossVectors(ex, ey).normalize();
+      ey.crossVectors(ez, ex);
+      if (ez.dot(c.clone().sub(C)) < 0) {
+        ez.negate();
+        ex.negate();
+      }
+      M4.makeBasis(ex, ey, ez);
+      const q = new THREE.Quaternion().setFromRotationMatrix(M4);
+      c.addScaledVector(ez, 0.03);
+      addStatic(
+        new CANNON.Box(new CANNON.Vec3(w / 2 + 0.01, h / 2, 0.03)),
+        new CANNON.Vec3(c.x, c.y, c.z),
+        'net',
+        new CANNON.Quaternion(q.x, q.y, q.z, q.w),
+      ).isNet = true;
+    }
+  };
+  const nt = netTexture();
+  nt.wrapS = nt.wrapT = THREE.RepeatWrapping;
+  const netMat = new THREE.MeshStandardMaterial({
+    color: 0xeaeaea,
+    alphaMap: nt,
+    transparent: true,
+    side: THREE.DoubleSide,
+    roughness: 0.85,
+    depthWrite: false,
+  });
+  const baseLen = base.getLength();
+  surface(
+    (t) => top.getPoint(t),
+    (t) => base.getPoint(t),
+    48,
+    8,
+    netMat,
+    baseLen / NHL.mesh,
+  );
+  surface(
+    (t) => P(-wt + 2 * wt * t, Y, 0),
+    (t) => top.getPoint(t),
+    24,
+    4,
+    netMat,
+    (2 * wt) / NHL.mesh,
+  );
+  surface(
+    (t) => base.getPoint(t).setY(NHL.skirt),
+    (t) => base.getPoint(t).setY(0.002),
+    64,
+    1,
+    canvas,
+    1,
+    false,
+  );
+  // back-mesh depth lookup (inside the mouth): rear rail + corners at the floor, shelf at the top
+  const tab = (c, n, keep) => {
+    const a = [];
+    for (let i = 0; i <= n; i++) {
+      const p = c.getPoint(i / n);
+      if (keep(p)) a.push([p.x, p.z]);
+    }
+    return a.sort((u, v) => u[0] - v[0]);
+  };
+  const tb = tab(base, 200, (p) => p.z < -(D - CR) - 1e-3),
+    tt = tab(top, 64, () => true);
+  const zAt = (T, x) => {
+    if (x <= T[0][0]) return T[0][1];
+    if (x >= T[T.length - 1][0]) return T[T.length - 1][1];
+    for (let i = 1; i < T.length; i++)
+      if (T[i][0] >= x) {
+        const [x0, z0] = T[i - 1],
+          [x1, z1] = T[i];
+        return z0 + ((z1 - z0) * (x - x0)) / (x1 - x0 || 1);
+      }
+    return 0;
+  };
+  netBack = (x, y) => {
+    const f = Math.min(1, Math.max(0, y / Y));
+    return zAt(tb, x) * (1 - f) + (Math.abs(x) >= wt ? 0 : zAt(tt, x)) * f;
+  };
+}
+// Driveway street-hockey goal (metres): 54"×44" interior mouth, 1.5" red tube throughout,
+// 24" deep rectangular base with 5" rear corners, 10" flat top shelf, diagonal side braces,
+// white 1.5" mesh, no skirt or spine.
+const STREET = {
+  W: 1.3716,
+  H: 1.1176,
+  D: 0.6096,
+  pipe: 0.0381 / 2,
+  cornerR: 0.1524,
+  shelf: 0.3048,
+  shelfR: 0.127,
+  mesh: 0.0381,
+};
+function netSurface(A, B, nu, nv, mat, repU, cellV, C) {
+  const P = (x, y, z) => new THREE.Vector3(x, y, z),
+    pos = [],
+    uv = [],
+    idx = [];
+  for (let i = 0; i <= nu; i++) {
+    const t = i / nu,
+      a = A(t),
+      b = B(t),
+      span = a.distanceTo(b);
+    for (let j = 0; j <= nv; j++) {
+      const s = j / nv,
+        p = a.clone().lerp(b, s);
+      pos.push(p.x, p.y, p.z);
+      uv.push(t * repU, (s * span) / cellV);
+    }
+  }
+  for (let i = 0; i < nu; i++)
+    for (let j = 0; j < nv; j++) {
+      const a = i * (nv + 1) + j,
+        b = a + nv + 1;
+      idx.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, mat);
+  m.castShadow = true;
+  levelGroup.add(m);
+  const ex = new THREE.Vector3(),
+    ey = new THREE.Vector3(),
+    ez = new THREE.Vector3(),
+    M4 = new THREE.Matrix4();
+  for (let i = 0; i < nu; i++) {
+    const t0 = i / nu,
+      t1 = (i + 1) / nu,
+      p0 = A(t0),
+      p1 = A(t1),
+      p2 = B(t0),
+      p3 = B(t1);
+    const c = p0.clone().add(p1).add(p2).add(p3).multiplyScalar(0.25);
+    if ([p0, p1, p2, p3].some((q) => q.z > -0.02 && q.y < 2 * C.y - 0.05)) continue; // keep the goal mouth clear of net colliders
+    ex.copy(p1).add(p3).sub(p0).sub(p2).multiplyScalar(0.5);
+    const w = ex.length();
+    if (w < 1e-4) continue;
+    ex.normalize();
+    ey.copy(p2).add(p3).sub(p0).sub(p1).multiplyScalar(0.5);
+    const h = ey.length();
+    ez.crossVectors(ex, ey).normalize();
+    ey.crossVectors(ez, ex);
+    if (ez.dot(c.clone().sub(C)) < 0) {
+      ez.negate();
+      ex.negate();
+    }
+    M4.makeBasis(ex, ey, ez);
+    const q = new THREE.Quaternion().setFromRotationMatrix(M4);
+    c.addScaledVector(ez, 0.03);
+    addStatic(
+      new CANNON.Box(new CANNON.Vec3(w / 2 + 0.01, h / 2, 0.03)),
+      new CANNON.Vec3(c.x, c.y, c.z),
+      'net',
+      new CANNON.Quaternion(q.x, q.y, q.z, q.w),
+    ).isNet = true;
+  }
+}
+// the puck collides as a 3 cm sphere but is only 1.25 cm half-thick: lift the bar's collider by the
+// difference so a puck that visibly clears the crossbar doesn't clip it (posts are unaffected)
+function puckIron(a, b) {
+  if (L.proj !== 'puck') return [a, b];
+  const d = b.clone().sub(a),
+    hf = Math.abs(d.x) / (d.length() || 1),
+    lift = 0.0175 * hf;
+  return [a.clone().setY(a.y + lift), b.clone().setY(b.y + lift)];
+}
+function pipeCyl(a, b, rad, flag) {
+  const len = a.distanceTo(b),
+    mid = a.clone().add(b).multiplyScalar(0.5);
+  const q = new THREE.Quaternion().setFromUnitVectors(
+    new THREE.Vector3(0, 1, 0),
+    b.clone().sub(a).normalize(),
+  );
+  addStatic(
+    new CANNON.Cylinder(rad, rad, len, 12),
+    new CANNON.Vec3(mid.x, mid.y, mid.z),
+    'metal',
+    new CANNON.Quaternion(q.x, q.y, q.z, q.w),
+  )[flag] = true;
+}
+function buildStreetNet() {
+  const P = (x, y, z) => new THREE.Vector3(x, y, z),
+    S = STREET,
+    r = S.pipe,
+    X = S.W / 2 + r,
+    Y = S.H + r,
+    D = S.D,
+    cR = S.cornerR,
+    sh = S.shelf,
+    bend = 0.06;
+  const red = new THREE.MeshStandardMaterial({ color: 0xd91e2a, metalness: 0.15, roughness: 0.35 });
+  const L3 = (a, b) => new THREE.LineCurve3(a, b),
+    Q3 = (a, c, b) => new THREE.QuadraticBezierCurve3(a, c, b);
+  const path = (...segs) => {
+    const c = new THREE.CurvePath();
+    segs.forEach((s) => c.add(s));
+    return c;
+  };
+  const mouth = path(
+    L3(P(-X, 0, 0), P(-X, Y - bend, 0)),
+    Q3(P(-X, Y - bend, 0), P(-X, Y, 0), P(-X + bend, Y, 0)),
+    L3(P(-X + bend, Y, 0), P(X - bend, Y, 0)),
+    Q3(P(X - bend, Y, 0), P(X, Y, 0), P(X, Y - bend, 0)),
+    L3(P(X, Y - bend, 0), P(X, 0, 0)),
+  );
+  const base = path(
+    L3(P(-X, r, 0), P(-X, r, -(D - cR))),
+    Q3(P(-X, r, -(D - cR)), P(-X, r, -D), P(-X + cR, r, -D)),
+    L3(P(-X + cR, r, -D), P(X - cR, r, -D)),
+    Q3(P(X - cR, r, -D), P(X, r, -D), P(X, r, -(D - cR))),
+    L3(P(X, r, -(D - cR)), P(X, r, 0)),
+  );
+  const sR = S.shelfR,
+    shelf = path(
+      L3(P(-X, Y, 0), P(-X, Y, -(sh - sR))),
+      Q3(P(-X, Y, -(sh - sR)), P(-X, Y, -sh), P(-X + sR, Y, -sh)),
+      L3(P(-X + sR, Y, -sh), P(X - sR, Y, -sh)),
+      Q3(P(X - sR, Y, -sh), P(X, Y, -sh), P(X, Y, -(sh - sR))),
+      L3(P(X, Y, -(sh - sR)), P(X, Y, 0)),
+    );
+  const spine = Q3(P(0, Y, -sh), P(0, Y * 0.3, -D * 0.95), P(0, r, -D));
+  const pipe = (c, seg) => {
+    const m = new THREE.Mesh(new THREE.TubeGeometry(c, seg, r, 10, false), red);
+    m.castShadow = true;
+    levelGroup.add(m);
+  };
+  pipe(mouth, 60);
+  pipe(base, 50);
+  pipe(shelf, 40);
+  pipe(spine, 16); // U shelf + single centre bar
+  for (let i = 0; i < 6; i++)
+    pipeCyl(spine.getPoint(i / 6), spine.getPoint((i + 1) / 6), r, 'isSpine');
+  for (let i = 0; i < 16; i++) {
+    const [a, b] = puckIron(mouth.getPoint(i / 16), mouth.getPoint((i + 1) / 16));
+    pipeCyl(a, b, r, 'isFrame');
+  }
+  for (let i = 0; i < 12; i++)
+    pipeCyl(base.getPoint(i / 12), base.getPoint((i + 1) / 12), r + 0.01, 'isBase');
+  const nt = netTexture();
+  nt.wrapS = nt.wrapT = THREE.RepeatWrapping;
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xf2f2f2,
+    alphaMap: nt,
+    transparent: true,
+    side: THREE.DoubleSide,
+    roughness: 0.9,
+    depthWrite: false,
+  });
+  const C = P(0, Y / 2, -D / 2),
+    lerp = (a, b) => (t) => a.clone().lerp(b, t);
+  netSurface(
+    (t) => shelf.getPoint(t),
+    (t) => base.getPoint(t).setY(0),
+    20,
+    4,
+    mat,
+    shelf.getLength() / S.mesh,
+    S.mesh,
+    C,
+  ); // sides+back draped shelf→base
+  netSurface(
+    lerp(P(-X, Y, 0), P(X, Y, 0)),
+    lerp(P(-X, Y, -sh), P(X, Y, -sh)),
+    4,
+    1,
+    mat,
+    (2 * X) / S.mesh,
+    S.mesh,
+    C,
+  ); // roof
+  netBack = (x, y) => -(sh + (D - sh) * (1 - Math.min(1, Math.max(0, y / Y))));
+}
+
+// ---------- Level build ----------
+let ring,
+  L,
+  groundBody,
+  proj,
+  projMesh,
+  levelGroup,
+  statics = [];
+const state = {
+  goals: 0,
+  shots: 0,
+  streak: 0,
+  phase: 'ready',
+  shotT: 0,
+  scored: false,
+  hitPost: false,
+  crossed: false,
+};
+const raw = new Map(); // per-body material name
+
+function clearLevel() {
+  if (levelGroup) scene.remove(levelGroup);
+  for (const b of world.bodies.slice()) world.removeBody(b);
+  statics = [];
+}
+function addStatic(shape, pos, mat, quat) {
+  const b = new CANNON.Body({ mass: 0, material: M[mat] });
+  b.addShape(shape);
+  b.position.copy(pos);
+  if (quat) b.quaternion.copy(quat);
+  world.addBody(b);
+  raw.set(b, mat);
+  return b;
+}
+function buildLevel(i) {
+  clearLevel();
+  L = LEVELS[i];
+  if (L.id === 'driveway' && S.nhlOn.value)
+    L = { ...L, net: 'nhl', goalW: 1.8288, goalH: 1.2192, goalD: 1.016 }; // NHL net option
+  document.getElementById('bg').style.background = L.bg;
+  S.level.value = i;
+  levelGroup = new THREE.Group();
+  scene.add(levelGroup);
+
+  // floor
+  const tex = floorTexture(L.floor),
+    size = Math.max(14, L.dist * 2.4);
+  tex.map.repeat.set(size / 3, size / 3);
+  tex.map.wrapS = tex.map.wrapT = THREE.RepeatWrapping;
+  const floor = new THREE.Mesh(
+    new THREE.CircleGeometry(size / 2, 96),
+    new THREE.MeshStandardMaterial({
+      map: tex.map,
+      alphaMap: tex.alphaMap,
+      transparent: true,
+      roughness: L.floor === 'carpet' ? 1 : 0.85,
+    }),
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.z = L.dist * 0.45;
+  floor.receiveShadow = true;
+  levelGroup.add(floor);
+  if (L.floor === 'asphalt') {
+    // painted crease-ish line
+    const line = new THREE.Mesh(
+      new THREE.PlaneGeometry(L.goalW + 0.4, 0.05),
+      new THREE.MeshBasicMaterial({ color: 0xffd400 }),
+    );
+    line.rotation.x = -Math.PI / 2;
+    line.position.y = 0.001;
+    levelGroup.add(line);
+  }
+  groundBody = addStatic(
+    new CANNON.Plane(),
+    new CANNON.Vec3(0, 0, 0),
+    L.floor,
+    new CANNON.Quaternion().setFromEuler(-Math.PI / 2, 0, 0),
+  );
+
+  // goal frame: posts + crossbar (metal), back/bottom tubing
+  const r = L.proj === 'ball' ? 0.018 : 0.03,
+    W = L.goalW,
+    H = L.goalH,
+    D = L.goalD;
+  const frameMat = new THREE.MeshStandardMaterial({
+    color: L.frame,
+    metalness: 0.6,
+    roughness: 0.25,
+  });
+  const tube = (len, pos, axis, base) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 24), frameMat);
+    m.position.copy(pos);
+    if (axis === 'x') m.rotation.z = Math.PI / 2;
+    if (axis === 'z') m.rotation.x = Math.PI / 2;
+    m.castShadow = true;
+    levelGroup.add(m);
+    const q = new CANNON.Quaternion();
+    if (axis === 'x') q.setFromEuler(0, 0, Math.PI / 2);
+    if (axis === 'z') q.setFromEuler(Math.PI / 2, 0, 0);
+    const b = addStatic(
+      new CANNON.Cylinder(r, r, len, 16),
+      new CANNON.Vec3(pos.x, pos.y, pos.z),
+      'metal',
+      q,
+    );
+    if (base) b.isBase = true;
+    else b.isFrame = true; // base tubing sits under the mesh: thunk, not ping
+  };
+  const nt = netTexture();
+  nt.repeat.set(W / 0.06, H / 0.06);
+  const netMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    alphaMap: nt,
+    transparent: true,
+    side: THREE.DoubleSide,
+    roughness: 1,
+    depthWrite: false,
+  });
+  netBack = null;
+  if (L.net === 'street') buildStreetNet();
+  else if (L.net === 'nhl')
+    buildPipeNet(); // NHL net saved for a later level
+  else {
+    tube(H, new THREE.Vector3(-W / 2, H / 2, 0), 'y');
+    tube(H, new THREE.Vector3(W / 2, H / 2, 0), 'y');
+    tube(W + 2 * r, new THREE.Vector3(0, H, 0), 'x');
+    tube(W, new THREE.Vector3(0, r, -D), 'x', 1);
+    tube(D, new THREE.Vector3(-W / 2, r, -D / 2), 'z', 1);
+    tube(D, new THREE.Vector3(W / 2, r, -D / 2), 'z', 1);
+    // back upright curve (simplified as angled bars from crossbar to back base)
+    for (const sx of [-1, 1]) {
+      const a = new THREE.Vector3((sx * W) / 2, H, 0),
+        b = new THREE.Vector3((sx * W) / 2, r, -D);
+      const len = a.distanceTo(b),
+        mid = a.clone().add(b).multiplyScalar(0.5);
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.7, r * 0.7, len, 16), frameMat);
+      m.position.copy(mid);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), a.clone().sub(b).normalize());
+      m.castShadow = true;
+      levelGroup.add(m);
+    }
+    const panel = (w, h, pos, rotY, rotX = 0) => {
+      const tx = nt.clone();
+      tx.repeat.set(w / 0.06, h / 0.06);
+      tx.needsUpdate = true;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), netMat.clone());
+      m.material.alphaMap = tx;
+      m.position.copy(pos);
+      m.rotation.set(rotX, rotY, 0);
+      m.castShadow = true;
+      levelGroup.add(m);
+    };
+    const slant = Math.hypot(H, D),
+      ang = Math.atan2(D, H);
+    panel(W, slant, new THREE.Vector3(0, H / 2, -D / 2), 0, ang); // back slanted
+    panel(D, H, new THREE.Vector3(-W / 2, H / 2, -D / 2), Math.PI / 2); // sides (approx)
+    panel(D, H, new THREE.Vector3(W / 2, H / 2, -D / 2), Math.PI / 2);
+    // physics net: thick boxes
+    const t = 0.05;
+    addStatic(
+      new CANNON.Box(new CANNON.Vec3(W / 2, slant / 2, t)),
+      new CANNON.Vec3(0, H / 2 + t * Math.sin(ang), -D / 2 - t * Math.cos(ang)),
+      'net',
+      new CANNON.Quaternion().setFromEuler(ang, 0, 0),
+    ).isNet = true; // top at crossbar, foot at back bar
+    for (const sx of [-1, 1])
+      addStatic(
+        new CANNON.Box(new CANNON.Vec3(t, H / 2, D / 2)),
+        new CANNON.Vec3(sx * (W / 2 + t), H / 2, -D / 2),
+        'net',
+      ).isNet = true;
+    addStatic(
+      new CANNON.Box(new CANNON.Vec3(W / 2, t, D / 2)),
+      new CANNON.Vec3(0, H + t + r, -D / 2),
+      'net',
+    ).isNet = true;
+  }
+
+  // projectile
+  const isBall = L.proj === 'ball';
+  const pr = isBall ? 0.032 : 0.038,
+    ph = 0.025;
+  proj = new CANNON.Body({
+    mass: isBall ? 0.035 : 0.17,
+    material: M[L.proj],
+    linearDamping: isBall ? 0.05 : 0.01,
+    angularDamping: isBall ? 0.3 : 0.2,
+  });
+  // Puck: cannon's cylinder-vs-plane contact catches edges and flips it, so the puck collides with
+  // iron/net as a sphere and its ice contact + attitude are handled in the puck postStep below.
+  proj.addShape(new CANNON.Sphere(isBall ? pr : 0.03));
+  if (!isBall) proj.collisionFilterMask = 1;
+  groundBody.collisionFilterGroup = 2;
+  proj.radius = pr;
+  proj.restY = isBall ? pr : ph / 2;
+  proj.kind = L.proj;
+  world.addBody(proj);
+  projMesh = isBall
+    ? new THREE.Mesh(
+        new THREE.SphereGeometry(pr, 32, 20),
+        new THREE.MeshStandardMaterial({ color: 0xff7a00, roughness: 0.55 }),
+      )
+    : new THREE.Mesh(
+        new THREE.CylinderGeometry(pr, pr, ph, 40),
+        new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.45 }),
+      );
+  projMesh.castShadow = true;
+  levelGroup.add(projMesh);
+  ring = new THREE.Mesh(
+    new THREE.RingGeometry(pr * 1.6, pr * 2.1, 48),
+    new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.6,
+      depthWrite: false,
+    }),
+  );
+  ring.rotation.x = -Math.PI / 2;
+  levelGroup.add(ring);
+  proj.addEventListener('collide', onCollide);
+  dino = null;
+  tutor = null;
+  buildStick();
+  if (L.id === 'basement') buildDino();
+  if (L.id === 'driveway' && S.tutorOn.value) buildTutor();
+
+  // camera
+  const cz = L.dist + (isBall ? 1.4 : 2.2),
+    cy = isBall ? 0.9 : 1.45;
+  spot.r = Math.min(L.dist, spotMax());
+  spot.a = 0;
+  spot.bag = null;
+  spot.bag0 = true;
+  spot.cy = cy;
+  spot.back = cz - L.dist;
+  placeSpot();
+}
+// ---------- Stick: follows the finger, pivoting from the hands like a (left-handed) shooter ----------
+let stick = null;
+const HS = () => (S.hand.value === 'L' ? -1 : 1); // lefty = mirrored stick, hands on the other side
+const finger = { x: 0, y: 0, on: false };
+function woodTexture() {
+  return (texCache.wood ||= makeWoodTexture());
+}
+function makeWoodTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#c8955a';
+  g.fillRect(0, 0, 64, 512);
+  for (let i = 0; i < 40; i++) {
+    g.strokeStyle = `rgba(${(90 + Math.random() * 40) | 0},${(50 + Math.random() * 25) | 0},20,${0.15 + Math.random() * 0.25})`;
+    g.lineWidth = 1 + Math.random() * 2;
+    g.beginPath();
+    let x = Math.random() * 64;
+    g.moveTo(x, 0);
+    for (let y = 0; y <= 512; y += 32) {
+      x += (Math.random() - 0.5) * 3;
+      g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+// Sketchfab "Hockey Stick" (grimren13, CC BY-NC 4.0): normalised to heel at origin, shaft up +Y,
+// blade along +X (mirrored), 1 unit tall; we reskin it per level.
+let stickGeo = null;
+new GLTFLoader().load(
+  stickUrl,
+  (gl) => {
+    let mesh = null;
+    gl.scene.updateMatrixWorld(true);
+    gl.scene.traverse((o) => {
+      if (o.isMesh && !mesh) mesh = o;
+    });
+    if (!mesh) return;
+    const geo = mesh.geometry.clone();
+    geo.applyMatrix4(mesh.matrixWorld);
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox,
+      H = bb.max.y - bb.min.y,
+      pos = geo.attributes.position;
+    // blade is at the model's +Y end: sample everything but the blade (the shaft is one long box,
+    // vertices only at its ends) for the shaft's centre line, then turn it over
+    // origin = middle of the blade (bottom edge), so the puck sits mid-blade
+    let x0 = 1e9,
+      x1 = -1e9,
+      z0 = 1e9,
+      z1 = -1e9;
+    for (let i = 0; i < pos.count; i++) {
+      if (pos.getY(i) > bb.max.y - H * 0.1) {
+        const x = pos.getX(i),
+          z = pos.getZ(i);
+        x0 = Math.min(x0, x);
+        x1 = Math.max(x1, x);
+        z0 = Math.min(z0, z);
+        z1 = Math.max(z1, z);
+      }
+    }
+    geo.translate(-(x0 + x1) / 2, -bb.max.y, -(z0 + z1) / 2);
+    geo.scale(-1 / H, -1 / H, 1 / H); // 180° about Z: blade down, toe along +X
+    // planar UVs so a wood grain runs along the shaft
+    const uv = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i++) {
+      uv[i * 2] = (pos.getX(i) + pos.getZ(i)) * 12;
+      uv[i * 2 + 1] = pos.getY(i) * 3;
+    }
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.computeBoundingBox();
+    stickGeo = geo;
+    if (L && levelGroup) {
+      if (stick) levelGroup.remove(stick.g);
+      buildStick();
+    }
+  },
+  () => {},
+);
+function buildStick() {
+  if (stickGeo) return buildModelStick();
+  const s = L.id === 'basement' ? 0.45 : 1,
+    wood = L.id !== 'basement';
+  const mat = wood
+    ? new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: 0.7 })
+    : new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.95, metalness: 0 });
+  const tape = new THREE.MeshStandardMaterial({
+    color: wood ? 0xf2f2f2 : 0x161616,
+    roughness: 0.9,
+  });
+  const g = new THREE.Group(); // origin = blade heel; +Y up the shaft (unit length, scaled), blade along +X
+  const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.032 * s, 1, 0.022 * s), mat);
+  shaft.position.y = 0.5;
+  shaft.castShadow = true;
+  const shaftPivot = new THREE.Group();
+  shaftPivot.add(shaft);
+  g.add(shaftPivot);
+  const knob = new THREE.Mesh(
+    new THREE.BoxGeometry(0.036 * s, 0.08, 0.026 * s),
+    new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 1 }),
+  );
+  knob.position.y = 0.96;
+  shaftPivot.add(knob);
+  // blade: heel + toe sections, toe curved toward the goal
+  const bl = 0.3 * s,
+    bh = 0.075 * s,
+    bt = 0.012 * s;
+  const heel = new THREE.Mesh(new THREE.BoxGeometry(bl * 0.6, bh, bt), tape);
+  heel.position.set(bl * 0.3, bh / 2, 0);
+  heel.castShadow = true;
+  const toe = new THREE.Mesh(new THREE.BoxGeometry(bl * 0.45, bh, bt), tape);
+  toe.position.set(bl * 0.6 + bl * 0.2, bh / 2, -bl * 0.04);
+  toe.rotation.y = 0.25;
+  toe.castShadow = true;
+  const hosel = new THREE.Mesh(new THREE.BoxGeometry(0.03 * s, bh * 1.2, 0.02 * s), mat);
+  hosel.position.set(0, bh * 0.6, 0);
+  g.add(heel, toe, hosel);
+  levelGroup.add(g);
+  stick = { g, shaftPivot, s, bl, cur: new THREE.Vector3(), hands: new THREE.Vector3() };
+  stickRest(true);
+}
+const _sx = new THREE.Vector3(),
+  _sy = new THREE.Vector3(),
+  _sz = new THREE.Vector3(),
+  _sm = new THREE.Matrix4(),
+  _gp = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0),
+  _sr = new THREE.Raycaster(),
+  _st = new THREE.Vector3();
+function restBlade() {
+  return spotPt(_st, -HS() * stick.bl * 0.55, 0, spot.r + proj.radius + 0.01);
+} // just behind the puck's spot
+function stickRest(snap) {
+  if (stick && snap) stick.cur.copy(restBlade());
+}
+function updateStick() {
+  if (!stick) return;
+  const s = stick.s,
+    rest = restBlade().clone();
+  let target = rest,
+    k = 0.1;
+  if (finger.on) {
+    _sr.setFromCamera(
+      new THREE.Vector2((finger.x / innerWidth) * 2 - 1, -(finger.y / innerHeight) * 2 + 1),
+      camera,
+    );
+    const hit = new THREE.Vector3();
+    if (_sr.ray.intersectPlane(_gp, hit)) {
+      hit.addScaledVector(spotRight(), -HS() * stick.bl * 0.55); // finger drives the middle of the blade
+      // free sweep near the puck; further away the blade lifts (wind-up behind, follow-through ahead)
+      const off = hit.sub(rest),
+        R = 0.35 * s,
+        dist = Math.hypot(off.x, off.z);
+      if (dist > R) {
+        const ex = dist - R;
+        off.multiplyScalar((R + ex * 0.6) / dist);
+        off.y = Math.min(0.9 * s, ex * 0.9);
+      }
+      target = rest.clone().add(off);
+      k = 0.55;
+    }
+  }
+  stick.cur.lerp(target, k);
+  // hands: up, left and toward the camera, following the blade partway like real wrists/arms
+  const sh = stick.shaft || 1,
+    h = spotPt(stick.hands, -HS() * 0.5 * s * sh, 0.95 * s * sh, spot.r + 0.42 * s * sh)
+      .sub(spotPt(_sp2, 0, 0, spot.r))
+      .add(rest)
+      .addScaledVector(_st.copy(stick.cur).sub(rest), 0.55);
+  h.y = Math.max(h.y, stick.cur.y + 0.5 * s * sh);
+  const heel = stick.cur,
+    len = h.distanceTo(heel);
+  _sy.copy(h).sub(heel).normalize(); // shaft axis
+  _sx.copy(spotRight());
+  _sx.addScaledVector(_sy, -_sx.dot(_sy)).normalize(); // blade stays as level as the lie allows
+  _sz.crossVectors(_sx, _sy);
+  _sm.makeBasis(_sx, _sy, _sz);
+  stick.g.quaternion.setFromRotationMatrix(_sm);
+  stick.g.position.copy(heel);
+  if (stick.shaftPivot) stick.shaftPivot.scale.y = len;
+}
+
+function buildModelStick() {
+  const s = L.id === 'basement' ? 0.45 : 1,
+    wood = L.id !== 'basement',
+    len = 1.6 * (wood ? 1 : 0.9); // mini: near full-size blade, shaft cut short below
+  const mat = wood
+    ? new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: 0.7, side: THREE.DoubleSide })
+    : new THREE.MeshStandardMaterial({
+        color: 0x161616,
+        roughness: 0.95,
+        metalness: 0,
+        side: THREE.DoubleSide,
+      });
+  // mini-stick: same blade & shaft scaled down, then the shaft (above the blade) cut shorter still
+  let geo = stickGeo;
+  if (!wood) {
+    geo = stickGeo.clone();
+    const p = geo.attributes.position,
+      top = 0.13,
+      k = 0.6;
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i);
+      if (y > top) p.setY(i, top + (y - top) * k);
+    }
+    p.needsUpdate = true;
+    geo.computeVertexNormals();
+    geo.computeBoundingBox();
+  }
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.scale.set(len * HS(), len, len);
+  mesh.castShadow = true;
+  const g = new THREE.Group();
+  g.add(mesh);
+  levelGroup.add(g);
+  stick = {
+    g,
+    shaftPivot: null,
+    s: wood ? 1 : 0.9,
+    shaft: wood ? 1 : 0.6,
+    bl: 0,
+    cur: new THREE.Vector3(),
+    hands: new THREE.Vector3(),
+  };
+  stickRest(true);
+}
+// ---------- Props: shooter tutor (driveway) & toy T-Rex (basement) ----------
+let tutor = null,
+  dino = null,
+  dinoMesh = null;
+// tutor holes in goal coords (x centre, y bottom, w, h); the board blocks everything else
+function tutorHoles(W, H) {
+  const s = 0.3,
+    m = 0.035;
+  // top corners are notched right out of the board: open to the crossbar above and the post beside
+  const bw = W / 2 - 0.03,
+    bh = H - 0.03,
+    tw = bw - (W / 2 - m - s);
+  return [
+    { x: -bw + tw / 2, y: H - m - s, w: tw, h: bh - (H - m - s), k: 'top', oT: 1, oL: 1 },
+    { x: bw - tw / 2, y: H - m - s, w: tw, h: bh - (H - m - s), k: 'top', oT: 1, oR: 1 },
+    { x: -bw + tw / 2, y: 0, w: tw, h: 0.26, k: 'low', oL: 1 },
+    { x: bw - tw / 2, y: 0, w: tw, h: 0.26, k: 'low', oR: 1 },
+    { x: 0, y: 0, w: 0.28, h: 0.2, k: 'five' },
+  ];
+}
+function buildTutor() {
+  // board hangs just behind the posts & crossbar, inside the frame, so the iron stays exposed
+  const W = L.goalW - 0.06,
+    H = L.goalH - 0.03,
+    Z = -0.045,
+    T = 0.012,
+    holes = tutorHoles(L.goalW, L.goalH);
+  // texture: midnight-blue tarp with the WPG HKY puck logo (wpghockey.ca) between the holes
+  const c = document.createElement('canvas'),
+    S = 400;
+  c.width = Math.round(S * W);
+  c.height = Math.round(S * H);
+  const g = c.getContext('2d');
+  const X = (x) => (x + W / 2) * S,
+    Y = (y) => (H - y) * S;
+  g.fillStyle = '#191970';
+  g.fillRect(0, 0, c.width, c.height);
+  const logo = new Image(),
+    lw = Math.min(0.62, W * 0.45) * S,
+    lh = (lw * 77.333) / 100,
+    lx = X(0) - lw / 2,
+    ly = Y(H * 0.52) - lh / 2;
+  logo.onload = () => {
+    g.save();
+    g.shadowColor = 'rgba(255,255,255,.55)';
+    g.shadowBlur = S * 0.06;
+    g.drawImage(logo, lx, ly, lw, lh);
+    g.restore();
+    tx.needsUpdate = true;
+  };
+  logo.src = logoUrl;
+  for (const h of holes) {
+    g.clearRect(X(h.x - h.w / 2), Y(h.y + h.h), h.w * S, h.h * S);
+    g.strokeStyle = '#fff';
+    g.lineWidth = 6;
+    // trim each hole; floor-level holes are cut right out of the bottom edge (no lip under them)
+    const x0 = X(h.x - h.w / 2),
+      x1 = X(h.x + h.w / 2),
+      y0 = Y(h.y),
+      y1 = Y(h.y + h.h);
+    const seg = (ax, ay, bx, by) => {
+      g.beginPath();
+      g.moveTo(ax, ay);
+      g.lineTo(bx, by);
+      g.stroke();
+    };
+    if (!h.oL) seg(x0, y0, x0, y1);
+    if (!h.oR) seg(x1, y0, x1, y1);
+    if (!h.oT) seg(x0, y1, x1, y1);
+    if (h.y > 0) seg(x0, y0, x1, y0);
+    if (h.y === 0) g.clearRect(x0 - 3, y0 - 4, x1 - x0 + 6, 8);
+  }
+  if (L.net === 'nhl') {
+    // round the top corners to sit inside the curved pipe frame
+    const R = 0.14 * S;
+    g.globalCompositeOperation = 'destination-out';
+    for (const [cx, dir] of [
+      [R, -1],
+      [c.width - R, 1],
+    ]) {
+      g.beginPath();
+      g.moveTo(cx + dir * R, 0);
+      g.lineTo(cx + dir * R, R);
+      g.arc(cx, R, R, dir < 0 ? Math.PI : 0, -Math.PI / 2, dir < 0 ? false : true);
+      g.closePath();
+      g.fill();
+    }
+    g.globalCompositeOperation = 'source-over';
+  }
+  const tx = new THREE.CanvasTexture(c);
+  tx.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(W, H),
+    new THREE.MeshStandardMaterial({
+      map: tx,
+      alphaTest: 0.5,
+      side: THREE.DoubleSide,
+      roughness: 0.8,
+    }),
+  );
+  m.position.set(0, H / 2, Z);
+  m.castShadow = true;
+  levelGroup.add(m);
+  tutor = { Z, T, holes };
+}
+function buildDino() {
+  const green = new THREE.MeshStandardMaterial({ color: 0x3fbf4f, roughness: 0.45 }),
+    dark = new THREE.MeshStandardMaterial({ color: 0x111111 });
+  const belly = new THREE.MeshStandardMaterial({ color: 0xc9e86a, roughness: 0.5 });
+  const COM = 0.17,
+    grp = new THREE.Group(),
+    add = (geo, mat, x, y, z, rz = 0, sx = 1, sy = 1, sz = 1) => {
+      const o = new THREE.Mesh(geo, mat);
+      o.position.set(x, y - COM, z);
+      o.rotation.z = rz;
+      o.scale.set(sx, sy, sz);
+      o.castShadow = true;
+      grp.add(o);
+      return o;
+    };
+  add(new THREE.SphereGeometry(0.1, 24, 16), green, 0, 0.2, 0, 0.5, 1.3, 0.95, 0.85); // body
+  add(new THREE.SphereGeometry(0.07, 20, 12), belly, 0.05, 0.18, 0, 0.5, 1, 1.1, 0.85); // belly
+  add(new THREE.BoxGeometry(0.15, 0.09, 0.085), green, 0.12, 0.33, 0, -0.1); // head
+  add(new THREE.BoxGeometry(0.1, 0.03, 0.07), green, 0.14, 0.275, 0, 0.15); // jaw
+  for (const z of [-0.03, 0.03])
+    add(new THREE.SphereGeometry(0.011, 8, 8), dark, 0.15, 0.35, z * 1.45);
+  add(new THREE.ConeGeometry(0.06, 0.3, 16), green, -0.2, 0.12, 0, Math.PI / 2 + 0.35); // tail
+  for (const z of [-0.045, 0.045]) {
+    add(new THREE.BoxGeometry(0.06, 0.13, 0.045), green, -0.01, 0.065, z); // legs
+    add(new THREE.BoxGeometry(0.09, 0.02, 0.05), green, 0.01, 0.01, z);
+    add(new THREE.BoxGeometry(0.045, 0.016, 0.016), green, 0.09, 0.22, z * 1.1, -0.6);
+  } // tiny arms
+  dinoMesh = grp;
+  levelGroup.add(grp);
+  dino = new CANNON.Body({
+    mass: 0.17,
+    material: M.plastic,
+    angularDamping: 0.15,
+    linearDamping: 0.05,
+  });
+  const sh = (s, x, y, z, q) => dino.addShape(s, new CANNON.Vec3(x, y - COM, z), q);
+  sh(new CANNON.Sphere(0.1), 0, 0.2, 0);
+  sh(new CANNON.Box(new CANNON.Vec3(0.075, 0.045, 0.043)), 0.12, 0.33, 0);
+  sh(
+    new CANNON.Box(new CANNON.Vec3(0.13, 0.025, 0.03)),
+    -0.2,
+    0.08,
+    0,
+    new CANNON.Quaternion().setFromEuler(0, 0, 0.35),
+  );
+  sh(new CANNON.Box(new CANNON.Vec3(0.05, 0.07, 0.045)), 0, 0.07, 0);
+  dino.home = new CANNON.Vec3(-L.goalW / 2 + 0.22, COM + 0.002, 0.5); // in front of the left half of the mouth
+  world.addBody(dino);
+  resetDino();
+  dino.addEventListener('collide', (e) => {
+    if (e.body !== proj) return;
+    const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
+    if (v > 0.3) {
+      noise(0.05, 900, Math.min(0.6, v * 0.06), 'bandpass');
+      state.hitDino = true;
+    }
+    markImpact();
+  });
+}
+function resetDino() {
+  if (!dino) return;
+  dino.position.copy(dino.home);
+  dino.velocity.setZero();
+  dino.angularVelocity.setZero();
+  dino.quaternion.setFromEuler(0, 0.5, 0);
+  dino.down = false;
+}
+const _up = new CANNON.Vec3();
+function syncProps() {
+  if (!dino) return;
+  dinoMesh.position.copy(dino.position);
+  dinoMesh.quaternion.copy(dino.quaternion);
+  dino.quaternion.vmult(new CANNON.Vec3(0, 1, 0), _up);
+  if (_up.y < 0.5 && !dino.down) {
+    dino.down = true;
+    state.dinoDown = true;
+    noise(0.15, 250, 0.6);
+    whistle();
+  }
+}
+
+const camTarget = new THREE.Vector3(),
+  camHome = new THREE.Vector3();
+// ---------- Shooting spot: on an arc around the bottom-middle of the goal mouth (origin) ----------
+// a = angle off straight-on (+ = shooter's right of centre), r = distance; moves every 5 shots
+const SPOT_MIN = 2.5,
+  SPOT_MAX = 8,
+  SPOT_ANG = Math.PI / 6,
+  SPOT_STEP = Math.PI / 18,
+  spotMax = () => (L.id === 'basement' ? 4 : SPOT_MAX),
+  spot = { a: 0, r: 5, x: 0, z: 5, cy: 1.45, back: 2.2 };
+const _sp2 = new THREE.Vector3(),
+  _sR = new THREE.Vector3();
+function spotPt(v, x, y, z) {
+  const c = Math.cos(spot.a),
+    s = Math.sin(spot.a);
+  return v.set(x * c + z * s, y, -x * s + z * c);
+} // shooter frame -> world
+function spotRight() {
+  return _sR.set(Math.cos(spot.a), 0, -Math.sin(spot.a));
+}
+function placeSpot() {
+  spot.x = spot.r * Math.sin(spot.a);
+  spot.z = spot.r * Math.cos(spot.a);
+  spotPt(camHome, 0, spot.cy, spot.r + spot.back);
+  camera.position.copy(camHome);
+  frameCamera();
+  resetProj();
+  stickRest(true);
+  const deg = Math.round((spot.a * 180) / Math.PI);
+  S.spot.value = { deg, r: spot.r };
+}
+function moveSpot() {
+  // angles (-30°..+30° in 10° steps) come from a shuffled bag: each visited once per cycle
+  const n = Math.round(spot.a / SPOT_STEP),
+    m = Math.round(SPOT_ANG / SPOT_STEP);
+  if (!spot.bag?.length) {
+    const first = spot.bag0;
+    spot.bag0 = false;
+    spot.bag = [];
+    for (let k = -m; k <= m; k++) if (!(first && k === n)) spot.bag.push(k); // the first cycle counts the starting angle
+    for (let i = spot.bag.length - 1; i > 0; i--) {
+      const j = (Math.random() * (i + 1)) | 0;
+      [spot.bag[i], spot.bag[j]] = [spot.bag[j], spot.bag[i]];
+    }
+    if (spot.bag[0] === n) {
+      const j = 1 + ((Math.random() * (spot.bag.length - 1)) | 0);
+      [spot.bag[0], spot.bag[j]] = [spot.bag[j], spot.bag[0]];
+    }
+  } // never stay put
+  spot.a = spot.bag.shift() * SPOT_STEP;
+  let r,
+    hi = spotMax();
+  do {
+    r = SPOT_MIN + Math.random() * (hi - SPOT_MIN);
+  } while (Math.abs(r - spot.r) < 0.4);
+  spot.r = r;
+  placeSpot();
+}
+
+// Aim the camera so the puck sits ~28% above the bottom edge and the goal fits across.
+function frameCamera() {
+  const asp = innerWidth / innerHeight;
+  camera.aspect = asp;
+  camera.fov = asp < 1 ? Math.min(70, 42 / Math.max(0.55, asp) ** 0.6) : 42;
+  camera.updateProjectionMatrix();
+  const P = spotPt(new THREE.Vector3(), 0, 0, spot.r);
+  let lo = -L.goalD,
+    hi = spot.r - 0.05;
+  for (let i = 0; i < 30; i++) {
+    // look-at z: nearer target tilts down, puck rises on screen
+    const z = (lo + hi) / 2;
+    spotPt(camTarget, 0, 0, z);
+    camera.position.copy(camHome);
+    camera.lookAt(camTarget);
+    camera.updateMatrixWorld();
+    const y = P.clone().project(camera).y;
+    if (y < -0.45) lo = z;
+    else hi = z;
+  }
+}
+function resetProj() {
+  proj.velocity.setZero();
+  proj.angularVelocity.setZero();
+  proj.quaternion.set(0, 0, 0, 1);
+  Object.assign(puck, { spin: 0, yaw: 0, wobble: 0, phase: 0 });
+  netState.in = false;
+  netState.z = proj.position.z;
+  proj.position.set(spot.x, proj.restY + 0.001, spot.z);
+  if (dino?.down) resetDino();
+  Object.assign(state, {
+    impactAt: 0,
+    planeAt: 0,
+    planeX: 0,
+    planeY: 0,
+    predict: null,
+    hitTutor: false,
+    hitDino: false,
+    dinoDown: false,
+    netInside: false,
+    phase: 'ready',
+    scored: false,
+    hitPost: false,
+    crossed: false,
+    lastNet: 0,
+  });
+}
+
+// settled 1.5 s after the first impact, or 1.5 s after crossing the goal-mouth plane untouched;
+// 4 s after the shot as a safety net (e.g. a dribbler that stops short)
+const shotSettled = () => {
+  const now = performance.now(),
+    t = state.impactAt || state.planeAt;
+  return (t && now - t > 1500) || now - state.shotAt > 4000;
+};
+const markImpact = () => {
+  if (state.phase !== 'ready' && !state.impactAt) state.impactAt = performance.now();
+};
+function onCollide(e) {
+  const other = e.body,
+    v = Math.abs(e.contact.getImpactVelocityAlongNormal());
+  if (other !== groundBody) markImpact();
+  if (proj.kind === 'puck' && (other.isFrame || other.isNet)) {
+    puck.wobble = Math.min(0.5, puck.wobble + v * 0.04);
+    puck.spin *= -0.6 + Math.random() * 0.4;
+  }
+  if (other.isFrame) {
+    if (v > 0.3) {
+      // soft foam ball only rings the iron on a hard hit; below that it just knocks
+      const thr = proj.kind === 'ball' ? 4 : 0.8,
+        top = proj.kind === 'ball' ? 14 : 30;
+      if (v >= thr) ping(0.12 + 0.88 * Math.min(1, (v - thr) / (top - thr)) ** 0.7);
+      else noise(0.05, proj.kind === 'ball' ? 600 : 1500, Math.min(0.5, v * 0.1)); // iron only counts for BAR DOWN / POST & IN (and the early miss) if it's touched before the net
+      const first = !state.netInside && !(netState.in && proj.position.z < -0.12);
+      if (first && !state.hitPost) {
+        state.ironY = proj.position.y;
+        state.postT = state.shotT;
+        state.postSoft = v < (proj.kind === 'ball' ? 7 : 12);
+      }
+      if (first) state.hitPost = true;
+      flash();
+    }
+  } else if (other.isNet) {
+    sfx.net(v);
+  } else if (other.isTutor) {
+    if (!tutorKill.pending)
+      ((tutorKill.pre = proj.velocity.length()),
+        (tutorKill.keep = 0.3),
+        (tutorKill.pending = true));
+    if (v > 0.3) {
+      state.hitTutor = true;
+      noise(0.07, 1400, Math.min(0.7, v * 0.05), 'bandpass');
+      noise(0.1, 160, Math.min(0.6, v * 0.04));
+    }
+  } else if (other.isSpine) {
+    if (v > 0.5) dullPing(0.15 + 0.85 * Math.min(1, v / 25));
+    else sfx.thunk(v);
+    if (!tutorKill.pending) {
+      tutorKill.pre = proj.velocity.length();
+      tutorKill.keep = 0.25;
+      tutorKill.pending = true;
+    }
+  } else if (other.isBase) {
+    sfx.thunk(v);
+    if (!tutorKill.pending) {
+      tutorKill.pre = proj.velocity.length();
+      tutorKill.keep = Math.random() < 0.05 ? 0.6 : 0.1;
+      tutorKill.pending = true;
+    }
+  } else if (other === groundBody) {
+    sfx.surface(proj.kind, L.floor, v);
+  }
+}
+
+// ---------- Input: gesture tracking ----------
+// Samples every pointer position (incl. coalesced events), then reads the gesture on release:
+//  • contact  – an upward stroke must pass through the puck's hit zone
+//  • power    – peak finger speed around contact
+//  • aim      – release point projected onto the goal plane
+//  • spin     – how much the path bows sideways (curved swipe = sidespin)
+//  • slap     – a checkmark: quick down-stroke, sharp turn, fast up-stroke through the puck
+const pts = [];
+let activeId = null;
+const cvs = renderer.domElement;
+cvs.style.touchAction = 'none';
+const trail = document.createElement('canvas');
+trail.style.cssText = 'position:fixed;inset:0;pointer-events:none';
+stage.appendChild(trail);
+const tg = trail.getContext('2d');
+let trailPts = [],
+  trailColor = '#fff';
+function sizeTrail() {
+  const d = Math.min(devicePixelRatio, 2);
+  trail.width = innerWidth * d;
+  trail.height = innerHeight * d;
+  tg.setTransform(d, 0, 0, d, 0, 0);
+}
+sizeTrail();
+addEventListener('resize', sizeTrail);
+
+function puckScreen() {
+  const c = proj.position,
+    v = new THREE.Vector3(c.x, c.y, c.z).project(camera);
+  const e = new THREE.Vector3(c.x + proj.radius, c.y, c.z).project(camera);
+  const x = ((v.x + 1) / 2) * innerWidth,
+    y = ((1 - v.y) / 2) * innerHeight;
+  return { x, y, r: Math.max(44, Math.abs(((e.x - v.x) / 2) * innerWidth) * 3) };
+}
+const toScreen = (x, y, z) => {
+  const v = new THREE.Vector3(x, y, z).project(camera);
+  return { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight };
+};
+function segDist(a, b, p) {
+  const dx = b.x - a.x,
+    dy = b.y - a.y,
+    l = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l));
+  return Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y);
+}
+
+let holdTimer;
+function sample(e) {
+  finger.x = e.clientX;
+  finger.y = e.clientY;
+  finger.on = true;
+  const list = e.getCoalescedEvents?.() || [];
+  const evs = list.length ? list : [e];
+  for (const c of evs) {
+    const p = { x: c.clientX, y: c.clientY, t: c.timeStamp || performance.now() };
+    const q = pts[pts.length - 1];
+    if (q && p.t <= q.t) p.t = q.t + 0.5;
+    pts.push(p);
+    trailPts.push({ x: p.x, y: p.y, t: performance.now() });
+  }
+  if (pts.length > 400) pts.splice(0, pts.length - 400);
+}
+cvs.addEventListener('pointerdown', (e) => {
+  if (state.phase !== 'ready' || activeId !== null) return;
+  audio();
+  activeId = e.pointerId;
+  pts.length = 0;
+  trailPts = [];
+  trailColor = '#fff';
+  sample(e);
+  try {
+    cvs.setPointerCapture(e.pointerId);
+  } catch {}
+  clearTimeout(holdTimer);
+  holdTimer = setTimeout(() => finish(), 1500); // never get stuck
+});
+cvs.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== activeId) return;
+  sample(e);
+  if (trailColor === '#fff' && readGesture(true)?.slap) trailColor = '#ffd400';
+});
+cvs.addEventListener('pointerup', (e) => {
+  if (e.pointerId !== activeId) return;
+  sample(e);
+  finish();
+});
+cvs.addEventListener('pointercancel', (e) => {
+  if (e.pointerId === activeId) finish();
+});
+cvs.addEventListener('lostpointercapture', (e) => {
+  if (e.pointerId === activeId) finish();
+});
+
+function finish() {
+  finger.on = false;
+  clearTimeout(holdTimer);
+  if (activeId === null) return;
+  activeId = null;
+  const g = readGesture(false);
+  if (g) shoot(g);
+  else nudgeHint();
+}
+
+function readGesture(live) {
+  if (pts.length < 3) return null;
+  const ps = puckScreen(),
+    H = innerHeight;
+  // contact: first segment moving upward that passes through the hit zone
+  let ci = -1;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1],
+      b = pts[i];
+    if (b.y < a.y - 0.5 && segDist(a, b, ps) < ps.r) {
+      ci = i;
+      break;
+    }
+  }
+  if (ci < 0) return null;
+  // lowest point of the stroke leading into contact (start of the up-stroke)
+  let lo = ci;
+  for (let i = ci; i >= 0; i--) {
+    if (pts[i].y >= pts[lo].y) lo = i;
+    if (pts[lo].y - pts[i].y > 24) break;
+  }
+  // slap: a real down-stroke into that low point, quick, then a sharp turn upward
+  let slap = false,
+    charge = 0,
+    top = lo;
+  for (let i = lo; i >= 0; i--) {
+    if (pts[i].y < pts[top].y) top = i;
+    if (pts[lo].t - pts[i].t > 450) break;
+  }
+  const down = { x: pts[lo].x - pts[top].x, y: pts[lo].y - pts[top].y },
+    downLen = Math.hypot(down.x, down.y);
+  if (
+    down.y > Math.max(28, H * 0.035) &&
+    down.y > Math.abs(down.x) * 0.5 &&
+    pts[ci].t - pts[lo].t < 260
+  ) {
+    const end = pts[pts.length - 1],
+      up = { x: end.x - pts[lo].x, y: end.y - pts[lo].y },
+      upLen = Math.hypot(up.x, up.y);
+    const cos = (down.x * up.x + down.y * up.y) / (downLen * upLen || 1);
+    if (upLen > downLen * 0.8 && cos < -0.25) {
+      slap = true;
+      charge = Math.min(1, downLen / (H * 0.18));
+    }
+  }
+  if (live) return { slap };
+  // power: peak speed over ~40ms windows around contact
+  const t0 = pts[ci].t - 90,
+    t1 = pts[ci].t + 90;
+  let peak = 0;
+  for (let i = 0; i < pts.length; i++) {
+    if (pts[i].t < t0 || pts[i].t > t1) continue;
+    for (let j = i + 1; j < pts.length; j++) {
+      const dt = pts[j].t - pts[i].t;
+      if (dt < 35) continue;
+      peak = Math.max(
+        peak,
+        pts[i].y - pts[j].y > 0
+          ? (Math.hypot(pts[j].x - pts[i].x, pts[j].y - pts[i].y) / dt) * 1000
+          : 0,
+      );
+      break;
+    }
+  }
+  if (!peak) {
+    const a = pts[Math.max(0, ci - 1)],
+      b = pts[pts.length - 1];
+    peak = (Math.hypot(b.x - a.x, b.y - a.y) / Math.max(16, b.t - a.t)) * 1000;
+  }
+  // spin: sideways bow of the up-stroke relative to its chord
+  const A = pts[lo],
+    B = pts[pts.length - 1],
+    cx = B.x - A.x,
+    cy = B.y - A.y,
+    cl = Math.hypot(cx, cy) || 1;
+  let bow = 0;
+  for (let i = lo; i < pts.length; i++) {
+    const d = (cx * (pts[i].y - A.y) - cy * (pts[i].x - A.x)) / cl;
+    if (Math.abs(d) > Math.abs(bow)) bow = d;
+  }
+  bow = bow / cl;
+  if (Math.abs(bow) < 0.05 || cl < 40) bow = 0;
+  return { release: B, pxs: peak, bow: THREE.MathUtils.clamp(bow, -0.45, 0.45), slap, charge };
+}
+
+const ray = new THREE.Raycaster(),
+  goalPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+const MAGNUS = { ball: 2.4e-4, puck: 0 }; // lateral force per (rad/s · m/s)
+// Fly the shot forward (gravity + floor bounces, ignoring spin/iron) to see where it meets the
+// goal mouth. Returns the crossing point if it should go in (through a tutor hole if one is up).
+function predictShot() {
+  const r = proj.radius,
+    ry = proj.kind === 'puck' ? 0.0125 : r,
+    p = { x: proj.position.x, y: proj.position.y, z: proj.position.z },
+    v = { x: proj.velocity.x, y: proj.velocity.y, z: proj.velocity.z };
+  const h = 1 / 960,
+    gl = goalLine(),
+    tz = tutor ? tutor.Z + tutor.T + r : null;
+  let tutorOk = !tutor;
+  for (let i = 0; i < 960; i++) {
+    const pz = p.z;
+    p.x += v.x * h;
+    p.y += v.y * h;
+    p.z += v.z * h;
+    v.y -= 9.81 * h;
+    if (p.y < proj.restY) {
+      p.y = proj.restY;
+      v.y = v.y < -0.6 ? -v.y * 0.22 : 0;
+    }
+    if (tz !== null && pz >= tz && p.z < tz) {
+      if (Math.abs(p.x) < L.goalW / 2 && p.y < L.goalH)
+        tutorOk = tutor.holes.some(
+          (h) =>
+            (h.oL || p.x >= h.x - h.w / 2 + r) &&
+            (h.oR || p.x <= h.x + h.w / 2 - r) &&
+            (h.y === 0 || p.y >= h.y + ry) &&
+            (h.oT || p.y <= h.y + h.h - ry),
+        );
+    }
+    if (pz >= gl && p.z < gl) {
+      const inMouth = Math.abs(p.x) < L.goalW / 2 - r - 0.01 && p.y < L.goalH - ry - 0.01;
+      return inMouth && tutorOk ? { x: p.x, y: p.y, z: 0 } : null;
+    }
+    if (v.z >= 0) return null;
+  }
+  return null;
+}
+function shoot(g) {
+  warmClips();
+  const isBall = proj.kind === 'ball';
+  let speed = THREE.MathUtils.clamp((g.pxs / innerHeight) * 4.5, L.maxSpeed * 0.45, L.maxSpeed);
+  if (g.slap) speed = Math.min(L.maxSpeed * 1.35, speed * (1.2 + 0.4 * g.charge) + 2);
+  // aim: release point on the goal plane (clamped to sensible heights)
+  ray.setFromCamera(
+    new THREE.Vector2((g.release.x / innerWidth) * 2 - 1, -(g.release.y / innerHeight) * 2 + 1),
+    camera,
+  );
+  const hit = new THREE.Vector3();
+  if (!ray.ray.intersectPlane(goalPlane, hit) || hit.y > L.goalH * 2.2) {
+    hit.set(hit.x || 0, L.goalH * 1.6, 0);
+  }
+  hit.x = THREE.MathUtils.clamp(hit.x, -L.goalW * 2, L.goalW * 2);
+  const err =
+    (Math.random() < 0.8 ? 0.015 : 0.06) * (speed / L.maxSpeed) * (g.slap ? 2 : 1) * L.goalW; // mostly where the finger ends
+  // lofting: aimed heights are pulled toward the middle of the net (a bell curve around ~half height),
+  // so lifted shots rarely die low or sail way over; deliberate ground shots (aimed very low) stay low
+  const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5; // ~normal, -1..1
+  const Hn = L.goalH;
+  // trust the finger. Ending just OUTSIDE the frame (over a top corner, wide of a post) snaps safely
+  // inside: a goal. Ending ON the frame or inside it flies true, so aiming at the iron still rings it.
+  const pipe = L.net === 'nhl' ? 0.03 : L.net === 'street' ? 0.019 : 0.03,
+    hw = L.goalW / 2,
+    snap = 0.3 * Hn,
+    safe = 0.09;
+  const onNet = Math.abs(hit.x) < hw + snap && hit.y < Hn + snap;
+  if (onNet) {
+    // iron is a target too: ending within a band of a post or the crossbar aims dead at the pipe
+    const band = 0.1,
+      ix = hw + pipe,
+      iy = Hn + pipe,
+      ax = Math.abs(hit.x);
+    const onPost = Math.abs(ax - ix) < band && hit.y < iy + band,
+      onBar = Math.abs(hit.y - iy) < band && ax < ix + band;
+    const outX = ax > ix + band,
+      outY = hit.y > iy + band;
+    if (onPost || onBar) {
+      // catch the inside half of the pipe more often than not so it rings in: aimed so posts go in ~60%, crossbar ~70% (bar down!)
+      if (onPost && (!onBar || Math.abs(ax - ix) < Math.abs(hit.y - iy)))
+        hit.x = Math.sign(hit.x) * (Math.random() < 0.75 ? hw + pipe * 0.45 : ix + pipe * 0.8);
+      else hit.y = Math.random() < 0.8 ? Hn + 0.004 : iy + pipe * 0.8;
+    } else {
+      if (outX) hit.x = Math.sign(hit.x) * (hw - safe);
+      if (outY) hit.y = Hn - safe;
+      else if (hit.y > 0.06 * Hn) hit.y = Math.max(hit.y, 0.15 * Hn);
+    }
+    if (!(onPost || onBar)) {
+      hit.x += gauss() * err * 0.25;
+      hit.y += gauss() * err * 0.15;
+    } else {
+      hit.x += gauss() * 0.006;
+      hit.y += gauss() * 0.006;
+    }
+  } else {
+    hit.x += gauss() * err;
+    hit.y += gauss() * err * 0.7;
+  }
+  hit.y = Math.max(proj.restY, hit.y);
+  const p = proj.position,
+    d0 = Math.hypot(hit.x - p.x, hit.z - p.z),
+    tt = d0 / speed;
+  // spin: curved swipe -> sidespin. Ball bends (Magnus), puck just stays flat & stable.
+  // the blade's curve: cups the shot (a touch more lift) and, for the ball, adds a slight natural hook;
+  // the puck comes off the curve spinning one way for righties, the other for lefties
+  const curved = stick && !stick.shaftPivot,
+    hook = curved && isBall && !onNet ? 0.05 * HS() : 0;
+  if (curved && !onNet) hit.y += 0.03 * L.goalH;
+  const wyF = THREE.MathUtils.clamp(g.bow * 420, -90, 90),
+    wy = THREE.MathUtils.clamp((g.bow + hook) * 420, -90, 90);
+  // pre-compensate the finger's Magnus bend (not the blade's hook) so the ball finishes where the finger did
+  const bend = isBall
+    ? 0.5 * ((MAGNUS.ball * Math.abs(wyF) * speed) / proj.mass) * tt * tt * Math.sign(-wyF)
+    : 0;
+  const tx = hit.x - bend,
+    dx = tx - p.x,
+    dz = hit.z - p.z,
+    d = Math.hypot(dx, dz);
+  let vy = (hit.y - p.y + 0.5 * 9.81 * tt * tt) / tt;
+  vy = Math.min(vy, speed * 0.7);
+  proj.velocity.set((dx / d) * speed, vy, (dz / d) * speed);
+  if (isBall) proj.angularVelocity.set(0, wy, 0);
+  else {
+    // pucks always leave the blade spinning; harder shots spin faster and wobble less
+    const sign = wy ? Math.sign(wy) : -HS(),
+      pf = speed / L.maxSpeed;
+    puck.spin = sign * (25 + 45 * pf + Math.abs(wy) * 0.6);
+    puck.yaw = 0;
+    puck.phase = Math.random() * 6.28;
+    puck.wobble = THREE.MathUtils.clamp(0.22 * (1 - pf) ** 1.5, 0.015, 0.22);
+  }
+  state.shotSpeed = speed;
+  state.predict = predictShot();
+  state.shotType = g.slap ? 'slap' : Math.abs(g.bow) > 0.15 ? 'curve' : 'wrist';
+  sfx.shot(proj.kind, speed, g.slap);
+  state.phase = 'flying';
+  state.shotT = 0;
+  state.shotAt = performance.now();
+  state.shots++;
+  trPts = [];
+  document.getElementById('hint').style.opacity = 0;
+  updateStats();
+}
+// Magnus force (ball) and gyroscopic flatness (spinning puck), applied every physics substep
+world.addEventListener('preStep', () => {
+  if (!proj || state.phase !== 'flying') return;
+  const w = proj.angularVelocity,
+    v = proj.velocity;
+  if (proj.kind === 'ball') {
+    const k = MAGNUS.ball;
+    proj.force.x += k * (w.y * v.z);
+    proj.force.z += k * (-w.y * v.x);
+  }
+});
+// Tutor board, swept analytically every substep (no tunnelling, exact holes).
+// Clean through a hole = goes on to the net. Overlapping a hole's edge or the board = bounce,
+// keeping only 30% of the incoming speed (edges deflect a little sideways, like soft iron).
+let tutPrev = null;
+// with the tutor up, a shot only counts once it's through the board
+const goalLine = () => (tutor ? tutor.Z + tutor.T : 0); // board face: anything bounced is clamped well in front of it
+world.addEventListener('postStep', () => {
+  if (!tutor || !proj || state.phase !== 'flying') {
+    tutPrev = null;
+    return;
+  }
+  const p = proj.position,
+    v = proj.velocity,
+    r = proj.radius,
+    ry = proj.kind === 'puck' ? 0.0125 : r;
+  const zc = tutor.Z + tutor.T + r;
+  if (tutPrev && tutPrev.z >= zc && p.z < zc && v.z < 0) {
+    const f = (tutPrev.z - zc) / (tutPrev.z - p.z || 1),
+      x = tutPrev.x + (p.x - tutPrev.x) * f,
+      y = tutPrev.y + (p.y - tutPrev.y) * f;
+    const W = L.goalW / 2 - 0.03,
+      Ht = L.goalH - 0.03;
+    if (Math.abs(x) < L.goalW / 2 && y < L.goalH) {
+      // anywhere in the mouth: the board plus the thin gap round its edge
+      let clean = false,
+        edge = null;
+      for (const h of tutor.holes) {
+        const x0 = h.x - h.w / 2,
+          x1 = h.x + h.w / 2,
+          y0 = h.y,
+          y1 = h.y + h.h;
+        const overlaps = x > x0 - r && x < x1 + r && y > y0 - ry && y < y1 + ry;
+        if (!overlaps) continue;
+        if (
+          (h.oL || x >= x0 + r) &&
+          (h.oR || x <= x1 - r) &&
+          (y0 === 0 || y >= y0 + ry) &&
+          (h.oT || y <= y1 - ry)
+        ) {
+          clean = true;
+          break;
+        }
+        edge = h;
+      }
+      // a puck squeezing through the gap between board and iron gets by only ~5% of the time
+      if (!clean && (Math.abs(x) >= W || y >= Ht) && Math.random() < 0.05) clean = true;
+      if (!clean) {
+        const pre = v.length();
+        p.z = zc;
+        v.z = Math.abs(v.z);
+        if (edge) {
+          const cx = edge.x,
+            cy = edge.y + edge.h / 2;
+          v.x += (x < cx ? -1 : 1) * Math.abs(v.z) * 0.4 * Math.random();
+          v.y += (y < cy ? -1 : 1) * Math.abs(v.z) * 0.3 * Math.random();
+        }
+        const sp = v.length();
+        if (sp > 0) v.scale((pre * 0.1) / sp, v); // board eats ~90%
+        state.hitTutor = true;
+        markImpact();
+        const vol = Math.min(1, 0.25 + pre * 0.03);
+        if (edge) noise(0.05, 2600, vol * 0.5, 'bandpass');
+        drumThump(edge ? vol * 0.6 : vol);
+        if (proj.kind === 'puck') puck.wobble = Math.min(0.5, puck.wobble + 0.2);
+      }
+    }
+  }
+  tutPrev = { x: p.x, y: p.y, z: p.z };
+});
+// Tutor board soaks up ~70% of the shot: after the bounce resolves, keep only 30% of incoming speed
+const tutorKill = { pending: false, pre: 0, keep: 0.3 }; // also used by the net's base bars (keep 10%, 5% of the time a live 60%)
+world.addEventListener('postStep', () => {
+  if (!tutorKill.pending) return;
+  tutorKill.pending = false;
+  const v = proj.velocity,
+    sp = v.length(),
+    want = tutorKill.pre * tutorKill.keep;
+  if (sp > want) v.scale(want / sp, v);
+});
+// Net containment: once the shot enters the mouth, keep it inside the cage (no tunnelling
+// through the mesh on hard shots); the mesh soaks up nearly all the energy.
+const netState = { in: false, z: 0, e: 0.2, k: 0.85 };
+world.addEventListener('postStep', () => {
+  if (!proj || state.phase === 'ready') return;
+  const p = proj.position,
+    v = proj.velocity,
+    W = L.goalW,
+    H = L.goalH,
+    D = L.goalD,
+    r = proj.radius;
+  const gl = goalLine();
+  if (!netState.in && netState.z >= gl && p.z < gl && Math.abs(p.x) < W / 2 && p.y < H) {
+    netState.in = true;
+    if (!state.scored) {
+      state.scored = state.crossed = true;
+      state.scoreY = p.y;
+      state.scoreX = p.x;
+      resolve();
+    } // horn + card the instant it crosses
+    // ~1 in 3 shots gets hung up dead in the mesh; the rest bounce off it and drop
+    const hung = Math.random() < 0.2;
+    netState.e = hung ? 0.06 : 0.2 + Math.random() * 0.2;
+    netState.k = hung ? 0.5 : 0.85;
+  }
+  netState.z = p.z;
+  if (!netState.in) return;
+  let hit = 0;
+  const xm = W / 2 - r;
+  if (Math.abs(p.x) > xm) {
+    p.x = Math.sign(p.x) * xm;
+    if (v.x * p.x > 0) {
+      hit = Math.max(hit, Math.abs(v.x));
+      v.x *= -netState.e;
+      v.z *= netState.k;
+    }
+  }
+  if (p.y > H - r) {
+    p.y = H - r;
+    if (v.y > 0) {
+      hit = Math.max(hit, v.y);
+      v.y *= -netState.e;
+    }
+  }
+  const zb = (netBack ? netBack(p.x, p.y) : -D * (1 - Math.min(1, Math.max(0, p.y) / H))) + r; // back mesh
+  if (p.z < zb) {
+    p.z = zb;
+    if (v.z < 0) {
+      hit = Math.max(hit, -v.z);
+      v.z *= -netState.e;
+      v.x *= netState.k;
+      if (v.y > 0) v.y *= netState.k * 0.6;
+    }
+  }
+  const front = Math.min(-r, gl - 0.005);
+  if (p.z > front && v.z > 0) {
+    p.z = front;
+    v.z = 0;
+  }
+  if (hit > 0.3) {
+    markImpact();
+    state.netInside = true;
+    (p.y < 0.07 ? sfx.thunk : sfx.net)(hit);
+    if (proj.kind === 'puck') puck.wobble = Math.min(0.5, puck.wobble + 0.15);
+  }
+});
+// Puck: owns its ground contact and attitude. Spin keeps it flat (gyroscopic); the
+// tilt is a small precessing wobble that decays, bigger on soft shots and after hitting iron.
+const PUCK_MU = { asphalt: 0.18, carpet: 0.55 };
+const puck = { spin: 0, yaw: 0, phase: 0, wobble: 0 };
+const _qy = new CANNON.Quaternion(),
+  _qt = new CANNON.Quaternion(),
+  _ax = new CANNON.Vec3(),
+  _Y = new CANNON.Vec3(0, 1, 0);
+world.addEventListener('postStep', () => {
+  if (!proj || proj.kind !== 'puck') return;
+  const h = STEP,
+    p = proj.position,
+    v = proj.velocity;
+  let onIce = false;
+  if (p.y <= proj.restY + 1e-4) {
+    onIce = true;
+    p.y = proj.restY;
+    if (v.y < 0) {
+      const iv = -v.y;
+      sfx.surface('puck', L.floor, iv);
+      v.y = iv > 0.6 ? iv * 0.22 : 0;
+      if (iv > 0.6) puck.wobble = Math.min(0.35, puck.wobble + iv * 0.03);
+    }
+    const hs = Math.hypot(v.x, v.z);
+    if (hs > 0) {
+      const ns = Math.max(0, hs - PUCK_MU[L.floor] * 9.81 * h);
+      v.x *= ns / hs;
+      v.z *= ns / hs;
+    }
+  }
+  puck.spin *= onIce ? 0.999 : 0.99995;
+  puck.yaw += puck.spin * h;
+  puck.phase += h * Math.max(6, Math.abs(puck.spin) * 0.35);
+  puck.wobble *= onIce ? 0.99 : 0.9993;
+  _qy.setFromAxisAngle(_Y, puck.yaw);
+  _ax.set(Math.cos(puck.phase), 0, Math.sin(puck.phase));
+  _qt.setFromAxisAngle(_ax, puck.wobble * (onIce ? 0.25 : 1));
+  _qt.mult(_qy, proj.quaternion);
+  proj.angularVelocity.setZero();
+});
+function drawTrail() {
+  const now = performance.now();
+  trailPts = trailPts.filter((p) => now - p.t < 450);
+  tg.clearRect(0, 0, innerWidth, innerHeight);
+  if (trailPts.length < 2) return;
+  tg.lineCap = 'round';
+  tg.lineJoin = 'round';
+  for (let i = 1; i < trailPts.length; i++) {
+    const a = trailPts[i - 1],
+      b = trailPts[i],
+      f = 1 - (now - b.t) / 450;
+    tg.strokeStyle = trailColor;
+    tg.globalAlpha = f * 0.8;
+    tg.lineWidth = 2 + f * 10;
+    tg.beginPath();
+    tg.moveTo(a.x, a.y);
+    tg.lineTo(b.x, b.y);
+    tg.stroke();
+  }
+  tg.globalAlpha = 1;
+}
+
+// ---------- Shot trail (3D ribbon, holds 1s then fades) ----------
+const TR_N = 600,
+  trGeo = new THREE.BufferGeometry();
+trGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TR_N * 2 * 3), 3));
+trGeo.setAttribute('a', new THREE.BufferAttribute(new Float32Array(TR_N * 2), 1));
+{
+  const idx = [];
+  for (let i = 0; i < TR_N - 1; i++) {
+    const k = i * 2;
+    idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+  }
+  trGeo.setIndex(idx);
+}
+const trMesh = new THREE.Mesh(
+  trGeo,
+  new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: { c: { value: new THREE.Color(0xffffff) } },
+    vertexShader:
+      'attribute float a;varying float va;void main(){va=a;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: 'uniform vec3 c;varying float va;void main(){gl_FragColor=vec4(c,va);}',
+  }),
+);
+trMesh.frustumCulled = false;
+trMesh.renderOrder = 10;
+scene.add(trMesh);
+// sample every physics substep (not every render frame) so even a 40 m/s puck leaves a continuous ribbon
+world.addEventListener('postStep', () => {
+  if (!proj) return;
+  const now = performance.now();
+  if (!(state.phase === 'flying' || (state.phase === 'done' && now - state.doneAt < 400))) return;
+  const p = proj.position,
+    last = trPts[trPts.length - 1];
+  if (!last || Math.hypot(p.x - last.x, p.y - last.y, p.z - last.z) > 0.02) {
+    trPts.push({ x: p.x, y: p.y + 0.004, z: p.z, t: now });
+    if (trPts.length > TR_N) trPts.shift();
+  }
+});
+let trPts = [];
+const _t = new THREE.Vector3(),
+  _s = new THREE.Vector3(),
+  _cd = new THREE.Vector3();
+function updateTrail() {
+  const now = performance.now();
+  trPts = trPts.filter((q) => now - q.t < 1500);
+  const pos = trGeo.attributes.position.array,
+    al = trGeo.attributes.a.array,
+    n = trPts.length,
+    w = proj.radius * 0.8;
+  camera.getWorldDirection(_cd);
+  for (let i = 0; i < TR_N; i++) {
+    const q = trPts[Math.min(i, n - 1)];
+    if (!q || i >= n) {
+      al[i * 2] = al[i * 2 + 1] = 0;
+      if (q) {
+        for (const k of [0, 1]) pos.set([q.x, q.y, q.z], (i * 2 + k) * 3);
+      }
+      continue;
+    }
+    const a = trPts[Math.max(0, i - 1)],
+      b = trPts[Math.min(n - 1, i + 1)];
+    _t.set(b.x - a.x, b.y - a.y, b.z - a.z);
+    _s.crossVectors(_t, _cd)
+      .normalize()
+      .multiplyScalar(w * (0.3 + (0.7 * i) / Math.max(1, n - 1)));
+    pos.set([q.x + _s.x, q.y + _s.y, q.z + _s.z], i * 6);
+    pos.set([q.x - _s.x, q.y - _s.y, q.z - _s.z], i * 6 + 3);
+    const age = now - q.t,
+      f = age < 1000 ? 1 : 1 - (age - 1000) / 500;
+    al[i * 2] = al[i * 2 + 1] = 0.7 * f;
+  }
+  trGeo.attributes.position.needsUpdate = true;
+  trGeo.attributes.a.needsUpdate = true;
+}
+
+// ---------- Result card ----------
+function showCard(big, who) {
+  S.card.value = { big, who, id: (S.card.value?.id ?? 0) + 1 };
+}
+function flash() {
+  document
+    .getElementById('bg')
+    .animate([{ filter: 'brightness(1.6)' }, { filter: 'brightness(1)' }], { duration: 250 });
+}
+function updateStats() {
+  S.stats.value = { goals: state.goals, shots: state.shots, streak: state.streak };
+}
+const MISS = CARDS.miss;
+function resolve() {
+  if (state.phase !== 'flying') return;
+  state.phase = 'done';
+  state.doneAt = performance.now();
+  if (state.scored) {
+    {
+      const w = performance.now() - whistleAt;
+      w < 800 ? setTimeout(horn, 800 - w) : horn();
+    }
+    flash();
+    state.goals++;
+    state.streak++;
+    const bar = state.hitPost && state.scoreY > L.goalH * 0.75;
+    const ty = state.shotType,
+      hole =
+        S.tutorOn.value && L.id === 'driveway'
+          ? state.scoreY > L.goalH * 0.6
+            ? pick(CARDS.top)
+            : Math.abs(state.scoreX) < 0.2
+              ? pick(CARDS.five)
+              : pick(CARDS.picked)
+          : state.scoreY > L.goalH * 0.7 && Math.random() < 0.6
+            ? pick(CARDS.top)
+            : null;
+    showCard(
+      bar
+        ? pick(CARDS.bar)
+        : state.hitPost
+          ? pick(CARDS.post)
+          : state.dinoDown
+            ? pick(CARDS.dinoGoal)
+            : hole
+              ? hole
+              : ty === 'slap'
+                ? pick(CARDS.slap)
+                : ty === 'curve'
+                  ? pick(proj.kind === 'ball' ? CARDS.banana : CARDS.snipe)
+                  : state.streak >= 3
+                    ? pick(CARDS.fire)
+                    : pick(CARDS.goal),
+      `${L.who} · ${state.streak} straight`,
+    );
+  } else {
+    state.streak = 0;
+    if (L.id === 'driveway' && !state.hitTutor && !state.netInside) setTimeout(missReaction, 350);
+    showCard(
+      state.hitPost
+        ? state.ironY > L.goalH * 0.85
+          ? pick(CARDS.barOut)
+          : state.postSoft
+            ? softPost()
+            : pick(CARDS.ping)
+        : state.dinoDown
+          ? pick(CARDS.dinoDown)
+          : state.hitDino
+            ? pick(CARDS.dinoHit)
+            : state.hitTutor
+              ? pick(CARDS.tutor)
+              : pick(MISS),
+      state.hitPost
+        ? 'Off the iron'
+        : state.dinoDown
+          ? 'T-Rex knocked out'
+          : state.hitTutor
+            ? 'The tutor says no'
+            : L.who,
+    );
+  }
+  updateStats();
+  setTimeout(
+    () => {
+      if (state.shots % 5 === 0) moveSpot();
+      resetProj();
+    },
+    state.scored ? 2200 : 1300,
+  );
+}
+
+// ---------- Loop ----------
+let camT = 0;
+const _cb = new THREE.Vector3(),
+  _cl = new THREE.Vector3(),
+  _cp = new THREE.Vector3(),
+  _ct = new THREE.Vector3(),
+  chase = { w: 0 };
+const clock = new THREE.Clock();
+let prevZ = 0;
+function tick() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  prevZ = proj.position.z;
+  // brief slow-mo while a slapper is in flight, so you actually see it go
+  const slowmo =
+    state.phase === 'flying' &&
+    state.shotType === 'slap' &&
+    state.shotSpeed > 25 &&
+    !state.hitPost &&
+    !state.hitTutor &&
+    !netState.in &&
+    state.shotT < 1.0;
+  world.step(STEP, dt * (slowmo ? 0.45 : 1), 80);
+  // rolling / sliding resistance when on the floor
+  const p = proj.position,
+    v = proj.velocity;
+  if (p.y < proj.restY + 0.006) {
+    const k = ROLL[proj.kind][L.floor],
+      hs = Math.hypot(v.x, v.z);
+    if (hs > 0) {
+      const ns = Math.max(0, hs - k * dt);
+      v.x *= ns / hs;
+      v.z *= ns / hs;
+    }
+    if (proj.kind === 'ball') {
+      proj.angularVelocity.scale(1 - Math.min(1, k * dt * 0.5), proj.angularVelocity);
+    }
+  }
+  // goal detection: crossed the goal line inside the frame
+
+  if (state.phase === 'flying') {
+    state.shotT += dt * (slowmo ? 0.45 : 1);
+    const sp = v.length();
+    // the call (card + horn) lands with the camera stop (see shotSettled)
+    if (!state.planeAt && p.z < 0) {
+      state.planeAt = performance.now();
+      state.planeX = p.x;
+      state.planeY = p.y;
+    }
+    // off the iron / tutor and heading back out (or 0.3s after a post still not in), or stopped dead: call it now
+    if (state.hitTutor && !state.scored && !state.hitPost && v.z > 0.3) resolve();
+    else if (state.hitPost && !state.scored && (v.z > 0.5 || state.shotT - state.postT > 0.3))
+      resolve();
+    else if (!state.scored && state.shotT > 0.6 && sp < 0.15) resolve();
+    else if (shotSettled()) resolve();
+  }
+  drawTrail();
+  updateTrail();
+  syncProps();
+  updateStick();
+  projMesh.position.copy(p);
+  projMesh.quaternion.copy(proj.quaternion);
+  ring.visible = state.phase === 'ready';
+  ring.position.set(p.x, 0.002, p.z);
+  ring.material.opacity = 0.35 + 0.3 * Math.sin(performance.now() / 250);
+  // camera holds still 1.5 s (real time, slow-mo or not) after the shot's first impact
+  // (iron, net, tutor, dino), or after crossing the goal-mouth plane untouched; resumes on the next setup
+  if (state.phase === 'ready') camT = 0;
+  else camT += dt;
+  if ((state.phase === 'done' && !state.scored) || (state.phase !== 'ready' && shotSettled())) {
+    renderer.render(scene, camera);
+    requestAnimationFrame(tick);
+    return;
+  }
+  // subtle camera follow
+  const follow = state.phase === 'flying' ? 0.12 : 0;
+  const base = _cb.set(camHome.x + (p.x - spot.x) * follow, camHome.y, camHome.z),
+    look = _cl.set(camTarget.x + (p.x - spot.x) * 0.15, camTarget.y, camTarget.z);
+  // slapper chase cam: swoop in behind the puck and ride it to the net, then ease back
+  // chase only slappers predicted to score; once it's past the line, hold on the spot it crossed
+  const pr = state.predict,
+    crossed = pr && p.z < 0.05;
+  const wantChase =
+    pr &&
+    state.shotType === 'slap' &&
+    state.shotSpeed > 25 &&
+    (state.phase === 'flying' || performance.now() - (state.doneAt || 0) < 900);
+  chase.w += ((wantChase ? 1 : 0) - chase.w) * (wantChase ? 0.12 : 0.06);
+  if (chase.w > 0.001) {
+    if (pr) chase.c = pr;
+    if (crossed || !pr) {
+      const c = chase.c || pr || p;
+      _cp.set(c.x * 0.6, c.y + 0.35, 1.5);
+      _ct.set(c.x * 0.8, c.y, -0.2);
+    } else {
+      const ahead = Math.max(0.6, Math.min(1.1, p.z + 0.6));
+      _cp.set(p.x * 0.8, p.y + 0.18 + 0.2 * ahead, p.z + ahead);
+      _ct.set(p.x + (pr.x - p.x) * 0.5, p.y + (pr.y - p.y) * 0.5 + 0.02, Math.min(p.z - 1, -0.2));
+    }
+    base.lerp(_cp, chase.w);
+    look.lerp(_ct, chase.w);
+  }
+  camera.position.lerp(base, chase.w > 0.001 ? 0.35 : 0.08);
+  camera.lookAt(look);
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+
+// ---------- Public API (used by the UI) ----------
+export function setLevel(i) {
+  buildLevel(i);
+  state.streak = 0;
+  updateStats();
+}
+export function rebuildLevel() {
+  buildLevel(S.level.value);
+}
+export function rebuildStick() {
+  if (stick) {
+    levelGroup.remove(stick.g);
+    buildStick();
+  }
+}
+export function start() {
+  addEventListener('keydown', (e) => {
+    if (e.key === ' ' || e.key === 'r') resetProj();
+  });
+  addEventListener('resize', () => {
+    renderer.setSize(innerWidth, innerHeight);
+    if (L) frameCamera();
+  });
+  buildLevel(S.level.value);
+  updateStats();
+  tick();
+  hideHint(1000);
+}

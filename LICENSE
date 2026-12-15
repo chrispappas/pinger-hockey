@@ -1,0 +1,20 @@
+Copyright (c) 2026 Chris Pappas. All rights reserved.
+
+This repository is publicly visible for viewing only. No license is granted.
+
+You may not copy, modify, merge, publish, distribute, sublicense, sell, or
+otherwise use this software or any part of it, in source or compiled form,
+without prior written permission from the copyright holder. Viewing the source
+on GitHub and playing the published game in a web browser are permitted.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES
+OR OTHER LIABILITY ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE.
+
+Third-party material keeps its own license and is not covered by the above:
+- three.js and cannon-es: MIT License.
+- src/assets/hockey_stick.glb: "Hockey Stick" by grimren13 (Sketchfab),
+  CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/).
+- src/assets/window-break.mp3, src/assets/cat-scream.mp3: Pixabay Content License.
+- src/assets/wpg-logo.svg: the wpghockey.ca logo, (c) Chris Pappas. Its maple
+  leaf is from the Canadian flag (public domain).
