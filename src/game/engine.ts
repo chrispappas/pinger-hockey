@@ -1845,10 +1845,8 @@ function buildRink() {
       {
         logo: hawksUrl,
         logoAspect: 803 / 1024,
-        logoRight: true,
         title: 'WINTERHAWKS',
         titleColor: '#d71920',
-        sub: 'Charleswood Hockey Club · Go Hawks Go!',
       },
     ],
   ]) {
@@ -1880,10 +1878,10 @@ function adTexture(aspect, ad) {
   g.fillStyle = ad.titleColor;
   g.textBaseline = 'middle';
   g.font = `${H * 0.56}px Anton, Impact, sans-serif`;
-  g.fillText(ad.title, tx, H * 0.4, tw);
+  g.fillText(ad.title, tx, ad.sub ? H * 0.4 : H * 0.52, tw); // no copy line: title centred
   g.fillStyle = '#111111'; // near-black on white: readable from the far end of the ice
   g.font = `800 ${H * 0.13}px Archivo, system-ui, sans-serif`;
-  g.fillText(ad.sub, tx, H * 0.82, tw);
+  if (ad.sub) g.fillText(ad.sub, tx, H * 0.82, tw);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
