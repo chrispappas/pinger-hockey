@@ -1940,11 +1940,12 @@ function rinkTexture() {
     g.beginPath();
     g.arc(X(fx), Z(fz), 0.305 * S, 0, Math.PI * 2);
     g.fill();
-    // hash marks on the circle, and the L-shapes round the dot
-    for (const hz of [-1, 1])
-      for (const hx of [-0.869, 0.869]) {
-        const z0 = fz + hz * Math.sqrt(4.572 ** 2 - hx ** 2);
-        line(fx + hx, z0, fx + hx, z0 + hz * 0.61, 0.051, red);
+    // hash marks: pairs on the left and right of the circle, 5 ft 7 in apart, 2 ft long, running
+    // out parallel to the goal line; then the L-shapes either side of the dot
+    for (const hx of [-1, 1])
+      for (const dz of [-0.851, 0.851]) {
+        const x0 = fx + hx * Math.sqrt(4.572 ** 2 - dz ** 2);
+        line(x0, fz + dz, x0 + hx * 0.61, fz + dz, 0.051, red);
       }
     for (const lx of [-1, 1])
       for (const lz of [-1, 1]) {
