@@ -1955,11 +1955,16 @@ function screenEnv() {
   }
   return screenEnvTex;
 }
-// A 55" flat-screen on the back wall, centred in the alcove (right of the net), top ~35 cm under
-// the ceiling, tilted down a little on its mount. Off: a glossy black panel. Balls bounce off it.
-function buildTv(wallZ, cx, ceilH) {
-  const W = 1.23, // 55" 16:9 panel (1.21 x 0.68 m picture) plus a thin bezel
-    H = 0.71,
+// A flat-screen on the back wall, centred in the alcove (right of the net), top ~35 cm under the
+// ceiling, tilted down a little on its mount. Off: a glossy black panel. Balls bounce off it.
+// Sized by its diagonal in inches (16:9), so a bigger set (say, as the player advances) is just a
+// different TV_INCHES.
+const TV_INCHES = 70;
+function buildTv(wallZ, cx, ceilH, inches = TV_INCHES) {
+  const diag = inches * 0.0254,
+    bezel = 0.012,
+    W = diag * (16 / Math.hypot(16, 9)) + 2 * bezel, // 70": 1.55 x 0.87 m picture
+    H = diag * (9 / Math.hypot(16, 9)) + 2 * bezel,
     T = 0.045,
     tilt = 0.14, // ~8° down
     top = ceilH - 0.35,
