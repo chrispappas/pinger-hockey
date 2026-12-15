@@ -2925,7 +2925,12 @@ function predictShot() {
 function shoot(g) {
   warmClips();
   const isBall = proj.kind === 'ball';
-  let speed = THREE.MathUtils.clamp((g.pxs / innerHeight) * 4.5, L.maxSpeed * 0.45, L.maxSpeed);
+  // the same swipe comes off the blade faster on levels with a speedScale (fresh ice is quick)
+  let speed = THREE.MathUtils.clamp(
+    (g.pxs / innerHeight) * 4.5 * (L.speedScale ?? 1),
+    L.maxSpeed * 0.45,
+    L.maxSpeed,
+  );
   if (g.slap) speed = Math.min(L.maxSpeed * 1.35, speed * (1.2 + 0.4 * g.charge) + 2);
   // aim: release point on the goal plane (clamped to sensible heights)
   ray.setFromCamera(

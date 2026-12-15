@@ -15,6 +15,8 @@ export interface Level {
   goalD: number;
   dist: number;
   maxSpeed: number;
+  /** multiplies the swipe-to-speed mapping (default 1) */
+  speedScale?: number;
   frame: number;
 }
 
@@ -64,7 +66,8 @@ export const LEVELS: readonly Level[] = [
     goalH: 1.2192,
     goalD: 1.016,
     dist: 7,
-    maxSpeed: 40,
+    maxSpeed: 46,
+    speedScale: 1.35,
     frame: 0xd71920,
   },
 ];
