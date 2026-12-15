@@ -670,7 +670,7 @@ function syncProps(){ if(!dino) return; dinoMesh.position.copy(dino.position); d
 const camTarget=new THREE.Vector3(), camHome=new THREE.Vector3();
 // ---------- Shooting spot: on an arc around the bottom-middle of the goal mouth (origin) ----------
 // a = angle off straight-on (+ = shooter's right of centre), r = distance; moves every 5 shots
-const SPOT_MIN=2, SPOT_MAX=5, SPOT_ANG=0.7, spot={a:0,r:5,x:0,z:5,cy:1.45,back:2.2};
+const SPOT_MIN=2.5, SPOT_MAX=8, SPOT_ANG=Math.PI/6, spot={a:0,r:5,x:0,z:5,cy:1.45,back:2.2};
 const _sp2=new THREE.Vector3(), _sR=new THREE.Vector3();
 function spotPt(v,x,y,z){ const c=Math.cos(spot.a), s=Math.sin(spot.a); return v.set(x*c+z*s, y, -x*s+z*c); } // shooter frame -> world
 function spotRight(){ return _sR.set(Math.cos(spot.a),0,-Math.sin(spot.a)); }
