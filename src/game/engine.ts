@@ -1168,7 +1168,7 @@ function buildLevel(i) {
   if (L.id === 'basement') {
     buildDino();
     buildClutter();
-  }
+  } else buildDrivewayClutter();
   if (L.id === 'driveway' && S.tutorOn.value) buildTutor();
 
   // camera
@@ -1522,6 +1522,133 @@ function buildTutor() {
   levelGroup.add(m);
   tutor = { Z, T, holes };
 }
+// Static box collider matching a box laid out in `obj`'s local frame (obj must already be placed)
+function propBox(obj, hx, hy, hz, cx, cy, cz, mat, prop) {
+  obj.updateMatrixWorld(true);
+  const c = new THREE.Vector3(cx, cy, cz).applyMatrix4(obj.matrixWorld),
+    q = obj.getWorldQuaternion(new THREE.Quaternion());
+  const b = addStatic(
+    new CANNON.Box(new CANNON.Vec3(hx, hy, hz)),
+    new CANNON.Vec3(c.x, c.y, c.z),
+    mat,
+    new CANNON.Quaternion(q.x, q.y, q.z, q.w),
+  );
+  b.prop = prop;
+  return b;
+}
+// ---------- Driveway clutter: a blue bin, a short fence with a tire leaning on it ----------
+// Behind and wide of the net, outside every lane from the ±30° spots.
+function buildDrivewayClutter() {
+  const W = L.goalW / 2,
+    D = L.goalD;
+  // blue recycling bin, behind the net to the right
+  {
+    const blue = new THREE.MeshStandardMaterial({ color: 0x1f5fbf, roughness: 0.55 }),
+      dark = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.9 }),
+      g = new THREE.Group(),
+      w = 0.58,
+      d = 0.72,
+      h = 1.0;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), blue);
+    body.position.y = h / 2 + 0.03;
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.05, d + 0.04), blue);
+    lid.position.y = h + 0.055;
+    const label = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.28, 0.28),
+      new THREE.MeshStandardMaterial({ map: recycleTexture(), transparent: true }),
+    );
+    label.position.set(0, h * 0.62, d / 2 + 0.002);
+    g.add(body, lid, label);
+    for (const x of [-w / 2 + 0.06, w / 2 - 0.06]) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.05, 20), dark);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(x, 0.08, -d / 2 + 0.06);
+      g.add(wheel);
+    }
+    g.traverse((m) => m.isMesh && ((m.castShadow = true), (m.receiveShadow = true)));
+    g.position.set(W + 1.0, 0, -D - 0.5);
+    g.rotation.y = -0.35;
+    levelGroup.add(g);
+    propBox(g, w / 2, (h + 0.08) / 2, d / 2, 0, (h + 0.08) / 2, 0, 'plastic', 'bin');
+  }
+  // a short weathered fence behind the net on the left, with an old tire leaning on it
+  {
+    const wood = new THREE.MeshStandardMaterial({
+        map: woodTexture(),
+        color: 0x9a8a78,
+        roughness: 0.9,
+      }),
+      g = new THREE.Group(),
+      len = 2.4,
+      h = 0.9;
+    for (let x = -len / 2 + 0.05; x <= len / 2; x += 0.16) {
+      const picket = new THREE.Mesh(new THREE.BoxGeometry(0.12, h, 0.02), wood);
+      picket.position.set(x, h / 2, 0);
+      g.add(picket);
+    }
+    for (const y of [0.22, h - 0.18]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.08, 0.04), wood);
+      rail.position.set(0, y, -0.03);
+      g.add(rail);
+    }
+    g.traverse((m) => m.isMesh && ((m.castShadow = true), (m.receiveShadow = true)));
+    g.position.set(-W - 1.3, 0, -D - 0.9);
+    g.rotation.y = 0.25;
+    levelGroup.add(g);
+    propBox(g, len / 2, h / 2, 0.03, 0, h / 2, -0.01, 'tutor', 'wood');
+    // tire: torus leaning back against the fence
+    const R0 = 0.3,
+      tube = 0.1;
+    const tire = new THREE.Mesh(
+      new THREE.TorusGeometry(R0, tube, 16, 40),
+      new THREE.MeshStandardMaterial({ color: 0x1c1c1c, roughness: 0.85 }),
+    );
+    const lean = 0.28,
+      t = new THREE.Group();
+    tire.castShadow = true;
+    t.add(tire);
+    tire.rotation.x = -lean; // top tipped back onto the fence
+    tire.position.set(0, (R0 + tube) * Math.cos(lean), 0.12 + (R0 + tube) * Math.sin(lean) * 0.5);
+    t.position.copy(g.position);
+    t.rotation.y = g.rotation.y;
+    t.translateX(0.35);
+    levelGroup.add(t);
+    // collider: a squat box for the tire's footprint, tilted with it
+    propBox(tire, R0 + tube, R0 + tube, tube, 0, 0, 0, 'plastic', 'rubber');
+  }
+}
+let recycleTex = null;
+function recycleTexture() {
+  if (recycleTex) return recycleTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.strokeStyle = '#fff';
+  g.lineWidth = 10;
+  g.lineJoin = 'round';
+  for (let k = 0; k < 3; k++) {
+    // three chasing arrows round a triangle
+    const a0 = (k / 3) * Math.PI * 2 - Math.PI / 2,
+      a1 = a0 + (Math.PI * 2) / 3 - 0.45,
+      p = (a) => [64 + Math.cos(a) * 42, 68 + Math.sin(a) * 42];
+    g.beginPath();
+    g.moveTo(...p(a0 + 0.25));
+    g.lineTo(...p(a1));
+    g.stroke();
+    const [x, y] = p(a1),
+      dir = Math.atan2(p(a1)[1] - p(a0)[1], p(a1)[0] - p(a0)[0]);
+    g.beginPath();
+    g.moveTo(x + Math.cos(dir) * 12, y + Math.sin(dir) * 12);
+    g.lineTo(x + Math.cos(dir + 2.3) * 14, y + Math.sin(dir + 2.3) * 14);
+    g.lineTo(x + Math.cos(dir - 2.3) * 14, y + Math.sin(dir - 2.3) * 14);
+    g.closePath();
+    g.fillStyle = '#fff';
+    g.fill();
+  }
+  recycleTex = new THREE.CanvasTexture(c);
+  recycleTex.colorSpace = THREE.SRGBColorSpace;
+  return recycleTex;
+}
 // ---------- Basement clutter: odds and ends behind and beside the net, clear of the shooting lane ----------
 // Lanes run from spots within ±30° and 4 m to the goal mouth, so everything sits behind the net
 // or well wide of the posts.
@@ -1586,7 +1713,7 @@ function buildClutter() {
     ball.rotation.set(0.4, 1.1, 0.2);
     ball.castShadow = true;
     levelGroup.add(ball);
-    addStatic(new CANNON.Sphere(r), new CANNON.Vec3(pos.x, pos.y, pos.z), 'plastic');
+    addStatic(new CANNON.Sphere(r), new CANNON.Vec3(pos.x, pos.y, pos.z), 'plastic').prop = 'soft';
   }
   // a stray striped sock, crumpled behind the net on the right
   {
@@ -1623,9 +1750,11 @@ function buildClutter() {
     sock.scale.set(1.3, 0.55, 1.3); // lying flat
     sock.position.set(W + 0.3, 0.014, -D * 0.4);
     sock.rotation.y = -0.5;
+    sock.updateMatrixWorld(true);
     sock.castShadow = true;
     sock.receiveShadow = true;
     levelGroup.add(sock);
+    propBox(sock, 0.19, 0.02, 0.1, 0.14, 0, -0.04, 'net', 'soft');
   }
   buildSpareStick();
 }
@@ -1653,6 +1782,7 @@ function buildSpareStick() {
   g.rotation.y = 0.5;
   levelGroup.add(g);
   spareStick = g;
+  propBox(g, 0.025, 0.012, 0.47, 0, 0.0, -0.47, 'plastic', 'wood');
 }
 function buildDino() {
   const green = new THREE.MeshStandardMaterial({ color: 0x3fbf4f, roughness: 0.45 }),
@@ -1876,6 +2006,15 @@ function onCollide(e) {
       }
       if (first) state.hitPost = true;
       flash();
+    }
+  } else if (other.prop) {
+    // clutter: plastic bin booms, wood and rubber knock dully, soft stuff barely makes a sound
+    if (v > 0.3) {
+      const vol = Math.min(0.6, v * 0.05);
+      if (other.prop === 'bin') drumThump(vol);
+      else if (other.prop === 'wood') noise(0.06, 900, vol);
+      else if (other.prop === 'soft') noise(0.04, 300, vol * 0.3);
+      else noise(0.07, 380, vol);
     }
   } else if (other.isNet) {
     sfx.net(v);
