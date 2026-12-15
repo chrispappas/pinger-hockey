@@ -501,7 +501,7 @@ function buildLevel(i){
 
   // camera
   const cz=L.dist+ (isBall?1.4:2.2), cy=isBall?0.9:1.45;
-  spot.r=Math.min(L.dist,spotMax()); spot.a=0; spot.bag=null; spot.cy=cy; spot.back=cz-L.dist;
+  spot.r=Math.min(L.dist,spotMax()); spot.a=0; spot.bag=null; spot.bag0=true; spot.cy=cy; spot.back=cz-L.dist;
   placeSpot();
 }
 // ---------- Stick: follows the finger, pivoting from the hands like a (left-handed) shooter ----------
@@ -682,9 +682,9 @@ function placeSpot(){
 function moveSpot(){
   // angles (-30°..+30° in 10° steps) come from a shuffled bag: each visited once per cycle
   const n=Math.round(spot.a/SPOT_STEP), m=Math.round(SPOT_ANG/SPOT_STEP);
-  if(!spot.bag?.length){ spot.bag=[]; for(let k=-m;k<=m;k++) if(k!==n) spot.bag.push(k);
+  if(!spot.bag?.length){ spot.bag=[]; for(let k=-m;k<=m;k++) if(k!==n) spot.bag.push(k); const first=spot.bag0!==false; spot.bag0=false;
     for(let i=spot.bag.length-1;i>0;i--){ const j=Math.random()*(i+1)|0; [spot.bag[i],spot.bag[j]]=[spot.bag[j],spot.bag[i]]; }
-    if(spot.cycled) spot.bag.push(n); spot.cycled=true; } // later cycles revisit the current angle too, but last
+    if(!first) spot.bag.push(n); } // the first cycle counts the start; later ones revisit the current angle, last
   spot.a=spot.bag.shift()*SPOT_STEP;
   let r, hi=spotMax(); do{ r=SPOT_MIN+Math.random()*(hi-SPOT_MIN); }while(Math.abs(r-spot.r)<0.4);
   spot.r=r; placeSpot();
