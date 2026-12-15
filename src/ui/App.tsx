@@ -92,12 +92,12 @@ function QuickToggles() {
 }
 
 // goal-card colours, picked at random per goal. Brand red (#d71920) is too dark on the basement's
-// purple carpet and the driveway's asphalt (contrast ~1.7:1), so each gets a lighter red that clears
-// 3:1 for big text: a coral red against the purple, a warmer red against the grey. The rink's white
+// purple carpet and the driveway's asphalt (contrast ~1.7:1), so each gets a brighter, fully
+// saturated red (lighter reds went pink): a touch towards orange against the purple, pure against the grey. The rink's white
 // ice takes the brand red and both navies; the navies get a white glow to lift them off the ice.
 const CARD_COLOURS = {
-  basement: ['#ff7a70', '#fff'],
-  driveway: ['#ff6b5e', '#fff'],
+  basement: ['#ff3b1a', '#fff'],
+  driveway: ['#ff2a1f', '#fff'],
   rink: ['#0b1630', '#205888', '#d71920'],
 };
 const GLOW = ['#0b1630', '#205888'];
