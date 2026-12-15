@@ -7,6 +7,7 @@ import stickUrl from '../assets/hockey_stick.glb?url';
 import glassUrl from '../assets/window-break.mp3?url';
 import catUrl from '../assets/cat-scream.mp3?url';
 import logoUrl from '../assets/wpg-logo.svg?url';
+import hawksUrl from '../assets/winterhawks-logo.jpg?url';
 import { LEVELS } from './levels';
 import { CARDS, pick, softPost } from './cards';
 import { S } from '../store';
@@ -1825,17 +1826,42 @@ function buildRink() {
     );
   };
   for (let i = 0; i < pts.length - 1; i++) panel(...pts[i], ...pts[i + 1]);
-  // dasher-board ad behind and right of the net: the WPG HKY puck and its blurb
+  // dasher-board ads either side of the net: WPG HKY on the right, the Winterhawks on the left
   const adW = 3.2,
-    adH = boardH - kickH - 0.12,
-    ad = new THREE.Mesh(
+    adH = boardH - kickH - 0.12;
+  for (const [x, ad] of [
+    [
+      2.6,
+      {
+        logo: logoUrl,
+        logoAspect: 100 / 77.333,
+        title: 'WPG HKY',
+        titleColor: '#191970',
+        sub: 'Winnipeg hockey standings · wpghockey.ca',
+      },
+    ],
+    [
+      -2.6,
+      {
+        logo: hawksUrl,
+        logoAspect: 803 / 1024,
+        logoRight: true,
+        title: 'WINTERHAWKS',
+        titleColor: '#d71920',
+        sub: 'Charleswood Hockey Club · Go Hawks Go!',
+      },
+    ],
+  ]) {
+    const m = new THREE.Mesh(
       new THREE.PlaneGeometry(adW, adH),
-      new THREE.MeshStandardMaterial({ map: adTexture(adW / adH), roughness: 0.5 }),
+      new THREE.MeshStandardMaterial({ map: adTexture(adW / adH, ad), roughness: 0.5 }),
     );
-  ad.position.set(2.75, kickH + 0.05 + adH / 2, end + 0.003);
-  levelGroup.add(ad);
+    m.position.set(x, kickH + 0.05 + adH / 2, end + 0.003);
+    levelGroup.add(m);
+  }
 }
-function adTexture(aspect) {
+// A dasher-board ad: logo on the left, a big title and a line of copy beside it, on white
+function adTexture(aspect, ad) {
   const H = 256,
     W = Math.round(H * aspect),
     c = document.createElement('canvas');
@@ -1845,25 +1871,28 @@ function adTexture(aspect) {
   g.fillStyle = '#ffffff';
   g.fillRect(0, 0, W, H);
   // the board's own text, drawn now; the logo lands when its image loads
-  g.fillStyle = '#191970';
+  // logo on the side nearest the net (ad.logoRight for the board left of it), text on the other
+  const lh = H * 0.86,
+    lw = lh * ad.logoAspect,
+    lx = ad.logoRight ? W - H * 0.12 - lw : H * 0.12,
+    tx = ad.logoRight ? H * 0.14 : lx + lw + H * 0.14,
+    tw = W - lw - H * 0.48;
+  g.fillStyle = ad.titleColor;
   g.textBaseline = 'middle';
   g.font = `${H * 0.56}px Anton, Impact, sans-serif`;
-  const tx = H * 1.45;
-  g.fillText('WPG HKY', tx, H * 0.4);
+  g.fillText(ad.title, tx, H * 0.4, tw);
   g.fillStyle = '#111111'; // near-black on white: readable from the far end of the ice
   g.font = `800 ${H * 0.13}px Archivo, system-ui, sans-serif`;
-  g.fillText('Winnipeg hockey standings · wpghockey.ca', tx, H * 0.82);
+  g.fillText(ad.sub, tx, H * 0.82, tw);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   const logo = new Image();
   logo.onload = () => {
-    const lh = H * 0.86,
-      lw = (lh * 100) / 77.333;
-    g.drawImage(logo, H * 0.12, (H - lh) / 2, lw, lh);
+    g.drawImage(logo, lx, (H - lh) / 2, lw, lh);
     t.needsUpdate = true;
   };
-  logo.src = logoUrl;
+  logo.src = ad.logo;
   return t;
 }
 function rinkTexture() {
