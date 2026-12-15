@@ -1747,6 +1747,11 @@ function buildRink() {
   const white = new THREE.MeshStandardMaterial({ color: 0xf4f5f2, roughness: 0.45 }),
     yellow = new THREE.MeshStandardMaterial({ color: 0xf2c200, roughness: 0.5 }),
     cap = new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.6 }),
+    stanchion = new THREE.MeshStandardMaterial({
+      color: 0x9aa3ad,
+      roughness: 0.35,
+      metalness: 0.7,
+    }),
     glass = new THREE.MeshPhysicalMaterial({
       color: 0xe8f4ff,
       roughness: 0.05,
@@ -1784,6 +1789,14 @@ function buildRink() {
     const gl = new THREE.Mesh(new THREE.BoxGeometry(len, glassH, 0.015), glass);
     gl.position.y = boardH + 0.05 + glassH / 2;
     g.add(gl);
+    // stanchions: slim metal posts holding the glass, at each end of the run and every ~1.8 m
+    const nPosts = Math.max(1, Math.round(len / 1.8));
+    for (let k = 0; k <= nPosts; k++) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.045, glassH, 0.06), stanchion);
+      post.position.set(-len / 2 + (k / nPosts) * len, boardH + 0.05 + glassH / 2, 0);
+      post.castShadow = true;
+      g.add(post);
+    }
     levelGroup.add(g);
     // colliders, deep behind the face so nothing pushes through
     const deep = 0.4;
@@ -1812,6 +1825,46 @@ function buildRink() {
     );
   };
   for (let i = 0; i < pts.length - 1; i++) panel(...pts[i], ...pts[i + 1]);
+  // dasher-board ad behind and right of the net: the WPG HKY puck and its blurb
+  const adW = 3.2,
+    adH = boardH - kickH - 0.12,
+    ad = new THREE.Mesh(
+      new THREE.PlaneGeometry(adW, adH),
+      new THREE.MeshStandardMaterial({ map: adTexture(adW / adH), roughness: 0.5 }),
+    );
+  ad.position.set(2.75, kickH + 0.05 + adH / 2, end + 0.003);
+  levelGroup.add(ad);
+}
+function adTexture(aspect) {
+  const H = 256,
+    W = Math.round(H * aspect),
+    c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, W, H);
+  // the board's own text, drawn now; the logo lands when its image loads
+  g.fillStyle = '#191970';
+  g.textBaseline = 'middle';
+  g.font = `${H * 0.36}px Anton, Impact, sans-serif`;
+  const tx = H * 1.45;
+  g.fillText('WPG HKY', tx, H * 0.36);
+  g.fillStyle = '#df262a';
+  g.font = `800 ${H * 0.13}px Archivo, system-ui, sans-serif`;
+  g.fillText('Winnipeg hockey standings · wpghockey.ca', tx, H * 0.74);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  const logo = new Image();
+  logo.onload = () => {
+    const lh = H * 0.86,
+      lw = (lh * 100) / 77.333;
+    g.drawImage(logo, H * 0.12, (H - lh) / 2, lw, lh);
+    t.needsUpdate = true;
+  };
+  logo.src = logoUrl;
+  return t;
 }
 function rinkTexture() {
   const { halfW, end, far, cornerR } = RINK,
