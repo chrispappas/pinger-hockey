@@ -58,7 +58,7 @@ const cm = (a, b, friction, restitution) =>
 cm('ball', 'carpet', 0.6, 0.42);
 cm('ball', 'asphalt', 0.5, 0.72);
 cm('puck', 'carpet', 0.55, 0.08);
-cm('puck', 'asphalt', 0.18, 0.22);
+cm('puck', 'asphalt', 0.5, 0.22);
 cm('ball', 'metal', 0.1, 0.78);
 cm('puck', 'metal', 0.12, 0.55);
 cm('ball', 'tutor', 0.4, 0.45);
@@ -68,7 +68,7 @@ cm('plastic', 'carpet', 0.7, 0.1);
 cm('ball', 'net', 0.9, 0.04);
 cm('puck', 'net', 0.9, 0.02);
 // rolling/sliding resistance per surface (cannon has no rolling friction)
-const ROLL = { ball: { carpet: 2.2, asphalt: 0.35 }, puck: { carpet: 3.5, asphalt: 0.25 } };
+const ROLL = { ball: { carpet: 2.2, asphalt: 0.35 }, puck: { carpet: 3.5, asphalt: 1.5 } };
 
 // ---------- Textures ----------
 // generated once per surface and reused for the rest of the session (cracks/specks stay put)
@@ -2854,7 +2854,7 @@ world.addEventListener('postStep', () => {
 });
 // Puck: owns its ground contact and attitude. Spin keeps it flat (gyroscopic); the
 // tilt is a small precessing wobble that decays, bigger on soft shots and after hitting iron.
-const PUCK_MU = { asphalt: 0.18, carpet: 0.55 };
+const PUCK_MU = { asphalt: 0.6, carpet: 0.55 }; // rubber on asphalt grips: pucks die fast (ice will be its own surface)
 const puck = { spin: 0, yaw: 0, phase: 0, wobble: 0 };
 const _qy = new CANNON.Quaternion(),
   _qt = new CANNON.Quaternion(),
