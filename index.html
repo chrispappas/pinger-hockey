@@ -682,9 +682,10 @@ function placeSpot(){
 function moveSpot(){
   // angles (-30°..+30° in 10° steps) come from a shuffled bag: each visited once per cycle
   const n=Math.round(spot.a/SPOT_STEP), m=Math.round(SPOT_ANG/SPOT_STEP);
-  if(!spot.bag?.length){ spot.bag=[]; for(let k=-m;k<=m;k++) if(k!==n) spot.bag.push(k); const first=spot.bag0!==false; spot.bag0=false;
+  if(!spot.bag?.length){ const first=spot.bag0; spot.bag0=false; spot.bag=[];
+    for(let k=-m;k<=m;k++) if(!(first&&k===n)) spot.bag.push(k); // the first cycle counts the starting angle
     for(let i=spot.bag.length-1;i>0;i--){ const j=Math.random()*(i+1)|0; [spot.bag[i],spot.bag[j]]=[spot.bag[j],spot.bag[i]]; }
-    if(!first) spot.bag.push(n); } // the first cycle counts the start; later ones revisit the current angle, last
+    if(spot.bag[0]===n){ const j=1+(Math.random()*(spot.bag.length-1)|0); [spot.bag[0],spot.bag[j]]=[spot.bag[j],spot.bag[0]]; } } // never stay put
   spot.a=spot.bag.shift()*SPOT_STEP;
   let r, hi=spotMax(); do{ r=SPOT_MIN+Math.random()*(hi-SPOT_MIN); }while(Math.abs(r-spot.r)<0.4);
   spot.r=r; placeSpot();
