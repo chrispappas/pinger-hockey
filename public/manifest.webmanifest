@@ -1,0 +1,14 @@
+{
+  "name": "Pinger",
+  "short_name": "Pinger",
+  "description": "A 3D hockey shooting game: flick it bar down.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#10233f",
+  "theme_color": "#10233f",
+  "icons": [
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

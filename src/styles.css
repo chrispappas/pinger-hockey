@@ -184,6 +184,44 @@ nav button:focus-visible {
   cursor: pointer;
   z-index: 3;
 }
+#shareBtn {
+  position: fixed;
+  top: 70px;
+  left: 12px;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(11, 22, 48, 0.75);
+  backdrop-filter: blur(8px);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  z-index: 3;
+}
+#shareBtn svg {
+  width: 22px;
+  height: 22px;
+  fill: #fff;
+  stroke: #fff;
+  stroke-width: 2;
+}
+#shareBtn .copied {
+  position: absolute;
+  left: 56px;
+  white-space: nowrap;
+  font:
+    700 13px Roboto,
+    system-ui,
+    sans-serif;
+  background: #d71920;
+  border-radius: 999px;
+  padding: 6px 10px;
+}
+#shareBtn:focus-visible {
+  outline: 3px solid #d71920;
+  outline-offset: 2px;
+}
 #burger span {
   display: block;
   width: 22px;
@@ -391,6 +429,14 @@ header {
 }
 #menu a {
   color: #ff6b70;
+}
+#menu .install {
+  margin-top: 8px;
+  background: transparent;
+}
+#menu .tip {
+  margin: 12px 0 0;
+  text-align: center;
 }
 #menu .wpg {
   display: flex;

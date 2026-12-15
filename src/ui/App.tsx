@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { LEVELS } from '../game/levels';
 import { rebuildStick, stickIcon } from '../game/engine';
+import { install, installable } from '../install';
 import wpgLogo from '../assets/wpg-logo.svg?url';
 import { S, type Hand, type MenuTab } from '../store';
 import {
@@ -223,6 +224,70 @@ function SceneTab() {
   );
 }
 
+/** Share Pinger: the phone's share sheet where there is one, else copy the link.
+ *  Resolves true when it copied (so the button can say so). */
+async function sharePinger() {
+  const { goals, streak } = S.stats.value;
+  const url = 'https://pinger.wpghockey.ca/';
+  const text = goals
+    ? `I've scored ${goals} goal${goals === 1 ? '' : 's'} in Pinger${streak > 1 ? `, ${streak} in a row` : ''}. Can you go bar down?`
+    : 'Pinger: flick a puck, go bar down. Free 3D hockey shooting in your browser.';
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: 'Pinger', text, url });
+      return false;
+    }
+    await navigator.clipboard.writeText(`${text} ${url}`);
+    return true;
+  } catch {
+    return false; // share sheet dismissed
+  }
+}
+function ShareButton({ compact = false }: { compact?: boolean }) {
+  const [copied, setCopied] = useState(false);
+  const share = async () => {
+    if (await sharePinger()) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  };
+  if (compact)
+    return (
+      <button id="shareBtn" aria-label="Share Pinger" onClick={share}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="18" cy="5" r="3" />
+          <circle cx="6" cy="12" r="3" />
+          <circle cx="18" cy="19" r="3" />
+          <path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" />
+        </svg>
+        {copied && <span class="copied">Link copied</span>}
+      </button>
+    );
+  return (
+    <button class="play share" onClick={share}>
+      {copied ? 'Link copied' : 'Share Pinger'}
+    </button>
+  );
+}
+
+/** Install as an app, where the browser allows it (see install.ts). */
+function InstallButton() {
+  const how = installable.value;
+  if (how === 'prompt')
+    return (
+      <button class="play install" onClick={install}>
+        Install the app
+      </button>
+    );
+  if (how === 'ios')
+    return (
+      <p class="cred tip">
+        Play it like an app: tap Share, then <b>Add to Home Screen</b>.
+      </p>
+    );
+  return null;
+}
+
 function WelcomeTab() {
   const cur = S.menu.value && location.pathname !== '/' ? currentScene() : null;
   const muted = S.muted.value;
@@ -257,6 +322,8 @@ function WelcomeTab() {
           {S.hornOn.value ? 'Horn on' : 'Horn off'}
         </button>
       </div>
+      <ShareButton />
+      <InstallButton />
       <a class="wpg" href="https://wpghockey.ca">
         <img src={wpgLogo} alt="" />
         <span>Winnipeg hockey standings at wpghockey.ca</span>
@@ -333,6 +400,7 @@ export function App() {
           <span />
         </button>
       )}
+      {!open && <ShareButton compact />}
       {open && <Menu />}
     </>
   );
