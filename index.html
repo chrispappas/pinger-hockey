@@ -501,7 +501,7 @@ function buildLevel(i){
 
   // camera
   const cz=L.dist+ (isBall?1.4:2.2), cy=isBall?0.9:1.45;
-  spot.r=Math.min(L.dist,SPOT_MAX); spot.a=0; spot.cy=cy; spot.back=cz-L.dist;
+  spot.r=Math.min(L.dist,spotMax()); spot.a=0; spot.cy=cy; spot.back=cz-L.dist;
   placeSpot();
 }
 // ---------- Stick: follows the finger, pivoting from the hands like a (left-handed) shooter ----------
@@ -670,7 +670,7 @@ function syncProps(){ if(!dino) return; dinoMesh.position.copy(dino.position); d
 const camTarget=new THREE.Vector3(), camHome=new THREE.Vector3();
 // ---------- Shooting spot: on an arc around the bottom-middle of the goal mouth (origin) ----------
 // a = angle off straight-on (+ = shooter's right of centre), r = distance; moves every 5 shots
-const SPOT_MIN=2.5, SPOT_MAX=8, SPOT_ANG=Math.PI/6, spot={a:0,r:5,x:0,z:5,cy:1.45,back:2.2};
+const SPOT_MIN=2.5, SPOT_MAX=8, SPOT_ANG=Math.PI/6, SPOT_STEP=Math.PI/18, spotMax=()=>L.id==='basement'?4:SPOT_MAX, spot={a:0,r:5,x:0,z:5,cy:1.45,back:2.2};
 const _sp2=new THREE.Vector3(), _sR=new THREE.Vector3();
 function spotPt(v,x,y,z){ const c=Math.cos(spot.a), s=Math.sin(spot.a); return v.set(x*c+z*s, y, -x*s+z*c); } // shooter frame -> world
 function spotRight(){ return _sR.set(Math.cos(spot.a),0,-Math.sin(spot.a)); }
@@ -680,10 +680,10 @@ function placeSpot(){
   frameCamera(); resetProj(); stickRest(true);
 }
 function moveSpot(){
-  // a small step along the arc (back toward centre near the edges), and a new distance
-  const step=(0.12+Math.random()*0.2)*(Math.abs(spot.a)>SPOT_ANG*0.6?-Math.sign(spot.a):Math.random()<0.5?-1:1);
-  spot.a=THREE.MathUtils.clamp(spot.a+step,-SPOT_ANG,SPOT_ANG);
-  let r; do{ r=SPOT_MIN+Math.random()*(SPOT_MAX-SPOT_MIN); }while(Math.abs(r-spot.r)<0.5);
+  // one 10° step along the arc (-30°..+30°), back inward at the ends; and a new distance
+  const n=Math.round(spot.a/SPOT_STEP), m=Math.round(SPOT_ANG/SPOT_STEP);
+  const dir=n>=m?-1:n<=-m?1:Math.random()<0.5?-1:1; spot.a=(n+dir)*SPOT_STEP;
+  let r, hi=spotMax(); do{ r=SPOT_MIN+Math.random()*(hi-SPOT_MIN); }while(Math.abs(r-spot.r)<0.4);
   spot.r=r; placeSpot();
 }
 
