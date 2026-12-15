@@ -1034,6 +1034,7 @@ const state = {
 const raw = new Map(); // per-body material name
 
 function clearLevel() {
+  rotatingBoard = null;
   if (levelGroup) scene.remove(levelGroup);
   for (const b of world.bodies.slice()) world.removeBody(b);
   statics = [];
@@ -2143,41 +2144,61 @@ function buildRink() {
     );
   };
   for (let i = 0; i < pts.length - 1; i++) panel(...pts[i], ...pts[i + 1]);
-  // dasher-board ads either side of the net: WPG HKY on the right, the Winterhawks on the left
-  const adW = 3.2,
-    adH = boardH - kickH - 0.12;
-  for (const [x, ad, w = adW] of [
-    [
-      // a touch narrower and pushed out to where the straight boards end, so the net doesn't hide
-      // the logo from straight on (0 degrees)
-      4.43 - 1.5,
-      {
-        logo: logoUrl,
-        logoAspect: 100 / 77.333,
-        title: 'WPG HKY',
-        titleColor: '#191970',
-        sub: 'Winnipeg hockey standings',
-        url: 'wpghockey.ca',
-      },
-      3.0,
-    ],
-    [
-      -2.6,
-      {
-        logo: hawksUrl,
-        logoAspect: 803 / 1024,
-        title: 'WINTERHAWKS',
-        titleColor: '#d71920',
-      },
-    ],
-  ]) {
-    const m = new THREE.Mesh(
-      new THREE.PlaneGeometry(w, adH),
-      new THREE.MeshStandardMaterial({ map: adTexture(w / adH, ad), roughness: 0.5 }),
-    );
-    m.position.set(x, kickH + 0.05 + adH / 2, end + 0.003);
-    levelGroup.add(m);
-  }
+  // dasher-board ads either side of the net. Left: Pinger's own (pingerhockey.app). Right: WPG HKY
+  // and the Winterhawks take turns, swapping every BOARD_ROTATE shots. The menu pictures and the
+  // ad (?ad mode) always show Pinger and WPG HKY.
+  const adH = boardH - kickH - 0.12,
+    board = (x, w, ad) => {
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, adH),
+        new THREE.MeshStandardMaterial({ map: adTexture(w / adH, ad), roughness: 0.5 }),
+      );
+      m.position.set(x, kickH + 0.05 + adH / 2, end + 0.003);
+      levelGroup.add(m);
+      return m;
+    };
+  board(-2.6, 3.2, BOARD_ADS.pinger);
+  // a touch narrower and pushed out to where the straight boards end, so the net doesn't hide the
+  // logo from straight on (0 degrees)
+  const rw = 3.0,
+    right = board(4.43 - 1.5, rw, BOARD_ADS.wpg);
+  rotatingBoard = {
+    mesh: right,
+    maps: [right.material.map, adTexture(rw / adH, BOARD_ADS.hawks)],
+    i: 0,
+  };
+  showRotatingAd();
+}
+const BOARD_ROTATE = 15,
+  BOARD_ADS = {
+    pinger: {
+      logo: '/icon-512.png',
+      logoAspect: 1,
+      title: 'PINGER',
+      titleColor: '#10233f',
+      sub: 'The 3D hockey shooting game',
+      url: 'pingerhockey.app',
+    },
+    wpg: {
+      logo: logoUrl,
+      logoAspect: 100 / 77.333,
+      title: 'WPG HKY',
+      titleColor: '#191970',
+      sub: 'Winnipeg hockey standings',
+      url: 'wpghockey.ca',
+    },
+    hawks: { logo: hawksUrl, logoAspect: 803 / 1024, title: 'WINTERHAWKS', titleColor: '#d71920' },
+  };
+let rotatingBoard = null;
+function showRotatingAd() {
+  const rb = rotatingBoard;
+  if (!rb) return;
+  const i = AD ? 0 : Math.floor(state.shots / BOARD_ROTATE) % rb.maps.length;
+  if (i === rb.i && rb.mesh.material.map === rb.maps[i]) return;
+  rb.i = i;
+  rb.mesh.material.map = rb.maps[i];
+  rb.mesh.material.needsUpdate = true;
+  wake();
 }
 // A dasher-board ad: logo on the left, a big title and a line of copy beside it, on white
 function adTexture(aspect, ad) {
@@ -3667,6 +3688,7 @@ function shoot(g) {
   state.shotT = 0;
   state.shotAt = performance.now();
   state.shots++;
+  if (L.id === 'rink') showRotatingAd();
   trPts = [];
   document.getElementById('hint').style.opacity = 0;
   updateStats();
