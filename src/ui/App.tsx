@@ -12,6 +12,7 @@ import {
   hasNetChoice,
   hasProps,
   hasMat,
+  hasTargetSize,
   hasTutor,
   optionsChanged,
 } from '../router';
@@ -244,6 +245,30 @@ function SceneTab() {
             </button>
           </div>
         </>
+      )}
+      <p class="lbl">Bullseye targets</p>
+      <div class="seg">
+        <button aria-pressed={!S.targetsOn.value} onClick={() => set(S.targetsOn, false)}>
+          Off
+        </button>
+        <button aria-pressed={S.targetsOn.value} onClick={() => set(S.targetsOn, true)}>
+          On
+        </button>
+      </div>
+      {hasTargetSize(id) && S.targetsOn.value && (
+        <div class="seg">
+          {(['S', 'M', 'L'] as const).map((z) => (
+            <button
+              aria-pressed={S.targetSize.value === z}
+              onClick={() => {
+                S.targetSize.value = z;
+                optionsChanged();
+              }}
+            >
+              {{ S: 'Small', M: 'Medium', L: 'Large' }[z]}
+            </button>
+          ))}
+        </div>
       )}
       {hasTutor(id) && (
         <>

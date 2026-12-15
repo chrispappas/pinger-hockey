@@ -3,7 +3,8 @@ import { rebuildLevel, setLevel } from './game/engine';
 import { S, type SceneId } from './store';
 
 // URLs: / (welcome), /basement?dino=on|off&props=on|off,
-// /driveway?net=driveway|nhl&tutor=on|off&props=on|off&mat=on|off, /rink?tutor=on|off.
+// /driveway?net=driveway|nhl&tutor=on|off&props=on|off&mat=on|off, /rink?tutor=on|off;
+// every scene also takes targets=on|off, and the driveway and rink size=s|m|l for them.
 // Query params override the saved options; the saved options fill in what the URL leaves out.
 
 const sceneIndex = (id: string) => LEVELS.findIndex((l) => l.id === id);
@@ -12,6 +13,8 @@ export const hasTutor = (id: SceneId) => id !== 'basement';
 export const hasDino = (id: SceneId) => id === 'basement';
 export const hasProps = (id: SceneId) => id !== 'rink';
 export const hasMat = (id: SceneId) => id === 'driveway';
+/** target size choice: the basement's mini net only ever gets the small ones */
+export const hasTargetSize = (id: SceneId) => id !== 'basement';
 const onOff = (v: boolean) => (v ? 'on' : 'off');
 const isOn = (v: string) => ['on', '1', 'true'].includes(v);
 
@@ -28,6 +31,8 @@ export function sceneUrl(id: SceneId) {
   if (hasDino(id)) q.set('dino', onOff(S.dinoOn.value));
   if (hasProps(id)) q.set('props', onOff(S.propsOn.value));
   if (hasMat(id)) q.set('mat', onOff(S.matOn.value));
+  q.set('targets', onOff(S.targetsOn.value));
+  if (hasTargetSize(id)) q.set('size', S.targetSize.value.toLowerCase());
   const qs = q.toString();
   return `/${id}${qs ? `?${qs}` : ''}`;
 }
@@ -42,10 +47,13 @@ function readQuery() {
     ['dino', S.dinoOn],
     ['props', S.propsOn],
     ['mat', S.matOn],
+    ['targets', S.targetsOn],
   ] as const) {
     const v = q.get(k);
     if (v !== null) sig.value = isOn(v);
   }
+  const size = q.get('size')?.toUpperCase();
+  if (size === 'S' || size === 'M' || size === 'L') S.targetSize.value = size;
 }
 
 let started = false;
