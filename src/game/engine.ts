@@ -2016,16 +2016,20 @@ function buildRink() {
   // dasher-board ads either side of the net: WPG HKY on the right, the Winterhawks on the left
   const adW = 3.2,
     adH = boardH - kickH - 0.12;
-  for (const [x, ad] of [
+  for (const [x, ad, w = adW] of [
     [
-      2.6,
+      // a touch narrower and pushed out to where the straight boards end, so the net doesn't hide
+      // the logo from straight on (0 degrees)
+      4.43 - 1.5,
       {
         logo: logoUrl,
         logoAspect: 100 / 77.333,
         title: 'WPG HKY',
         titleColor: '#191970',
-        sub: 'Winnipeg hockey standings · wpghockey.ca',
+        sub: 'Winnipeg hockey standings',
+        url: 'wpghockey.ca',
       },
+      3.0,
     ],
     [
       -2.6,
@@ -2038,8 +2042,8 @@ function buildRink() {
     ],
   ]) {
     const m = new THREE.Mesh(
-      new THREE.PlaneGeometry(adW, adH),
-      new THREE.MeshStandardMaterial({ map: adTexture(adW / adH, ad), roughness: 0.5 }),
+      new THREE.PlaneGeometry(w, adH),
+      new THREE.MeshStandardMaterial({ map: adTexture(w / adH, ad), roughness: 0.5 }),
     );
     m.position.set(x, kickH + 0.05 + adH / 2, end + 0.003);
     levelGroup.add(m);
@@ -2070,11 +2074,18 @@ function adTexture(aspect, ad) {
     g.fillRect(0, 0, W, H);
     g.fillStyle = ad.titleColor;
     g.textBaseline = 'middle';
-    g.font = `${H * 0.56}px Anton, Impact, sans-serif`;
-    g.fillText(ad.title, tx, ad.sub ? H * 0.43 : H * 0.52, tw); // no copy line: title centred
+    // title; then a line of copy; then the web address on its own line, a little bigger
+    const [titleY, titleSize] = ad.url ? [0.33, 0.5] : ad.sub ? [0.43, 0.56] : [0.52, 0.56];
+    g.font = `${H * titleSize}px Anton, Impact, sans-serif`;
+    g.fillText(ad.title, tx, H * titleY, tw);
     g.fillStyle = '#111111'; // near-black on white: readable from the far end of the ice
-    g.font = `800 ${H * 0.13}px Archivo, system-ui, sans-serif`;
-    if (ad.sub) g.fillText(ad.sub, tx, H * 0.72, tw);
+    g.font = `800 ${H * (ad.url ? 0.115 : 0.13)}px Archivo, system-ui, sans-serif`;
+    if (ad.sub) g.fillText(ad.sub, tx, H * (ad.url ? 0.65 : 0.72), tw);
+    if (ad.url) {
+      g.fillStyle = ad.titleColor;
+      g.font = `800 ${H * 0.16}px Archivo, system-ui, sans-serif`;
+      g.fillText(ad.url, tx, H * 0.84, tw);
+    }
     if (logo.complete && logo.naturalWidth) g.drawImage(logo, lx, (H - lh) / 2, lw, lh);
     t.needsUpdate = true;
     wake();
@@ -2084,7 +2095,7 @@ function adTexture(aspect, ad) {
   draw();
   Promise.all([
     document.fonts.load(`${H * 0.56}px Anton`),
-    document.fonts.load(`800 ${H * 0.13}px Archivo`),
+    document.fonts.load(`800 ${H * 0.16}px Archivo`),
   ]).then(draw, () => {});
   return t;
 }
