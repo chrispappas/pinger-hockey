@@ -2174,7 +2174,8 @@ const BOARD_ROTATE = 15,
     // the full Pinger nameplate, centred, with the address under it
     pinger: {
       plate: '/logo/pinger-nameplate.png',
-      plateAspect: 1600 / 440,
+      plateCrop: [49, 75, 1502, 303], // the plate itself, without the png's transparent margin
+      plateAspect: 1502 / 303,
       url: 'pingerhockey.app',
       titleColor: '#10233f',
     },
@@ -2223,15 +2224,16 @@ function adTexture(aspect, ad) {
     g.fillStyle = '#ffffff';
     g.fillRect(0, 0, W, H);
     if (ad.plate) {
-      const ph = H * 0.7,
-        pw = Math.min(W * 0.92, ph * ad.plateAspect),
-        ph2 = pw / ad.plateAspect;
-      if (logo.complete && logo.naturalWidth) g.drawImage(logo, (W - pw) / 2, H * 0.04, pw, ph2);
+      const pw = Math.min(W * 0.94, H * 0.64 * ad.plateAspect),
+        ph = pw / ad.plateAspect,
+        top = H * 0.05;
+      if (logo.complete && logo.naturalWidth)
+        g.drawImage(logo, ...ad.plateCrop, (W - pw) / 2, top, pw, ph);
       g.fillStyle = ad.titleColor;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.font = `800 ${H * 0.18}px Archivo, system-ui, sans-serif`;
-      g.fillText(ad.url, W / 2, H * 0.04 + ph2 + (H * 0.96 - ph2) / 2, W * 0.9);
+      g.font = `800 ${H * 0.22}px Archivo, system-ui, sans-serif`;
+      g.fillText(ad.url, W / 2, top + ph + (H - top - ph) / 2, W * 0.9);
       g.textAlign = 'left';
       t.needsUpdate = true;
       wake();
