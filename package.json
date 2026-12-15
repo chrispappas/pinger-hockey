@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "media": "scripts/media.sh"
   },
   "dependencies": {
     "@preact/signals": "^2.12.0",

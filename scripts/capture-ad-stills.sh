@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Grab the three 800x600 ad stills (ad/<scene>.png) from the running dev server's ?ad mode, before
-# its first auto-shot; then run scripts/loop-ad.sh to rebuild public/pinger-ad.{webm,mp4}.
+# its first auto-shot. Usually run as part of npm run media (scripts/media.sh), which also rebuilds
+# the ad video and the social image.
 # The rink is shot at 2x and cropped so its net and the board ads fill the top half.
 # Usage: scripts/capture-ad-stills.sh [dev server URL, default http://localhost:5173]
 set -euo pipefail
