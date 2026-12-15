@@ -44,7 +44,20 @@ const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.81, 0) });
 world.allowSleep = false;
 world.defaultContactMaterial.contactEquationStiffness = 1e8;
 const M = {};
-for (const n of ['ball', 'puck', 'carpet', 'asphalt', 'metal', 'net', 'tutor', 'plastic'])
+for (const n of [
+  'ball',
+  'puck',
+  'carpet',
+  'asphalt',
+  'ice',
+  'metal',
+  'net',
+  'tutor',
+  'plastic',
+  'boards',
+  'kick',
+  'glass',
+])
   M[n] = new CANNON.Material(n);
 const cm = (a, b, friction, restitution) =>
   world.addContactMaterial(
@@ -59,6 +72,16 @@ cm('ball', 'carpet', 0.6, 0.42);
 cm('ball', 'asphalt', 0.5, 0.72);
 cm('puck', 'carpet', 0.55, 0.08);
 cm('puck', 'asphalt', 0.5, 0.22);
+cm('puck', 'ice', 0.02, 0.15);
+cm('ball', 'ice', 0.05, 0.6);
+cm('plastic', 'ice', 0.05, 0.1);
+// rink: white boards give a firm bounce, the yellow kick plate a livelier one, the glass the liveliest
+cm('puck', 'boards', 0.2, 0.4);
+cm('puck', 'kick', 0.15, 0.6);
+cm('puck', 'glass', 0.1, 0.7);
+cm('ball', 'boards', 0.3, 0.6);
+cm('ball', 'kick', 0.3, 0.7);
+cm('ball', 'glass', 0.2, 0.75);
 cm('ball', 'metal', 0.1, 0.78);
 cm('puck', 'metal', 0.12, 0.55);
 cm('ball', 'tutor', 0.4, 0.45);
@@ -68,7 +91,10 @@ cm('plastic', 'carpet', 0.7, 0.1);
 cm('ball', 'net', 0.9, 0.04);
 cm('puck', 'net', 0.9, 0.02);
 // rolling/sliding resistance per surface (cannon has no rolling friction)
-const ROLL = { ball: { carpet: 2.2, asphalt: 0.35 }, puck: { carpet: 3.5, asphalt: 1.5 } };
+const ROLL = {
+  ball: { carpet: 2.2, asphalt: 0.35, ice: 0.1 },
+  puck: { carpet: 3.5, asphalt: 1.5, ice: 0.04 },
+};
 
 // ---------- Textures ----------
 // generated once per surface and reused for the rest of the session (cracks/specks stay put)
@@ -987,7 +1013,18 @@ function buildLevel(i) {
   levelGroup = new THREE.Group();
   scene.add(levelGroup);
 
-  // floor
+  // floor (the rink builds its own sheet of ice, lines and boards)
+  if (L.floor === 'ice') buildRink();
+  else buildFloor();
+  groundBody = addStatic(
+    new CANNON.Plane(),
+    new CANNON.Vec3(0, 0, 0),
+    L.floor,
+    new CANNON.Quaternion().setFromEuler(-Math.PI / 2, 0, 0),
+  );
+  buildGoalAndProps();
+}
+function buildFloor() {
   const tex = floorTexture(L.floor),
     size = Math.max(14, L.dist * 2.4);
   tex.map.repeat.set(size / 3, size / 3);
@@ -1015,13 +1052,9 @@ function buildLevel(i) {
     line.position.y = 0.001;
     levelGroup.add(line);
   }
-  groundBody = addStatic(
-    new CANNON.Plane(),
-    new CANNON.Vec3(0, 0, 0),
-    L.floor,
-    new CANNON.Quaternion().setFromEuler(-Math.PI / 2, 0, 0),
-  );
-
+}
+// goal frame & net, projectile, stick, props and camera for the current level
+function buildGoalAndProps() {
   // goal frame: posts + crossbar (metal), back/bottom tubing
   const r = L.proj === 'ball' ? 0.018 : 0.03,
     W = L.goalW,
@@ -1170,7 +1203,7 @@ function buildLevel(i) {
   if (L.id === 'basement') {
     buildDino();
     buildClutter();
-  } else buildDrivewayClutter();
+  } else if (L.id === 'driveway') buildDrivewayClutter();
   if (L.id === 'driveway' && S.tutorOn.value) buildTutor();
 
   // camera
@@ -1666,6 +1699,214 @@ function buildBasementCorner() {
   };
   wall((side + right) / 2, back - 0.06, right - side, true); // behind the net
   wall(side - 0.06, (back + front) / 2, front - back, false); // down the left
+}
+// ---------- Rink: NHL dimensions, goal line at z = 0 ----------
+// End boards 11 ft behind the goal line, 85 ft wide, 28 ft corner radius. Boards are 42 in high
+// with a yellow kick plate along the bottom and plexiglass above.
+const RINK = {
+  halfW: 12.954,
+  end: -3.353,
+  cornerR: 8.534,
+  far: 26,
+  boardH: 1.067,
+  kickH: 0.25,
+  glassH: 1.8,
+};
+function buildRink() {
+  const { halfW, end, cornerR, far, boardH, kickH, glassH } = RINK,
+    cx = halfW - cornerR,
+    cz = end + cornerR;
+  // outline of the ice: far side straight, near end rounded
+  const pts = [];
+  const N = 16;
+  pts.push([-halfW, far]);
+  for (let k = 0; k <= N; k++) {
+    const a = Math.PI - (k / N) * (Math.PI / 2); // 180° -> 90°: left side round to the end boards
+    pts.push([-cx + Math.cos(a) * cornerR, cz - Math.sin(a) * cornerR]);
+  }
+  for (let k = 0; k <= N; k++) {
+    const a = Math.PI / 2 - (k / N) * (Math.PI / 2); // 90° -> 0°: end boards round to the right side
+    pts.push([cx + Math.cos(a) * cornerR, cz - Math.sin(a) * cornerR]);
+  }
+  pts.push([halfW, far]);
+  // ice sheet (shape in x / -z, laid flat)
+  const shape = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
+  const geo = new THREE.ShapeGeometry(shape, 24),
+    uv = geo.attributes.uv,
+    pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++)
+    uv.setXY(i, (pos.getX(i) + halfW) / (2 * halfW), 1 - (-pos.getY(i) - end) / (far - end));
+  const ice = new THREE.Mesh(
+    geo,
+    new THREE.MeshStandardMaterial({ map: rinkTexture(), roughness: 0.25, metalness: 0.05 }),
+  );
+  ice.rotation.x = -Math.PI / 2;
+  ice.receiveShadow = true;
+  levelGroup.add(ice);
+  // boards, kick plate and glass: one panel per outline segment, each with its own collider
+  const white = new THREE.MeshStandardMaterial({ color: 0xf4f5f2, roughness: 0.45 }),
+    yellow = new THREE.MeshStandardMaterial({ color: 0xf2c200, roughness: 0.5 }),
+    cap = new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.6 }),
+    glass = new THREE.MeshPhysicalMaterial({
+      color: 0xe8f4ff,
+      roughness: 0.05,
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+    T = 0.12;
+  const panel = (ax, az, bx, bz) => {
+    const len = Math.hypot(bx - ax, bz - az) + 0.02,
+      mx = (ax + bx) / 2,
+      mz = (az + bz) / 2,
+      yaw = Math.atan2(-(bz - az), bx - ax),
+      // (nx, nz) is the outward normal; push each panel out by half its thickness so the inner
+      // face (the group's local +z) sits on the outline
+      nx = (bz - az) / (len - 0.02),
+      nz = -(bx - ax) / (len - 0.02),
+      ox = mx + (nx * T) / 2,
+      oz = mz + (nz * T) / 2;
+    const g = new THREE.Group();
+    g.position.set(ox, 0, oz);
+    g.rotation.y = yaw;
+    const part = (h, y0, mat) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(len, h, T), mat);
+      m.position.y = y0 + h / 2;
+      m.receiveShadow = true;
+      g.add(m);
+    };
+    part(kickH, 0, yellow);
+    part(boardH - kickH, kickH, white);
+    const c = new THREE.Mesh(new THREE.BoxGeometry(len, 0.05, T + 0.06), cap);
+    c.position.y = boardH + 0.025;
+    g.add(c);
+    const gl = new THREE.Mesh(new THREE.BoxGeometry(len, glassH, 0.015), glass);
+    gl.position.y = boardH + 0.05 + glassH / 2;
+    g.add(gl);
+    levelGroup.add(g);
+    // colliders, deep behind the face so nothing pushes through
+    const deep = 0.4;
+    propBox(g, len / 2, kickH / 2, deep, 0, kickH / 2, -deep + T / 2, 'kick', 'boards');
+    propBox(
+      g,
+      len / 2,
+      (boardH - kickH) / 2 + 0.03,
+      deep,
+      0,
+      kickH + (boardH - kickH) / 2 + 0.03,
+      -deep + T / 2,
+      'boards',
+      'boards',
+    );
+    propBox(
+      g,
+      len / 2,
+      glassH / 2,
+      deep,
+      0,
+      boardH + 0.05 + glassH / 2,
+      -deep + T / 2,
+      'glass',
+      'glass',
+    );
+  };
+  for (let i = 0; i < pts.length - 1; i++) panel(...pts[i], ...pts[i + 1]);
+}
+function rinkTexture() {
+  const { halfW, end, far, cornerR } = RINK,
+    S = 48, // px per metre
+    w = Math.round(2 * halfW * S),
+    h = Math.round((far - end) * S),
+    c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d'),
+    X = (x) => (x + halfW) * S,
+    Z = (z) => (z - end) * S;
+  // light ice blue, with faint skate scratches
+  g.fillStyle = '#c4e6f8';
+  g.fillRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(255,255,255,.35)';
+  g.lineWidth = 1;
+  for (let k = 0; k < 900; k++) {
+    const x = Math.random() * w,
+      y = Math.random() * h,
+      a = Math.random() * Math.PI,
+      l = 10 + Math.random() * 60;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.quadraticCurveTo(
+      x + Math.cos(a) * l * 0.5 + 4,
+      y + Math.sin(a) * l * 0.5,
+      x + Math.cos(a) * l,
+      y + Math.sin(a) * l,
+    );
+    g.stroke();
+  }
+  const red = '#c8102e',
+    blue = '#0b3d91',
+    line = (x0, z0, x1, z1, wid, col) => {
+      g.strokeStyle = col;
+      g.lineWidth = wid * S;
+      g.beginPath();
+      g.moveTo(X(x0), Z(z0));
+      g.lineTo(X(x1), Z(z1));
+      g.stroke();
+    };
+  // goal line: 2 in red, board to board (where it meets the corner curves)
+  const gx = halfW - cornerR + Math.sqrt(cornerR ** 2 - (end + cornerR) ** 2);
+  line(-gx, 0, gx, 0, 0.051, red);
+  // trapezoid behind the net: 18 ft apart at the goal line, 28 ft at the end boards
+  line(-2.743, 0, -4.267, end, 0.051, red);
+  line(2.743, 0, 4.267, end, 0.051, red);
+  // goal crease: light blue fill, red outline; 8 ft wide out to 4.5 ft, closed by a 6 ft arc
+  g.save();
+  g.beginPath();
+  g.moveTo(X(-1.219), Z(0));
+  g.lineTo(X(-1.219), Z(1.372));
+  g.arc(X(0), Z(0), 1.829 * S, Math.PI - Math.asin(1.372 / 1.829), Math.asin(1.372 / 1.829), true);
+  g.lineTo(X(1.219), Z(0));
+  g.closePath();
+  g.fillStyle = 'rgba(90,170,230,.55)';
+  g.fill();
+  g.strokeStyle = red;
+  g.lineWidth = 0.051 * S;
+  g.stroke();
+  g.restore();
+  // end-zone faceoff circles (15 ft radius) and dots, 20 ft out and 22 ft either side
+  for (const sx of [-1, 1]) {
+    const fx = sx * 6.706,
+      fz = 6.096;
+    g.strokeStyle = red;
+    g.lineWidth = 0.051 * S;
+    g.beginPath();
+    g.arc(X(fx), Z(fz), 4.572 * S, 0, Math.PI * 2);
+    g.stroke();
+    g.fillStyle = red;
+    g.beginPath();
+    g.arc(X(fx), Z(fz), 0.305 * S, 0, Math.PI * 2);
+    g.fill();
+    // hash marks on the circle, and the L-shapes round the dot
+    for (const hz of [-1, 1])
+      for (const hx of [-0.869, 0.869]) {
+        const z0 = fz + hz * Math.sqrt(4.572 ** 2 - hx ** 2);
+        line(fx + hx, z0, fx + hx, z0 + hz * 0.61, 0.051, red);
+      }
+    for (const lx of [-1, 1])
+      for (const lz of [-1, 1]) {
+        const x0 = fx + lx * 0.305,
+          z0 = fz + lz * 0.457;
+        line(x0, z0, x0 + lx * 1.219, z0, 0.051, red);
+        line(x0, z0, x0, z0 + lz * 0.914, 0.051, red);
+      }
+  }
+  // blue line, 64 ft out from the goal line
+  line(-halfW, 19.507, halfW, 19.507, 0.305, blue);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
 }
 // ---------- Garage: the house front behind the driveway, door centred behind the net ----------
 const GARAGE_DOOR_W = 4.9;
@@ -2319,6 +2560,14 @@ function onCollide(e) {
       if (!state.hitGarage) neighbourhood.garage();
       state.hitGarage = true;
     } else if (v > 0.3) noise(0.08, 500, Math.min(0.4, v * 0.1));
+  } else if (other.prop === 'boards' || other.prop === 'glass') {
+    // the end boards bang; the glass rattles with a higher crack on top
+    if (v > 0.3) {
+      const vol = Math.min(0.8, v * 0.04);
+      drumThump(vol);
+      if (other.prop === 'glass') noise(0.08, 2600, vol * 0.5, 'highpass');
+      else noise(0.05, 700, vol * 0.6);
+    }
   } else if (other.prop) {
     // clutter: plastic bin booms, wood and rubber knock dully, soft stuff barely makes a sound
     if (v > 0.3) {
@@ -2854,7 +3103,7 @@ world.addEventListener('postStep', () => {
 });
 // Puck: owns its ground contact and attitude. Spin keeps it flat (gyroscopic); the
 // tilt is a small precessing wobble that decays, bigger on soft shots and after hitting iron.
-const PUCK_MU = { asphalt: 0.6, carpet: 0.55 }; // rubber on asphalt grips: pucks die fast (ice will be its own surface)
+const PUCK_MU = { asphalt: 0.6, carpet: 0.55, ice: 0.03 }; // rubber on asphalt grips: pucks die fast (ice will be its own surface)
 const puck = { spin: 0, yaw: 0, phase: 0, wobble: 0 };
 const _qy = new CANNON.Quaternion(),
   _qt = new CANNON.Quaternion(),

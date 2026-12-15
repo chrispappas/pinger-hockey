@@ -1,8 +1,8 @@
-export type Floor = 'carpet' | 'asphalt';
+export type Floor = 'carpet' | 'asphalt' | 'ice';
 export type NetKind = 'street' | 'nhl';
 
 export interface Level {
-  id: 'basement' | 'driveway';
+  id: 'basement' | 'driveway' | 'rink';
   name: string;
   sub: string;
   who: string;
@@ -49,6 +49,22 @@ export const LEVELS: readonly Level[] = [
     goalD: 0.6096,
     dist: 6.5,
     maxSpeed: 34,
+    frame: 0xd71920,
+  },
+  {
+    id: 'rink',
+    name: 'THE RINK',
+    sub: 'Real puck · ice · NHL net',
+    who: 'Beer League Legend',
+    bg: 'radial-gradient(ellipse at 50% 25%,#bfe6ff 0%,#3a74b8 45%,#0a1630 100%)',
+    floor: 'ice',
+    proj: 'puck',
+    net: 'nhl',
+    goalW: 1.8288,
+    goalH: 1.2192,
+    goalD: 1.016,
+    dist: 7,
+    maxSpeed: 40,
     frame: 0xd71920,
   },
 ];
