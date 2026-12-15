@@ -1070,8 +1070,8 @@ function buildFloor() {
     new THREE.CircleGeometry(size / 2, 96),
     new THREE.MeshStandardMaterial({
       map: tex.map,
-      alphaMap: tex.alphaMap,
-      transparent: true,
+      // the round floor fades into the backdrop, except in the basement's closed room
+      ...(L.id === 'basement' ? {} : { alphaMap: tex.alphaMap, transparent: true }),
       roughness: L.floor === 'carpet' ? 1 : 0.85,
     }),
   );
@@ -1846,16 +1846,23 @@ function buildDrivewayClutter() {
 }
 // ---------- Basement corner: beige drywall behind the net and down the left side, white baseboards ----------
 // The side wall stops 0.6 m out, short of where the 30°-left lane gets near it.
-const BASEMENT_SIDE = -1.5;
+const BASEMENT_SIDE = -1.5, // left wall
+  BASEMENT_RIGHT = 3, // right wall: twice as far from the net as the left
+  BASEMENT_FRONT = 7.6, // wall behind the camera (the furthest shooting spot puts it at z = 6.2)
+  BASEMENT_H = 2.59; // 8.5 ft ceiling
 function buildBasementCorner() {
+  // a closed room: the corner behind the net on the left, the right wall twice as far from the
+  // net, both side walls running back past the camera to a wall behind it, and a white drywall
+  // ceiling at 8.5 ft. Every surface is solid (balls bounce off them all).
   const back = -L.goalD - 0.65,
     side = BASEMENT_SIDE,
-    front = 0.6,
-    h = 2.4,
-    right = 4.5;
+    right = BASEMENT_RIGHT,
+    front = BASEMENT_FRONT,
+    h = BASEMENT_H;
   const paint = new THREE.MeshStandardMaterial({ color: 0xd8c8a6, roughness: 0.95 }),
     trim = new THREE.MeshStandardMaterial({ color: 0xf7f6f1, roughness: 0.5 });
-  const wall = (cx, cz, len, alongX) => {
+  // in: which way the wall's room side faces (+1 toward +x / +z, -1 the other way)
+  const wall = (cx, cz, len, alongX, inn) => {
     const m = new THREE.Mesh(
       alongX ? new THREE.BoxGeometry(len, h, 0.12) : new THREE.BoxGeometry(0.12, h, len),
       paint,
@@ -1864,7 +1871,7 @@ function buildBasementCorner() {
     m.receiveShadow = true;
     levelGroup.add(m);
     // baseboard: a tall flat board with a rounded cap on top
-    const off = 0.07,
+    const off = 0.07 * inn,
       bb = new THREE.Mesh(
         alongX ? new THREE.BoxGeometry(len, 0.11, 0.02) : new THREE.BoxGeometry(0.02, 0.11, len),
         trim,
@@ -1873,11 +1880,11 @@ function buildBasementCorner() {
     if (alongX) {
       bb.position.set(cx, 0.055, cz + off);
       cap.rotation.z = Math.PI / 2;
-      cap.position.set(cx, 0.112, cz + off - 0.002);
+      cap.position.set(cx, 0.112, cz + off - 0.002 * inn);
     } else {
       bb.position.set(cx + off, 0.055, cz);
       cap.rotation.x = Math.PI / 2;
-      cap.position.set(cx + off - 0.002, 0.112, cz);
+      cap.position.set(cx + off - 0.002 * inn, 0.112, cz);
     }
     bb.receiveShadow = true;
     levelGroup.add(bb, cap);
@@ -1890,8 +1897,45 @@ function buildBasementCorner() {
     );
     b.prop = 'wood';
   };
-  wall((side + right) / 2, back - 0.06, right - side, true); // behind the net
-  wall(side - 0.06, (back + front) / 2, front - back, false); // down the left
+  wall((side + right) / 2, back - 0.06, right - side, true, 1); // behind the net
+  wall(side - 0.06, (back + front) / 2, front - back, false, 1); // down the left
+  wall(right + 0.06, (back + front) / 2, front - back, false, -1); // down the right
+  wall((side + right) / 2, front + 0.06, right - side, true, -1); // behind the camera
+  // ceiling: white painted drywall, faint sheet seams every 4 ft across the room
+  const W = right - side,
+    D = front - back,
+    c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f3f2ee';
+  g.fillRect(0, 0, 256, 512);
+  g.strokeStyle = 'rgba(0,0,0,.05)';
+  g.lineWidth = 2;
+  const seams = Math.round(D / 1.22);
+  for (let i = 1; i < seams; i++) {
+    g.beginPath();
+    g.moveTo(0, (i / seams) * 512);
+    g.lineTo(256, (i / seams) * 512);
+    g.stroke();
+  }
+  const ct = new THREE.CanvasTexture(c);
+  ct.colorSpace = THREE.SRGBColorSpace;
+  const ceil = new THREE.Mesh(
+    new THREE.PlaneGeometry(W, D),
+    // unlit: the scene's lights sit above it, so a lit material came out dark brown underneath;
+    // a touch below white reads as a white ceiling in a room lit from it
+    new THREE.MeshBasicMaterial({ map: ct, color: 0xd6d5d0 }),
+  );
+  ceil.rotation.x = Math.PI / 2; // facing down
+  ceil.position.set((side + right) / 2, h, (back + front) / 2);
+  levelGroup.add(ceil);
+  const cb = addStatic(
+    new CANNON.Box(new CANNON.Vec3(W / 2, 0.08, D / 2)),
+    new CANNON.Vec3((side + right) / 2, h + 0.08, (back + front) / 2),
+    'tutor',
+  );
+  cb.prop = 'wood';
 }
 // ---------- Rink: NHL dimensions, goal line at z = 0 ----------
 // End boards 11 ft behind the goal line, 85 ft wide, 28 ft corner radius. Boards are 42 in high
@@ -2838,14 +2882,17 @@ function placeSpot() {
   S.spot.value = { deg, r: spot.r };
 }
 function moveSpot() {
-  // angles (-30°..+30° in 10° steps) come from a shuffled bag: each visited once per cycle
+  // angles (-30°..+30° in 10° steps; fewer in the basement) come from a shuffled bag: each visited once per cycle
+  // the basement is a closed room with the net near its left wall: only -10°..+20° keep the
+  // camera inside it
   const n = Math.round(spot.a / SPOT_STEP),
-    m = Math.round(SPOT_ANG / SPOT_STEP);
+    m = Math.round(SPOT_ANG / SPOT_STEP),
+    [kLo, kHi] = L.id === 'basement' ? [-1, 2] : [-m, m];
   if (!spot.bag?.length) {
     const first = spot.bag0;
     spot.bag0 = false;
     spot.bag = [];
-    for (let k = -m; k <= m; k++) if (!(first && k === n)) spot.bag.push(k); // the first cycle counts the starting angle
+    for (let k = kLo; k <= kHi; k++) if (!(first && k === n)) spot.bag.push(k); // the first cycle counts the starting angle
     for (let i = spot.bag.length - 1; i > 0; i--) {
       const j = (Math.random() * (i + 1)) | 0;
       [spot.bag[i], spot.bag[j]] = [spot.bag[j], spot.bag[i]];

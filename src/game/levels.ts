@@ -27,7 +27,7 @@ export const LEVELS: readonly Level[] = [
     name: 'THE BASEMENT',
     sub: 'Mini-stick · foam ball · carpet',
     who: 'Rec Room Rookie',
-    bg: 'radial-gradient(ellipse at 50% 30%,#ff9a3c 0%,#e2492f 45%,#5a1240 100%)',
+    bg: '#1c1915', // a closed room: walls and ceiling all round, so the backdrop barely shows
     floor: 'carpet',
     proj: 'ball',
     goalW: 1.2,
