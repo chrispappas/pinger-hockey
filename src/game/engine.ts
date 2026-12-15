@@ -2117,22 +2117,31 @@ function buildGarage(z) {
   const sTex = new THREE.CanvasTexture(sc);
   sTex.colorSpace = THREE.SRGBColorSpace;
   sTex.wrapS = sTex.wrapT = THREE.RepeatWrapping;
-  const siding = (w, h) => {
-    const t = sTex.clone();
-    t.needsUpdate = true;
-    t.repeat.set(w / 1.2, h / 1.2);
-    return new THREE.MeshStandardMaterial({ map: t, roughness: 0.85 });
-  };
-  const sideW = (wallW - doorW) / 2;
-  for (const sx of [-1, 1]) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(sideW, wallH, 0.2), siding(sideW, wallH));
-    m.position.set(sx * (doorW / 2 + sideW / 2), wallH / 2, -0.1);
-    g.add(m);
-  }
-  const headH = wallH - doorH;
-  const head = new THREE.Mesh(new THREE.BoxGeometry(doorW, headH, 0.2), siding(doorW, headH));
-  head.position.set(0, doorH + headH / 2, -0.1);
-  g.add(head);
+  // one wall with the door opening cut out: an extruded shape's front-face UVs are its x/y in
+  // metres, so the boards run on unbroken round the opening (no seams between separate panels)
+  const wallShape = new THREE.Shape()
+    .moveTo(-wallW / 2, 0)
+    .lineTo(wallW / 2, 0)
+    .lineTo(wallW / 2, wallH)
+    .lineTo(-wallW / 2, wallH)
+    .closePath();
+  wallShape.holes.push(
+    new THREE.Path()
+      .moveTo(-doorW / 2, 0)
+      .lineTo(-doorW / 2, doorH)
+      .lineTo(doorW / 2, doorH)
+      .lineTo(doorW / 2, 0)
+      .closePath(),
+  );
+  sTex.repeat.set(1 / 1.2, 1 / 1.2);
+  const wall = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(wallShape, { depth: 0.2, bevelEnabled: false }),
+    new THREE.MeshStandardMaterial({ map: sTex, roughness: 0.85 }),
+  );
+  wall.position.z = -0.2; // front face flush with z = 0
+  g.add(wall);
+  const sideW = (wallW - doorW) / 2,
+    headH = wallH - doorH;
   // door: four sectional rows of raised panels, a row of small windows up top
   const dc = document.createElement('canvas');
   dc.width = 1024;
@@ -2195,6 +2204,7 @@ function buildGarage(z) {
   eave.position.set(0, wallH + 0.11, 0.05);
   g.add(eave);
   g.traverse((m) => m.isMesh && ((m.castShadow = true), (m.receiveShadow = true)));
+  eave.castShadow = false; // its shadow falls past the shadow map's edge and shows as a clipped block
   g.position.set(0, 0, z);
   levelGroup.add(g);
   garage = { z, wallW, wallH, doorW, doorH };
