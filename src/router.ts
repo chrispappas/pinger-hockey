@@ -4,7 +4,7 @@ import { S, type SceneId } from './store';
 
 // URLs: / (welcome), /basement?dino=on|off&props=on|off,
 // /driveway?net=driveway|nhl&tutor=on|off&props=on|off&mat=on|off, /rink?tutor=on|off;
-// every scene also takes targets=on|off, and the driveway and rink size=s|m|l for them.
+// every scene also takes targets=on|off and size=s|m|l for them.
 // Query params override the saved options; the saved options fill in what the URL leaves out.
 
 const sceneIndex = (id: string) => LEVELS.findIndex((l) => l.id === id);
@@ -13,8 +13,8 @@ export const hasTutor = (id: SceneId) => id !== 'basement';
 export const hasDino = (id: SceneId) => id === 'basement';
 export const hasProps = (id: SceneId) => id !== 'rink';
 export const hasMat = (id: SceneId) => id === 'driveway';
-/** target size choice: the basement's mini net only ever gets the small ones */
-export const hasTargetSize = (id: SceneId) => id !== 'basement';
+/** every scene offers the target size choice */
+export const hasTargetSize = (_id: SceneId) => true;
 const onOff = (v: boolean) => (v ? 'on' : 'off');
 const isOn = (v: string) => ['on', '1', 'true'].includes(v);
 

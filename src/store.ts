@@ -47,7 +47,7 @@ export const S = {
   propsOn: persisted<boolean>('fs-props', true),
   /** the driveway's plastic shooting mat under the shooting spot */
   matOn: persisted<boolean>('fs-mat', true),
-  /** bullseye foam targets in the net's corners (the basement's are always small) */
+  /** bullseye foam targets in the net's corners */
   targetsOn: persisted<boolean>('fs-targets', true),
   targetSize: persisted<TargetSize>('fs-target-size', 'M'),
   hand: persisted<Hand>('fs-hand', 'R'),

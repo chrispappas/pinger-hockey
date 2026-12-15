@@ -2344,11 +2344,11 @@ const GARAGE_DOOR_W = 4.9;
 // the garage wall's extent, for the face clamp in tick (null off the driveway)
 // ---------- Bullseye targets ----------
 // Round foam targets hung in the net's corners, facing the shooter: yellow bullseye, then red, blue,
-// black and white rings. Top two corners on the basement's mini net (small only), all four on the
-// others (small / medium / large: TARGET_SIZES, the player's pick). A shot through one pops it in
+// black and white rings. Top two corners on the basement's mini net, all four on the others; small,
+// medium or large (TARGET_SIZES, the player's pick). A shot through one pops it in
 // a burst of foam and carries on; any other it meets on that shot is solid. Popped ones stay gone
 // until all are, then a fresh set goes up on the next setup.
-const TARGET_SIZES = { S: 0.1, M: 0.2, L: 0.3 }, // diameters, m
+const TARGET_SIZES = { S: 0.25, M: 0.4, L: 0.55 }, // diameters, m
   TARGET_RINGS = ['#ffffff', '#111111', '#1f5fd1', '#d71920', '#ffd400'], // outside in
   TARGET_T = 0.025; // foam thickness
 let targets = [],
@@ -2372,7 +2372,7 @@ function targetTexture() {
   return targetTex;
 }
 function targetSpots() {
-  const D = TARGET_SIZES[L.id === 'basement' ? 'S' : S.targetSize.value] || TARGET_SIZES.M,
+  const D = TARGET_SIZES[S.targetSize.value] || TARGET_SIZES.M,
     r = D / 2,
     pipe = L.net === 'nhl' ? 0.03 : L.net === 'street' ? 0.019 : 0.015,
     x = L.goalW / 2 - pipe - r - 0.005,
@@ -2382,7 +2382,13 @@ function targetSpots() {
       [-x, yTop],
       [x, yTop],
     ];
-  if (L.id !== 'basement') spots.push([-x, yLow], [x, yLow]);
+  if (L.id !== 'basement') {
+    // a short net with big targets: tuck the bottom pair in toward the middle so none overlap
+    const dy = yTop - yLow,
+      need = D + 0.01,
+      xl = dy >= need ? x : x - Math.sqrt(need * need - dy * dy);
+    spots.push([-xl, yLow], [xl, yLow]);
+  }
   return { r, spots };
 }
 function buildTargets() {
