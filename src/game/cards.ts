@@ -35,6 +35,7 @@ export const CARDS: Record<string, readonly string[]> = {
     'MOM!',
     "YOU'RE GROUNDED",
     'THERE GOES THE WARRANTY',
+    "IT WASN'T ME",
   ],
   tutor: ['STONED', 'DENIED', 'BRICKED', 'WALL', 'NO SOUP'],
   slap: ['SLAPPER', 'CANNON', 'BOOMER', 'ONE-TIMER', 'HEAVY'],
