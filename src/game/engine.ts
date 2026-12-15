@@ -1205,7 +1205,7 @@ function buildGoalAndProps() {
     buildDino();
     buildClutter();
   } else if (L.id === 'driveway') buildDrivewayClutter();
-  if (L.id === 'driveway' && S.tutorOn.value) buildTutor();
+  if (L.id !== 'basement' && S.tutorOn.value) buildTutor();
 
   // camera
   const cz = L.dist + (isBall ? 1.4 : 2.2),
@@ -3354,7 +3354,7 @@ function resolve() {
     const bar = state.hitPost && state.scoreY > L.goalH * 0.75;
     const ty = state.shotType,
       hole =
-        S.tutorOn.value && L.id === 'driveway'
+        S.tutorOn.value && L.id !== 'basement'
           ? state.scoreY > L.goalH * 0.6
             ? pick(CARDS.top)
             : Math.abs(state.scoreX) < 0.2
@@ -3467,6 +3467,7 @@ function tick() {
   prevZ = proj.position.z;
   // brief slow-mo while a slapper is in flight, so you actually see it go
   const slowmo =
+    L.floor !== 'ice' && // no slow-mo on the rink: real-speed shots there
     state.phase === 'flying' &&
     state.shotType === 'slap' &&
     state.shotSpeed > 25 &&

@@ -38,7 +38,9 @@ function Header() {
 
 function LevelNav() {
   const level = S.level.value;
-  const driveway = LEVELS[level].id === 'driveway';
+  const id = LEVELS[level].id,
+    driveway = id === 'driveway',
+    tutorHere = id !== 'basement'; // the rink always uses the NHL net, so only the tutor toggle
   const toggle = (s: typeof S.tutorOn) => {
     s.value = !s.value;
     rebuildLevel();
@@ -50,15 +52,15 @@ function LevelNav() {
           {l.name.replace('THE ', '')}
         </button>
       ))}
+      {tutorHere && (
+        <button aria-pressed={S.tutorOn.value} onClick={() => toggle(S.tutorOn)}>
+          {S.tutorOn.value ? 'Tutor on' : 'Tutor off'}
+        </button>
+      )}
       {driveway && (
-        <>
-          <button aria-pressed={S.tutorOn.value} onClick={() => toggle(S.tutorOn)}>
-            {S.tutorOn.value ? 'Tutor on' : 'Tutor off'}
-          </button>
-          <button aria-pressed={S.nhlOn.value} onClick={() => toggle(S.nhlOn)}>
-            {S.nhlOn.value ? 'NHL net on' : 'NHL net off'}
-          </button>
-        </>
+        <button aria-pressed={S.nhlOn.value} onClick={() => toggle(S.nhlOn)}>
+          {S.nhlOn.value ? 'NHL net on' : 'NHL net off'}
+        </button>
       )}
     </nav>
   );
