@@ -136,6 +136,11 @@ nav button:focus-visible {
     opacity 0.25s,
     transform 0.35s cubic-bezier(0.2, 1.4, 0.4, 1);
 }
+/* rink: white on white ice doesn't read; icy light blue with a darker shadow does */
+#card.ice {
+  color: #8fdcff;
+  text-shadow: 0 2px 10px rgba(8, 40, 80, 0.55);
+}
 #card.on {
   opacity: 1;
   transform: none;
@@ -155,6 +160,11 @@ nav button:focus-visible {
     sans-serif;
   text-transform: uppercase;
   text-shadow: 0 6px 30px rgba(0, 0, 0, 0.35);
+}
+#card.ice .big {
+  text-shadow:
+    0 3px 0 rgba(8, 40, 80, 0.35),
+    0 6px 30px rgba(8, 40, 80, 0.45);
 }
 #hint {
   position: fixed;

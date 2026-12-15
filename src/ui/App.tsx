@@ -101,7 +101,7 @@ function Card() {
     return () => clearTimeout(t);
   }, [card?.id]);
   return (
-    <div id="card" class={on ? 'on' : ''}>
+    <div id="card" class={(on ? 'on' : '') + (currentScene() === 'rink' ? ' ice' : '')}>
       <div class="who">{card?.who}</div>
       <div
         class="big"

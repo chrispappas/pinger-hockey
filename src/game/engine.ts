@@ -1236,7 +1236,7 @@ function buildGoalAndProps() {
   ring = new THREE.Mesh(
     new THREE.RingGeometry(pr * 1.6, pr * 2.1, 48),
     new THREE.MeshBasicMaterial({
-      color: 0xffffff,
+      color: L.id === 'rink' ? 0x5cc8ff : 0xffffff, // white vanishes on the ice: light blue there
       transparent: true,
       opacity: 0.6,
       depthWrite: false,
