@@ -1482,11 +1482,11 @@ function miniStickGeo() {
   return miniGeo;
 }
 // ---------- Stick skins ----------
-// Each scene's stick finish, plus white tape over the middle 85% of the blade. Everything that draws
+// Each scene's stick finish, plus white tape from the toe back to about a fifth of the way from the heel. Everything that draws
 // the model stick (in hand, the basement's spare, the menu icon) goes through stickSkin, so a new
 // skin or tape colour shows up everywhere by changing it here.
 export const SCENE_SKIN = { basement: 'composite', driveway: 'wood', rink: 'carbon' };
-const TAPE = { color: 0xf4f4f0, from: 0.075, to: 0.925 }; // along the blade, heel 0 -> toe 1
+const TAPE = { color: 0xf4f4f0, from: 0.2, to: 0.925 }; // along the blade, heel 0 -> toe 1: bare heel, a sliver of toe
 // the blade in the model's own coordinates (see the GLB loader: 1 unit tall, toe along +X): it curves
 // from the heel, where it leaves the shaft, down to the toe; tape position is measured along that chord
 const BLADE = { heel: [-0.056, 0.105], toe: [0.052, 0.006], top: 0.125 };
