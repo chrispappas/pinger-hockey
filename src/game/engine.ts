@@ -1070,7 +1070,8 @@ function buildLevel(i) {
 }
 function buildFloor() {
   const tex = floorTexture(L.floor),
-    size = L.id === 'basement' ? 22 : Math.max(14, L.dist * 2.4); // basement: reaches the open side
+    // basement: reaches the open side; elsewhere past the camera at the farthest spot, before it fades
+    size = L.id === 'basement' ? 22 : 2 * (spotMax() * 0.55 + 7);
   tex.map.repeat.set(size / 3, size / 3);
   tex.map.wrapS = tex.map.wrapT = THREE.RepeatWrapping;
   const floor = new THREE.Mesh(
@@ -1083,7 +1084,7 @@ function buildFloor() {
     }),
   );
   floor.rotation.x = -Math.PI / 2;
-  floor.position.z = L.dist * 0.45;
+  floor.position.z = L.id === 'basement' ? L.dist * 0.45 : spotMax() * 0.45;
   floor.receiveShadow = true;
   levelGroup.add(floor);
   if (L.floor === 'asphalt') {
@@ -3102,11 +3103,13 @@ const camTarget = new THREE.Vector3(),
   camHome = new THREE.Vector3();
 // ---------- Shooting spot: on an arc around the bottom-middle of the goal mouth (origin) ----------
 // a = angle off straight-on (+ = shooter's right of centre), r = distance; moves every 5 shots
-const SPOT_MIN = 2.5,
-  SPOT_MAX = 8,
+// distance range per scene, m: no point-blank slappers (they could outrun the net's catch), and
+// room to back right out where the scene allows it
+const SPOT_RANGE = { basement: [2.2, 4.5], driveway: [4, 10], rink: [4.5, 12] },
+  spotMin = () => (SPOT_RANGE[L.id] || [4, 10])[0],
   SPOT_ANG = Math.PI / 6,
   SPOT_STEP = Math.PI / 18,
-  spotMax = () => (L.id === 'basement' ? 4 : SPOT_MAX),
+  spotMax = () => (SPOT_RANGE[L.id] || [4, 10])[1],
   spot = { a: 0, r: 5, x: 0, z: 5, cy: 1.45, back: 2.2 };
 const _sp2 = new THREE.Vector3(),
   _sR = new THREE.Vector3();
@@ -3154,7 +3157,7 @@ function moveSpot() {
   let r,
     hi = spotMax();
   do {
-    r = SPOT_MIN + Math.random() * (hi - SPOT_MIN);
+    r = spotMin() + Math.random() * (hi - spotMin());
   } while (Math.abs(r - spot.r) < 0.4);
   spot.r = r;
   placeSpot();
