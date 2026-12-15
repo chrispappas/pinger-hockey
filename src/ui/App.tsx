@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { LEVELS } from '../game/levels';
 import { rebuildStick, SCENE_SKIN, stickIcon } from '../game/engine';
 import { install, installable } from '../install';
@@ -91,6 +91,7 @@ function QuickToggles() {
   );
 }
 
+const ICE_CARD = ['#0b1630', '#205888', '#d71920'];
 function Card() {
   const card = S.card.value;
   const [on, setOn] = useState(false);
@@ -100,8 +101,14 @@ function Card() {
     const t = setTimeout(() => setOn(false), 1600);
     return () => clearTimeout(t);
   }, [card?.id]);
+  // rink: each card in midnight navy, Winterhawks navy or red (white vanishes on the ice)
+  const iceColor = useMemo(() => ICE_CARD[Math.floor(Math.random() * ICE_CARD.length)], [card?.id]);
   return (
-    <div id="card" class={(on ? 'on' : '') + (currentScene() === 'rink' ? ' ice' : '')}>
+    <div
+      id="card"
+      class={(on ? 'on' : '') + (currentScene() === 'rink' ? ' ice' : '')}
+      style={currentScene() === 'rink' ? { color: iceColor } : undefined}
+    >
       <div class="who">{card?.who}</div>
       <div
         class="big"

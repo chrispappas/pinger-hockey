@@ -1236,7 +1236,7 @@ function buildGoalAndProps() {
   ring = new THREE.Mesh(
     new THREE.RingGeometry(pr * 1.6, pr * 2.1, 48),
     new THREE.MeshBasicMaterial({
-      color: L.id === 'rink' ? 0x5cc8ff : 0xffffff, // white vanishes on the ice: light blue there
+      color: L.id === 'rink' ? 0x205888 : 0xffffff, // white vanishes on the ice: Winterhawks navy there
       transparent: true,
       opacity: 0.6,
       depthWrite: false,
@@ -3253,7 +3253,9 @@ function shoot(g) {
     puck.spin = sign * (25 + 45 * pf + Math.abs(wy) * 0.6);
     puck.yaw = 0;
     puck.phase = Math.random() * 6.28;
-    puck.wobble = THREE.MathUtils.clamp(0.22 * (1 - pf) ** 1.5, 0.015, 0.22);
+    // slappers go past maxSpeed (pf > 1): a negative base to a fractional power is NaN, which used to
+    // poison the puck's orientation and bounding box so it passed through everything
+    puck.wobble = THREE.MathUtils.clamp(0.22 * Math.max(0, 1 - pf) ** 1.5, 0.015, 0.22);
   }
   state.shotSpeed = speed;
   state.predict = predictShot();
