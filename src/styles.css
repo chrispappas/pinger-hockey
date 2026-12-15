@@ -301,3 +301,9 @@ nav button:focus-visible {
   font-weight: 800;
   opacity: 0.8;
 }
+
+/* ?ad mode: the playfield only */
+body.ad #app,
+body.ad #hint {
+  display: none !important;
+}
