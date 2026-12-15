@@ -37,6 +37,7 @@ export const CARDS: Record<string, readonly string[]> = {
     'THERE GOES THE WARRANTY',
     "IT WASN'T ME",
   ],
+  noTarget: ['NO BULLSEYE', "DOESN'T COUNT", 'MISSED THE TARGET', 'AIM FOR THE RINGS', 'WAVED OFF'],
   tutor: ['STONED', 'DENIED', 'BRICKED', 'WALL', 'NO SOUP'],
   slap: ['SLAPPER', 'CANNON', 'BOOMER', 'ONE-TIMER', 'HEAVY'],
   snipe: ['SNIPE', 'SNIPED', 'DIRTY', 'DANGLE & SNIPE', 'CHIRP THIS'],

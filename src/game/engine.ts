@@ -3204,6 +3204,7 @@ function resetProj() {
     hitGarage: false,
     hitTv: false,
     hitTargets: 0,
+    noTarget: false,
     dinoDown: false,
     netInside: false,
     phase: 'ready',
@@ -3774,7 +3775,9 @@ world.addEventListener('postStep', () => {
   const gl = goalLine();
   if (!netState.in && netState.z >= gl && p.z < gl && Math.abs(p.x) < W / 2 && p.y < H) {
     netState.in = true;
-    if (!state.scored) {
+    if (targets.length && !state.hitTargets)
+      state.noTarget = true; // targets on: no bust, no goal
+    else if (!state.scored) {
       state.scored = state.crossed = true;
       state.scoreY = p.y;
       state.scoreX = p.x;
@@ -4056,24 +4059,28 @@ function resolve() {
           : state.postSoft
             ? softPost()
             : pick(CARDS.ping)
-        : state.hitTv
-          ? pick(CARDS.tv)
-          : state.dinoDown
-            ? pick(CARDS.dinoDown)
-            : state.hitDino
-              ? pick(CARDS.dinoHit)
-              : state.hitTutor
-                ? pick(CARDS.tutor)
-                : pick(MISS),
+        : state.noTarget
+          ? pick(CARDS.noTarget)
+          : state.hitTv
+            ? pick(CARDS.tv)
+            : state.dinoDown
+              ? pick(CARDS.dinoDown)
+              : state.hitDino
+                ? pick(CARDS.dinoHit)
+                : state.hitTutor
+                  ? pick(CARDS.tutor)
+                  : pick(MISS),
       state.hitPost
         ? 'Off the iron'
-        : state.hitTv
-          ? 'Right off the TV'
-          : state.dinoDown
-            ? 'T-Rex knocked out'
-            : state.hitTutor
-              ? 'The tutor says no'
-              : L.who,
+        : state.noTarget
+          ? 'Bust a target to score'
+          : state.hitTv
+            ? 'Right off the TV'
+            : state.dinoDown
+              ? 'T-Rex knocked out'
+              : state.hitTutor
+                ? 'The tutor says no'
+                : L.who,
     );
   }
   updateStats();
