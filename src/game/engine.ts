@@ -2171,13 +2171,12 @@ function buildRink() {
 }
 const BOARD_ROTATE = 15,
   BOARD_ADS = {
+    // the full Pinger nameplate, centred, with the address under it
     pinger: {
-      logo: '/icon-512.png',
-      logoAspect: 1,
-      title: 'PINGER',
-      titleColor: '#10233f',
-      sub: 'The 3D hockey shooting game',
+      plate: '/logo/pinger-nameplate.png',
+      plateAspect: 1600 / 440,
       url: 'pingerhockey.app',
+      titleColor: '#10233f',
     },
     wpg: {
       logo: logoUrl,
@@ -2223,6 +2222,21 @@ function adTexture(aspect, ad) {
   const draw = () => {
     g.fillStyle = '#ffffff';
     g.fillRect(0, 0, W, H);
+    if (ad.plate) {
+      const ph = H * 0.7,
+        pw = Math.min(W * 0.92, ph * ad.plateAspect),
+        ph2 = pw / ad.plateAspect;
+      if (logo.complete && logo.naturalWidth) g.drawImage(logo, (W - pw) / 2, H * 0.04, pw, ph2);
+      g.fillStyle = ad.titleColor;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.font = `800 ${H * 0.18}px Archivo, system-ui, sans-serif`;
+      g.fillText(ad.url, W / 2, H * 0.04 + ph2 + (H * 0.96 - ph2) / 2, W * 0.9);
+      g.textAlign = 'left';
+      t.needsUpdate = true;
+      wake();
+      return;
+    }
     g.fillStyle = ad.titleColor;
     g.textBaseline = 'middle';
     // title; then a line of copy; then the web address on its own line, a little bigger
@@ -2242,7 +2256,7 @@ function adTexture(aspect, ad) {
     wake();
   };
   logo.onload = draw;
-  logo.src = ad.logo;
+  logo.src = ad.plate || ad.logo;
   draw();
   Promise.all([
     document.fonts.load(`${H * 0.56}px Anton`),
