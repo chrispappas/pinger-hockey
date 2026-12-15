@@ -1554,7 +1554,7 @@ function buildDrivewayClutter() {
     const lid = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.05, d + 0.04), blue);
     lid.position.y = h + 0.055;
     const label = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.28, 0.28),
+      new THREE.PlaneGeometry(0.38, 0.38),
       new THREE.MeshStandardMaterial({ map: recycleTexture(), transparent: true }),
     );
     label.position.set(0, h * 0.62, d / 2 + 0.002);
@@ -1613,40 +1613,109 @@ function buildDrivewayClutter() {
     t.rotation.y = g.rotation.y;
     t.translateX(0.35);
     levelGroup.add(t);
-    // collider: a squat box for the tire's footprint, tilted with it
-    propBox(tire, R0 + tube, R0 + tube, tube, 0, 0, 0, 'plastic', 'rubber');
+    // collider: the tire as a ring (a hollow cylinder) of 16 boxes, open in the middle
+    tire.updateMatrixWorld(true);
+    const tp = new THREE.Vector3(),
+      tq = new THREE.Quaternion();
+    tire.getWorldPosition(tp);
+    tire.getWorldQuaternion(tq);
+    const body = new CANNON.Body({ mass: 0, material: M.plastic }),
+      N = 16,
+      seg = (R0 * 2 * Math.PI) / N / 2 + 0.01;
+    for (let k = 0; k < N; k++) {
+      const a = (k / N) * Math.PI * 2;
+      const q = new CANNON.Quaternion();
+      q.setFromAxisAngle(new CANNON.Vec3(0, 0, 1), a);
+      // torus lies in its local XY plane: tread band tangent to the ring, tube-thick, tire-wide
+      body.addShape(
+        new CANNON.Box(new CANNON.Vec3(tube, seg, tube)),
+        new CANNON.Vec3(Math.cos(a) * R0, Math.sin(a) * R0, 0),
+        q,
+      );
+    }
+    body.position.set(tp.x, tp.y, tp.z);
+    body.quaternion.set(tq.x, tq.y, tq.z, tq.w);
+    body.prop = 'rubber';
+    world.addBody(body);
   }
 }
 let recycleTex = null;
 function recycleTexture() {
+  // the three chasing arrows: a rounded triangle split into three bands, each starting mid-side,
+  // folding round a corner and ending in an arrowhead that points at the next band
   if (recycleTex) return recycleTex;
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
+  const S = 256,
+    c = document.createElement('canvas');
+  c.width = c.height = S;
   const g = c.getContext('2d');
-  g.strokeStyle = '#fff';
-  g.lineWidth = 10;
-  g.lineJoin = 'round';
+  const R = S * 0.36,
+    cx = S / 2,
+    cy = S * 0.56,
+    rc = S * 0.09; // corner rounding
+  const corners = [0, 1, 2].map((k) => {
+    const a = -Math.PI / 2 + (k * 2 * Math.PI) / 3;
+    return [cx + Math.cos(a) * R, cy + Math.sin(a) * R];
+  });
+  // sample the rounded-triangle outline (clockwise) at even spacing
+  const raw = [];
   for (let k = 0; k < 3; k++) {
-    // three chasing arrows round a triangle
-    const a0 = (k / 3) * Math.PI * 2 - Math.PI / 2,
-      a1 = a0 + (Math.PI * 2) / 3 - 0.45,
-      p = (a) => [64 + Math.cos(a) * 42, 68 + Math.sin(a) * 42];
+    const [ax, ay] = corners[k],
+      [bx, by] = corners[(k + 1) % 3];
+    // corner arc at b, between edges a->b and b->next
+    const nx = corners[(k + 2) % 3];
+    const u1 = Math.hypot(bx - ax, by - ay),
+      dx1 = (bx - ax) / u1,
+      dy1 = (by - ay) / u1,
+      u2 = Math.hypot(nx[0] - bx, nx[1] - by),
+      dx2 = (nx[0] - bx) / u2,
+      dy2 = (nx[1] - by) / u2,
+      cut = rc * Math.tan(Math.PI / 3); // tangent distance for a 120° turn
+    for (let t = cut; t <= u1 - cut; t += 1) raw.push([ax + dx1 * t, ay + dy1 * t]);
+    const sx = bx - dx1 * cut,
+      sy = by - dy1 * cut,
+      ex = bx + dx2 * cut,
+      ey = by + dy2 * cut;
+    for (let t = 0; t <= 1; t += 0.05) {
+      // quadratic bezier through the corner gives a smooth fold
+      const m = 1 - t;
+      raw.push([
+        m * m * sx + 2 * m * t * bx + t * t * ex,
+        m * m * sy + 2 * m * t * by + t * t * ey,
+      ]);
+    }
+  }
+  const n = raw.length,
+    band = S * 0.085,
+    gap = Math.round(n * 0.035),
+    head = Math.round(n * 0.06);
+  g.lineCap = 'butt';
+  g.lineJoin = 'round';
+  g.strokeStyle = g.fillStyle = '#fff';
+  g.lineWidth = band;
+  const mid = Math.round(n / 6); // middle of the first side
+  for (let k = 0; k < 3; k++) {
+    const i0 = mid + Math.round((k * n) / 3) + gap,
+      i1 = mid + Math.round(((k + 1) * n) / 3) - gap - head;
+    const P = (i) => raw[((i % n) + n) % n];
     g.beginPath();
-    g.moveTo(...p(a0 + 0.25));
-    g.lineTo(...p(a1));
+    g.moveTo(...P(i0));
+    for (let i = i0 + 1; i <= i1; i++) g.lineTo(...P(i));
     g.stroke();
-    const [x, y] = p(a1),
-      dir = Math.atan2(p(a1)[1] - p(a0)[1], p(a1)[0] - p(a0)[0]);
+    // arrowhead from i1 to i1+head along the outline
+    const [x0, y0] = P(i1),
+      [x1, y1] = P(i1 + head),
+      dir = Math.atan2(y1 - y0, x1 - x0),
+      w = band * 1.15;
     g.beginPath();
-    g.moveTo(x + Math.cos(dir) * 12, y + Math.sin(dir) * 12);
-    g.lineTo(x + Math.cos(dir + 2.3) * 14, y + Math.sin(dir + 2.3) * 14);
-    g.lineTo(x + Math.cos(dir - 2.3) * 14, y + Math.sin(dir - 2.3) * 14);
+    g.moveTo(x0 + Math.cos(dir + Math.PI / 2) * w, y0 + Math.sin(dir + Math.PI / 2) * w);
+    g.lineTo(x1, y1);
+    g.lineTo(x0 + Math.cos(dir - Math.PI / 2) * w, y0 + Math.sin(dir - Math.PI / 2) * w);
     g.closePath();
-    g.fillStyle = '#fff';
     g.fill();
   }
   recycleTex = new THREE.CanvasTexture(c);
   recycleTex.colorSpace = THREE.SRGBColorSpace;
+  recycleTex.anisotropy = 4;
   return recycleTex;
 }
 // ---------- Basement clutter: odds and ends behind and beside the net, clear of the shooting lane ----------
