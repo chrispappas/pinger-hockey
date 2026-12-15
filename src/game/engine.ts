@@ -43,6 +43,33 @@ scene.add(rim);
 const STEP = 1 / 960; // small step so a 34 m/s puck can't skip past a post
 const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.81, 0) });
 world.allowSleep = false;
+// Broadphase: almost everything is static (the rink alone has ~190 colliders) and only the puck and
+// a few props move, so test just the moving bodies against the rest by bounding box. The default
+// tests every pair every substep (~18k pairs x 16 substeps a frame): most of the rink's frame time.
+class MovingBroadphase extends CANNON.Broadphase {
+  collisionPairs(w, p1, p2) {
+    const bodies = w.bodies,
+      n = bodies.length;
+    for (let i = 0; i < n; i++) {
+      const a = bodies[i];
+      if (a.type !== CANNON.Body.DYNAMIC) continue;
+      if (a.aabbNeedsUpdate) a.updateAABB();
+      for (let j = 0; j < n; j++) {
+        const b = bodies[j];
+        // each dynamic pair once (lower index first); dynamic vs static always
+        if (b === a || (b.type === CANNON.Body.DYNAMIC && j < i)) continue;
+        if (!this.needBroadphaseCollision(a, b)) continue;
+        if (b.aabbNeedsUpdate) b.updateAABB();
+        if (a.aabb.overlaps(b.aabb)) {
+          p1.push(a);
+          p2.push(b);
+        }
+      }
+    }
+  }
+}
+world.broadphase = new MovingBroadphase();
+world.broadphase.setWorld(world);
 world.defaultContactMaterial.contactEquationStiffness = 1e8;
 const M = {};
 for (const n of [
@@ -76,10 +103,12 @@ cm('puck', 'asphalt', 0.5, 0.22);
 cm('puck', 'ice', 0.02, 0.15);
 cm('ball', 'ice', 0.05, 0.6);
 cm('plastic', 'ice', 0.05, 0.1);
-// rink: white boards give a firm bounce, the yellow kick plate a livelier one, the glass the liveliest
-cm('puck', 'boards', 0.2, 0.4);
-cm('puck', 'kick', 0.15, 0.6);
-cm('puck', 'glass', 0.1, 0.7);
+// rink: each surface keeps a share of the puck's speed (see RINK_KEEP: the bounce is also capped
+// there, since a hard hit pushed out of these deep colliders could leave faster than it came in)
+const RINK_KEEP = { kick: 0.85, glass: 0.8, boards: 0.65 };
+cm('puck', 'boards', 0.2, RINK_KEEP.boards);
+cm('puck', 'kick', 0.15, RINK_KEEP.kick);
+cm('puck', 'glass', 0.1, RINK_KEEP.glass);
 cm('ball', 'boards', 0.3, 0.6);
 cm('ball', 'kick', 0.3, 0.7);
 cm('ball', 'glass', 0.2, 0.75);
@@ -2754,6 +2783,12 @@ function onCollide(e) {
       state.hitGarage = true;
     } else if (v > 0.3) noise(0.08, 500, Math.min(0.4, v * 0.1));
   } else if (other.prop === 'boards' || other.prop === 'glass') {
+    // never leave faster than RINK_KEEP of the speed it came in with (kick plate, glass, boards)
+    const keep = RINK_KEEP[raw.get(other)] ?? RINK_KEEP.boards;
+    if (!tutorKill.pending || keep < tutorKill.keep)
+      ((tutorKill.pre = proj.velocity.length()),
+        (tutorKill.keep = keep),
+        (tutorKill.pending = true));
     // the end boards bang; the glass rattles with a higher crack on top
     if (v > 0.3) {
       const vol = Math.min(0.8, v * 0.04);
@@ -3224,10 +3259,12 @@ world.addEventListener('postStep', () => {
   tutPrev = { x: p.x, y: p.y, z: p.z };
 });
 // Tutor board soaks up ~70% of the shot: after the bounce resolves, keep only 30% of incoming speed
-const tutorKill = { pending: false, pre: 0, keep: 0.3 }; // also used by the net's base bars (keep 10%, 5% of the time a live 60%)
+const tutorKill = { pending: false, pre: 0, keep: 0.3, steps: 1 }; // also used by the net's base bars (keep 10%, 5% of the time a live 60%)
 world.addEventListener('postStep', () => {
   if (!tutorKill.pending) return;
-  tutorKill.pending = false;
+  // the cap holds for tutorKill.steps substeps (default 1): the rink's deep colliders can keep
+  // pushing the puck out for a few substeps after the first contact
+  if (--tutorKill.steps <= 0) ((tutorKill.pending = false), (tutorKill.steps = 1));
   const v = proj.velocity,
     sp = v.length(),
     want = tutorKill.pre * tutorKill.keep;
