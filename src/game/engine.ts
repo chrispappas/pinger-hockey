@@ -2378,16 +2378,18 @@ function targetSpots() {
     x = L.goalW / 2 - pipe - r - 0.005,
     yTop = L.goalH - pipe - r - 0.005,
     yLow = r + 0.02,
+    // back to front, clockwise from the bottom left: overlapping targets stack in that order (each a
+    // foam thickness in front of the last) instead of z-fighting
     spots = [
-      [-x, yTop],
-      [x, yTop],
+      [-x, yTop, 1],
+      [x, yTop, 2],
     ];
   if (L.id !== 'basement') {
     // a short net with big targets: tuck the bottom pair in toward the middle so none overlap
     const dy = yTop - yLow,
       need = D + 0.01,
       xl = dy >= need ? x : x - Math.sqrt(need * need - dy * dy);
-    spots.push([-xl, yLow], [xl, yLow]);
+    spots.push([-xl, yLow, 0], [xl, yLow, 3]);
   }
   return { r, spots };
 }
@@ -2398,10 +2400,11 @@ function buildTargets() {
   const { r, spots } = targetSpots(),
     face = new THREE.MeshStandardMaterial({ map: targetTexture(), roughness: 0.8 }),
     foam = new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.95 });
-  for (const [x, y] of spots) {
+  for (const [x, y, k] of spots) {
+    const z = -0.03 + k * TARGET_T * 1.1;
     const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, TARGET_T, 40), [foam, face, foam]);
     m.rotation.x = Math.PI / 2; // cap (the rings) toward the shooter
-    m.position.set(x, y, -0.03); // just inside the goal line, hung off the frame
+    m.position.set(x, y, z); // at the goal line, hung off the frame
     m.castShadow = true;
     levelGroup.add(m);
     targets.push({ mesh: m, r, popped: false });
