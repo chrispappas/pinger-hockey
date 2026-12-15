@@ -2007,7 +2007,7 @@ function buildTv(wallZ, cx, ceilH, inches = TV_INCHES) {
     'plastic',
     new CANNON.Quaternion().setFromEuler(tilt, 0, 0),
   );
-  b.prop = 'wood';
+  b.prop = 'tv'; // a hit gets its own card (CARDS.tv) and a hollow plastic thock
 }
 // ---------- Rink: NHL dimensions, goal line at z = 0 ----------
 // End boards 11 ft behind the goal line, 85 ft wide, 28 ft corner radius. Boards are 42 in high
@@ -3024,6 +3024,7 @@ function resetProj() {
     hitTutor: false,
     hitDino: false,
     hitGarage: false,
+    hitTv: false,
     dinoDown: false,
     netInside: false,
     phase: 'ready',
@@ -3075,6 +3076,13 @@ function onCollide(e) {
       if (!state.hitGarage) neighbourhood.garage();
       state.hitGarage = true;
     } else if (v > 0.3) noise(0.08, 500, Math.min(0.4, v * 0.1));
+  } else if (other.prop === 'tv') {
+    if (v > 0.3) {
+      state.hitTv = true;
+      const vol = Math.min(0.7, v * 0.06);
+      drumThump(vol * 0.5); // hollow plastic back
+      noise(0.05, 3200, vol, 'highpass'); // the glass panel's crack
+    }
   } else if (other.prop === 'boards' || other.prop === 'glass') {
     // never leave faster than RINK_KEEP of the speed it came in with (kick plate, glass, boards)
     const keep = RINK_KEEP[raw.get(other)] ?? RINK_KEEP.boards;
@@ -3869,20 +3877,24 @@ function resolve() {
           : state.postSoft
             ? softPost()
             : pick(CARDS.ping)
-        : state.dinoDown
-          ? pick(CARDS.dinoDown)
-          : state.hitDino
-            ? pick(CARDS.dinoHit)
-            : state.hitTutor
-              ? pick(CARDS.tutor)
-              : pick(MISS),
+        : state.hitTv
+          ? pick(CARDS.tv)
+          : state.dinoDown
+            ? pick(CARDS.dinoDown)
+            : state.hitDino
+              ? pick(CARDS.dinoHit)
+              : state.hitTutor
+                ? pick(CARDS.tutor)
+                : pick(MISS),
       state.hitPost
         ? 'Off the iron'
-        : state.dinoDown
-          ? 'T-Rex knocked out'
-          : state.hitTutor
-            ? 'The tutor says no'
-            : L.who,
+        : state.hitTv
+          ? 'Right off the TV'
+          : state.dinoDown
+            ? 'T-Rex knocked out'
+            : state.hitTutor
+              ? 'The tutor says no'
+              : L.who,
     );
   }
   updateStats();
