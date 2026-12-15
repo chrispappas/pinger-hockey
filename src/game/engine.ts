@@ -1437,9 +1437,12 @@ function updateStick() {
         R = 0.35 * s,
         dist = Math.hypot(off.x, off.z);
       if (dist > R) {
-        const ex = dist - R;
+        // past the free zone the blade follows at 60%, out to an arm's reach and no further: a long
+        // swipe to the top of the screen would otherwise drag it to the far wall (and through it, in
+        // the basement), then let it drift back after the shot
+        const ex = Math.min(dist - R, 0.7 * s);
         off.multiplyScalar((R + ex * 0.6) / dist);
-        off.y = Math.min(0.9 * s, ex * 0.9);
+        off.y = Math.min(0.5 * s, ex * 0.9);
       }
       target = rest.clone().add(off);
       k = 0.55;
@@ -2949,7 +2952,11 @@ let activeId = null;
 const cvs = renderer.domElement;
 cvs.style.touchAction = 'none';
 const trail = document.createElement('canvas');
-trail.style.cssText = 'position:fixed;inset:0;pointer-events:none';
+// sized in CSS: the backing store is devicePixelRatio times bigger (sizeTrail), and without an
+// explicit CSS size it displayed at that size, so on phones the swipe path came out 2-3x too big
+// and offset from the finger
+trail.style.cssText =
+  'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:0.8';
 stage.appendChild(trail);
 const tg = trail.getContext('2d');
 let trailPts = [],
@@ -3507,21 +3514,22 @@ function drawTrail() {
   trailPts = trailPts.filter((p) => now - p.t < 450);
   tg.clearRect(0, 0, innerWidth, innerHeight);
   if (trailPts.length < 2) return;
+  // one solid colour, older segments thinner: drawn opaque and faded as a whole by the canvas's
+  // CSS opacity. Per-segment alpha stacked up where round caps overlap, which beaded the line into
+  // blobs on phones (they deliver many short coalesced segments)
   tg.lineCap = 'round';
   tg.lineJoin = 'round';
+  tg.strokeStyle = trailColor;
   for (let i = 1; i < trailPts.length; i++) {
     const a = trailPts[i - 1],
       b = trailPts[i],
       f = 1 - (now - b.t) / 450;
-    tg.strokeStyle = trailColor;
-    tg.globalAlpha = f * 0.8;
-    tg.lineWidth = 2 + f * 10;
+    tg.lineWidth = 1 + f * 11;
     tg.beginPath();
     tg.moveTo(a.x, a.y);
     tg.lineTo(b.x, b.y);
     tg.stroke();
   }
-  tg.globalAlpha = 1;
 }
 
 // ---------- Shot trail (3D ribbon, holds 1s then fades) ----------
