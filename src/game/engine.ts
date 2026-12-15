@@ -3574,6 +3574,7 @@ function tick() {
   }
   camera.position.lerp(base, chase.w > 0.001 ? 0.35 : 0.08);
   camera.lookAt(look);
+  if (AD?.tilt) camera.rotateX(AD.tilt); // ?tilt=: pitch the ad camera (negative looks down)
   renderer.render(scene, camera);
   next();
 }
@@ -3619,7 +3620,12 @@ export function start() {
 // corner, sometimes a slapper. Used by ad.html for the wpghockey.ca banner.
 const AD = (() => {
   const q = new URLSearchParams(location.search).get('ad');
-  return q === null ? null : { level: Math.max(0, Math.min(2, +q || 0)) };
+  return q === null
+    ? null
+    : {
+        level: Math.max(0, Math.min(2, +q || 0)),
+        tilt: +(new URLSearchParams(location.search).get('tilt') ?? 0) || 0,
+      };
 })();
 const frame = () => new Promise((r) => requestAnimationFrame(r));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
