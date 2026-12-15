@@ -10,7 +10,7 @@ import logoUrl from '../assets/wpg-logo.svg?url';
 import hawksUrl from '../assets/winterhawks-logo.jpg?url';
 import { LEVELS } from './levels';
 import { CARDS, pick, softPost } from './cards';
-import { S } from '../store';
+import { S, loadStats, saveStats } from '../store';
 
 const CLIPS = { glass: glassUrl, cat: catUrl };
 const stage = document.getElementById('stage');
@@ -979,9 +979,7 @@ let ring,
   levelGroup,
   statics = [];
 const state = {
-  goals: 0,
-  shots: 0,
-  streak: 0,
+  ...loadStats(),
   phase: 'ready',
   shotT: 0,
   scored: false,
@@ -1052,6 +1050,19 @@ function buildFloor() {
     line.rotation.x = -Math.PI / 2;
     line.position.y = 0.001;
     levelGroup.add(line);
+    // the round floor fades out at its edge, which let the backdrop glow through under the garage:
+    // solid asphalt under the back of the driveway, from the garage wall forward
+    const apron = tex.map.clone();
+    apron.needsUpdate = true;
+    apron.repeat.set(20 / 3, 6 / 3);
+    const back = new THREE.Mesh(
+      new THREE.PlaneGeometry(20, 6),
+      new THREE.MeshStandardMaterial({ map: apron, roughness: 0.85 }),
+    );
+    back.rotation.x = -Math.PI / 2;
+    back.position.set(0, -0.002, -L.goalD - 2.6 + 3 - 0.2);
+    back.receiveShadow = true;
+    levelGroup.add(back);
   }
 }
 // goal frame & net, projectile, stick, props and camera for the current level
@@ -1200,11 +1211,19 @@ function buildGoalAndProps() {
   dino = null;
   spareStick = null;
   tutor = null;
+  garage = null;
   buildStick();
+  // the dino and the loose props are options (the room itself always stays); the ad shows them all
+  const dinoOn = S.dinoOn.value || !!AD,
+    propsOn = S.propsOn.value || !!AD;
   if (L.id === 'basement') {
-    buildDino();
-    buildClutter();
-  } else if (L.id === 'driveway') buildDrivewayClutter();
+    buildBasementCorner();
+    if (dinoOn) buildDino();
+    if (propsOn) buildClutter();
+  } else if (L.id === 'driveway') {
+    buildGarage(-L.goalD - 2.6); // the house always stays; the tire leans on its wall
+    if (propsOn) buildDrivewayClutter();
+  }
   if (L.id !== 'basement' && S.tutorOn.value && !AD) buildTutor();
 
   // camera
@@ -1251,7 +1270,9 @@ function makeWoodTexture() {
 }
 // Sketchfab "Hockey Stick" (grimren13, CC BY-NC 4.0): normalised to heel at origin, shaft up +Y,
 // blade along +X (mirrored), 1 unit tall; we reskin it per level.
-let stickGeo = null;
+let stickGeo = null,
+  stickLoaded;
+const stickReady = new Promise((r) => (stickLoaded = r));
 new GLTFLoader().load(
   stickUrl,
   (gl) => {
@@ -1295,10 +1316,11 @@ new GLTFLoader().load(
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.computeBoundingBox();
     stickGeo = geo;
+    stickLoaded();
     if (L && levelGroup) {
       if (stick) levelGroup.remove(stick.g);
       buildStick();
-      if (L.id === 'basement') buildSpareStick();
+      if (L.id === 'basement' && (S.propsOn.value || AD)) buildSpareStick();
     }
   },
   () => {},
@@ -1422,11 +1444,11 @@ function miniStickGeo() {
   miniGeo.computeBoundingBox();
   return miniGeo;
 }
-function buildModelStick() {
-  const s = L.id === 'basement' ? 0.45 : 1,
-    wood = L.id !== 'basement',
-    len = 1.6 * (wood ? 1 : 0.9); // mini: near full-size blade, shaft cut short below
-  const mat = wood
+/** The model stick's finish: wood on the driveway and rink, black composite in the basement.
+ *  The menu's stick icons (stickIcon) render with it too, so a new skin (tape etc.) shows up
+ *  there by changing it here. */
+function stickSkin(wood) {
+  return wood
     ? new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: 0.7, side: THREE.DoubleSide })
     : new THREE.MeshStandardMaterial({
         color: 0x161616,
@@ -1434,11 +1456,18 @@ function buildModelStick() {
         metalness: 0,
         side: THREE.DoubleSide,
       });
+}
+function buildModelStick() {
+  const s = L.id === 'basement' ? 0.45 : 1,
+    wood = L.id !== 'basement',
+    len = 1.6 * (wood ? 1 : 0.9); // mini: near full-size blade, shaft cut short below
+  const mat = stickSkin(wood);
   // mini-stick: same blade & shaft scaled down, then the shaft (above the blade) cut shorter still
   const geo = wood ? stickGeo : miniStickGeo();
   const mesh = new THREE.Mesh(geo, mat);
   mesh.scale.set(len * HS(), len, len);
   mesh.castShadow = true;
+  mesh.visible = !AD?.bare;
   const g = new THREE.Group();
   g.add(mesh);
   levelGroup.add(g);
@@ -1452,6 +1481,39 @@ function buildModelStick() {
     hands: new THREE.Vector3(),
   };
   stickRest(true);
+}
+/** A picture of the mini-stick (wood, or the basement's black composite) as a righty holds it (shaft leaning left, toe to the right),
+ *  rendered once per page load on its own small canvas (a few ms, then the context is freed),
+ *  with the same skin as the stick in hand. Resolves to a PNG data URL. */
+const iconUrls = {};
+export function stickIcon(wood = true) {
+  return (iconUrls[+wood] ||= stickReady.then(() => {
+    const W = 160,
+      r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    r.setSize(W, W);
+    r.outputColorSpace = THREE.SRGBColorSpace;
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    const sc = new THREE.Scene();
+    sc.add(new THREE.HemisphereLight(0xffffff, 0x886666, 1.6));
+    const key = new THREE.DirectionalLight(0xffffff, 2.2);
+    key.position.set(1, 2, 3);
+    sc.add(key);
+    const mesh = new THREE.Mesh(miniStickGeo(), stickSkin(wood));
+    mesh.rotation.set(0.25, 0, 0.6); // lean the shaft left, tip the blade face toward us a little
+    const g = new THREE.Group();
+    g.add(mesh);
+    sc.add(g);
+    const box = new THREE.Box3().setFromObject(g),
+      c = box.getCenter(new THREE.Vector3()),
+      sz = box.getSize(new THREE.Vector3()),
+      h = Math.max(sz.x, sz.y) * 0.51;
+    const cam = new THREE.OrthographicCamera(c.x - h, c.x + h, c.y + h, c.y - h, -10, 10);
+    r.render(sc, cam);
+    const url = r.domElement.toDataURL('image/png');
+    r.dispose();
+    r.forceContextLoss();
+    return url;
+  }));
 }
 // ---------- Props: shooter tutor (driveway) & toy T-Rex (basement) ----------
 let tutor = null,
@@ -1577,7 +1639,6 @@ function propBox(obj, hx, hy, hz, cx, cy, cz, mat, prop) {
 function buildDrivewayClutter() {
   const W = L.goalW / 2,
     D = L.goalD;
-  buildGarage(-D - 2.6); // the tire below leans on its wall
   // blue recycling bin, behind the net to the right
   {
     const blue = new THREE.MeshStandardMaterial({ color: 0x1f5fbf, roughness: 0.55 }),
@@ -1867,31 +1928,39 @@ function adTexture(aspect, ad) {
   c.width = W;
   c.height = H;
   const g = c.getContext('2d');
-  g.fillStyle = '#ffffff';
-  g.fillRect(0, 0, W, H);
-  // the board's own text, drawn now; the logo lands when its image loads
   // logo on the side nearest the net (ad.logoRight for the board left of it), text on the other
   const lh = H * 0.86,
     lw = lh * ad.logoAspect,
     lx = ad.logoRight ? W - H * 0.12 - lw : H * 0.12,
     tx = ad.logoRight ? H * 0.14 : lx + lw + H * 0.14,
     tw = W - lw - H * 0.48;
-  g.fillStyle = ad.titleColor;
-  g.textBaseline = 'middle';
-  g.font = `${H * 0.56}px Anton, Impact, sans-serif`;
-  g.fillText(ad.title, tx, ad.sub ? H * 0.4 : H * 0.52, tw); // no copy line: title centred
-  g.fillStyle = '#111111'; // near-black on white: readable from the far end of the ice
-  g.font = `800 ${H * 0.13}px Archivo, system-ui, sans-serif`;
-  if (ad.sub) g.fillText(ad.sub, tx, H * 0.82, tw);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   const logo = new Image();
-  logo.onload = () => {
-    g.drawImage(logo, lx, (H - lh) / 2, lw, lh);
+  // drawn now, then again once the logo and the webfonts arrive: a canvas uses whatever font is
+  // loaded at draw time, so before Anton loads the title came out in a thin fallback
+  const draw = () => {
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, W, H);
+    g.fillStyle = ad.titleColor;
+    g.textBaseline = 'middle';
+    g.font = `${H * 0.56}px Anton, Impact, sans-serif`;
+    g.fillText(ad.title, tx, ad.sub ? H * 0.43 : H * 0.52, tw); // no copy line: title centred
+    g.fillStyle = '#111111'; // near-black on white: readable from the far end of the ice
+    g.font = `800 ${H * 0.13}px Archivo, system-ui, sans-serif`;
+    if (ad.sub) g.fillText(ad.sub, tx, H * 0.72, tw);
+    if (logo.complete && logo.naturalWidth) g.drawImage(logo, lx, (H - lh) / 2, lw, lh);
     t.needsUpdate = true;
+    wake();
   };
+  logo.onload = draw;
   logo.src = ad.logo;
+  draw();
+  Promise.all([
+    document.fonts.load(`${H * 0.56}px Anton`),
+    document.fonts.load(`800 ${H * 0.13}px Archivo`),
+  ]).then(draw, () => {});
   return t;
 }
 // Painted markings as flat geometry just above the ice: crisp at any distance (antialiased edges)
@@ -2007,10 +2076,27 @@ function rinkTexture() {
 }
 // ---------- Garage: the house front behind the driveway, door centred behind the net ----------
 const GARAGE_DOOR_W = 4.9;
+// the garage wall's extent, for the face clamp in tick (null off the driveway)
+let garage = null;
+// A hard shot sinks up to half a metre into the wall before cannon pushes it back out, which looks
+// like it went through: once a step has registered the hit (sound, call), put the puck back on the
+// face and send it out again.
+function clampToGarage() {
+  if (!garage || !proj) return;
+  const p = proj.position,
+    v = proj.velocity,
+    r = proj.radius,
+    inDoor = Math.abs(p.x) < garage.doorW / 2 && p.y < garage.doorH,
+    face = garage.z + (inDoor ? -0.095 : 0);
+  if (Math.abs(p.x) > garage.wallW / 2 || p.y > garage.wallH || p.z > face + r || p.z < face - 1)
+    return;
+  p.z = face + r;
+  if (v.z < 0) v.z = -v.z * 0.35;
+}
 function buildGarage(z) {
   const g = new THREE.Group(),
-    wallW = 8,
-    wallH = 3.1,
+    wallW = 18, // wide and tall enough that a miss can't sail past or over it
+    wallH = 5.4,
     doorW = GARAGE_DOOR_W,
     doorH = 2.15;
   // siding: horizontal lap boards
@@ -2111,6 +2197,7 @@ function buildGarage(z) {
   g.traverse((m) => m.isMesh && ((m.castShadow = true), (m.receiveShadow = true)));
   g.position.set(0, 0, z);
   levelGroup.add(g);
+  garage = { z, wallW, wallH, doorW, doorH };
   // colliders: the door (booms) and the wall either side and above it (thuds); each is a deep block
   // behind its visible face so a hard shot can't push through
   propBox(g, doorW / 2, doorH / 2, 0.5, 0, doorH / 2, -0.095 - 0.5, 'tutor', 'garage');
@@ -2211,7 +2298,6 @@ function recycleTexture() {
 // Lanes run from spots within ±30° and 4 m to the goal mouth, so everything sits behind the net
 // or well wide of the posts.
 function buildClutter() {
-  buildBasementCorner();
   const W = L.goalW / 2,
     D = L.goalD;
   // soccer ball behind the net, left: classic white ball with black pentagons. The pentagons sit on
@@ -3140,8 +3226,9 @@ world.addEventListener('postStep', () => {
 // Net containment: once the shot enters the mouth, keep it inside the cage (no tunnelling
 // through the mesh on hard shots); the mesh soaks up nearly all the energy.
 const netState = { in: false, z: 0, e: 0.2, k: 0.85 };
+let outPrev = null; // last step's position, for the outside-of-the-net sweep
 world.addEventListener('postStep', () => {
-  if (!proj || state.phase === 'ready') return;
+  if (!proj || state.phase === 'ready') return void (outPrev = null);
   const p = proj.position,
     v = proj.velocity,
     W = L.goalW,
@@ -3162,6 +3249,29 @@ world.addEventListener('postStep', () => {
     netState.e = hung ? 0.06 : 0.2 + Math.random() * 0.2;
     netState.k = hung ? 0.5 : 0.85;
   }
+  const backZ = (x, y) => (netBack ? netBack(x, y) : -D * (1 - Math.min(1, Math.max(0, y) / H))); // back mesh
+  // from outside (a miss coming back off the house, the boards or a wall): the mesh's outer faces
+  // are walls too. Swept from the last step, so a fast rebound can't slip through the thin boxes.
+  if (!netState.in && outPrev && p.y < H + r) {
+    let hit = 0;
+    const zb = backZ(p.x, p.y) - r;
+    if (outPrev.z <= backZ(outPrev.x, outPrev.y) - r && p.z > zb && Math.abs(p.x) < W / 2 + r) {
+      p.z = zb;
+      if (v.z > 0) ((hit = v.z), (v.z *= -0.25), (v.x *= 0.85));
+    }
+    const xo = W / 2 + r;
+    if (
+      Math.abs(outPrev.x) >= xo &&
+      Math.abs(p.x) < xo &&
+      p.z < 0 &&
+      p.z > backZ((Math.sign(p.x) * W) / 2, p.y)
+    ) {
+      p.x = Math.sign(outPrev.x) * xo;
+      if (v.x * p.x < 0) ((hit = Math.max(hit, Math.abs(v.x))), (v.x *= -0.25), (v.z *= 0.85));
+    }
+    if (hit > 0.3) sfx.net(hit);
+  }
+  outPrev = { x: p.x, y: p.y, z: p.z };
   netState.z = p.z;
   if (!netState.in) return;
   let hit = 0;
@@ -3181,7 +3291,7 @@ world.addEventListener('postStep', () => {
       v.y *= -netState.e;
     }
   }
-  const zb = (netBack ? netBack(p.x, p.y) : -D * (1 - Math.min(1, Math.max(0, p.y) / H))) + r; // back mesh
+  const zb = backZ(p.x, p.y) + r;
   if (p.z < zb) {
     p.z = zb;
     if (v.z < 0) {
@@ -3353,6 +3463,7 @@ function flash() {
 }
 function updateStats() {
   S.stats.value = { goals: state.goals, shots: state.shots, streak: state.streak };
+  saveStats(S.stats.value);
 }
 const MISS = CARDS.miss;
 function resolve() {
@@ -3492,7 +3603,10 @@ function tick() {
     !netState.in &&
     state.shotT < 1.0;
   // physics only runs while a shot is live or a prop is still settling; a set puck needs none
-  if (state.phase !== 'ready' || dinoMoving()) world.step(STEP, dt * (slowmo ? 0.45 : 1), 80);
+  if (state.phase !== 'ready' || dinoMoving()) {
+    world.step(STEP, dt * (slowmo ? 0.45 : 1), 80);
+    clampToGarage();
+  }
   // rolling / sliding resistance when on the floor
   const p = proj.position,
     v = proj.velocity;
@@ -3532,7 +3646,7 @@ function tick() {
   updateStick();
   projMesh.position.copy(p);
   projMesh.quaternion.copy(proj.quaternion);
-  ring.visible = state.phase === 'ready';
+  ring.visible = state.phase === 'ready' && !AD?.bare;
   ring.position.set(p.x, 0.002, p.z);
   ring.material.opacity = 0.35 + 0.3 * Math.sin(performance.now() / 250);
   // camera holds still 1.5 s (real time, slow-mo or not) after the shot's first impact
@@ -3605,7 +3719,12 @@ export function start() {
   });
   if (AD) {
     document.body.classList.add('ad');
+    if (AD.hand === 'L' || AD.hand === 'R') S.hand.value = AD.hand;
     buildLevel(AD.level);
+    if (AD.bare) {
+      projMesh.visible = false;
+      return;
+    }
     wake();
     adLoop();
     return;
@@ -3625,6 +3744,8 @@ const AD = (() => {
     : {
         level: Math.max(0, Math.min(2, +q || 0)),
         tilt: +(new URLSearchParams(location.search).get('tilt') ?? 0) || 0,
+        hand: new URLSearchParams(location.search).get('hand'), // ?hand=L|R: for scene captures
+        bare: new URLSearchParams(location.search).has('bare'), // ?bare: no stick or puck (menu cards)
       };
 })();
 const frame = () => new Promise((r) => requestAnimationFrame(r));

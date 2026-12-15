@@ -85,10 +85,9 @@ header {
   font-weight: 800;
   opacity: 0.8;
 }
-nav {
+nav.quick {
   position: fixed;
-  left: 12px;
-  bottom: 64px;
+  bottom: 12px;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -97,6 +96,12 @@ nav {
   backdrop-filter: blur(8px);
   padding: 6px;
   border-radius: 26px;
+}
+nav.quick.left {
+  left: 12px;
+}
+nav.quick.right {
+  right: 12px;
 }
 nav button {
   font:
@@ -163,122 +168,265 @@ nav button:focus-visible {
   pointer-events: none;
   transition: opacity 0.4s;
 }
-#setBtn {
+#burger {
   position: fixed;
+  top: 14px;
   left: 12px;
-  bottom: 12px;
-  height: 44px;
-  border-radius: 999px;
+  width: 48px;
+  height: 48px;
   border: 0;
-  background: rgba(0, 0, 0, 0.35);
-  color: #fff;
-  font: 800 13px Archivo;
-  padding: 0 16px;
+  border-radius: 14px;
+  background: rgba(11, 22, 48, 0.75);
+  backdrop-filter: blur(8px);
+  display: grid;
+  place-content: center;
+  gap: 5px;
   cursor: pointer;
+  z-index: 3;
 }
-#settings {
+#burger span {
+  display: block;
+  width: 22px;
+  height: 3px;
+  border-radius: 2px;
+  background: #fff;
+}
+#burger span:nth-child(2) {
+  background: #d71920;
+}
+#burger:focus-visible {
+  outline: 3px solid #d71920;
+  outline-offset: 2px;
+}
+header {
+  padding-left: 72px;
+}
+
+/* ---------- Hamburger menu: midnight navy, red accents, white text ---------- */
+#menu {
+  --navy: #0b1630;
+  --navy2: #13234a;
+  --red: #d71920;
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+  z-index: 5;
+  --font: Roboto, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family: var(--font);
   display: grid;
   place-items: center;
   padding: 16px;
-  z-index: 5;
+  touch-action: pan-y;
 }
-#settings[hidden] {
-  display: none;
+#menu .underlay {
+  position: absolute;
+  inset: -40px;
+  background: #0b1630 center / cover no-repeat;
+  filter: blur(18px) brightness(0.55) saturate(1.1);
 }
-#settings .sheet {
-  background: #141414;
+#menu .panel {
+  position: relative;
+  width: min(520px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  background: rgba(11, 22, 48, 0.94);
+  border: 2px solid rgba(255, 255, 255, 0.12);
+  border-top: 4px solid var(--red);
+  border-radius: 20px;
+  padding: 8px 20px 20px;
   color: #fff;
-  border-radius: 18px;
-  padding: 22px;
-  width: min(420px, 100%);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
 }
-#settings h2 {
+#menu .tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 2px solid rgba(255, 255, 255, 0.12);
+  margin: 0 -8px 6px;
+}
+#menu .tabs button {
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.7);
   font:
-    400 34px/1 Anton,
+    400 19px/1 Anton,
     Impact,
     sans-serif;
-  margin: 0 0 14px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 14px 10px 12px;
+  min-height: 48px;
+  cursor: pointer;
+  border-bottom: 4px solid transparent;
+  margin-bottom: -2px;
 }
-#settings .lbl {
+#menu .tabs button[aria-selected='true'] {
+  color: #fff;
+  border-bottom-color: var(--red);
+}
+#menu .tabs .x {
+  margin-left: auto;
+  font: 700 20px var(--font);
+}
+#menu .body {
+  display: grid;
+}
+#menu .pane {
+  grid-area: 1 / 1;
+}
+#menu .pane[hidden] {
+  display: block;
+  visibility: hidden;
+}
+#menu .logo {
+  display: block;
+  width: min(360px, 90%);
+  margin: 14px auto 4px;
+}
+#menu .lbl {
   font-weight: 800;
-  font-size: 14px;
-  margin: 16px 0 8px;
-  opacity: 0.8;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin: 18px 0 8px;
+  color: rgba(255, 255, 255, 0.75);
 }
-#settings .seg {
+#menu .scenes {
+  display: grid;
+  gap: 8px;
+}
+#menu .scene {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  min-height: 84px;
+  padding: 12px 16px;
+  border: 2px solid rgba(255, 255, 255, 0.15);
+  border-radius: 14px;
+  background: var(--navy2);
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  isolation: isolate;
+}
+/* the open area on the right: the scene's net in the middle, fading in from the label side */
+#menu .scene .shot {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 62%;
+  z-index: -1;
+  background: center / cover no-repeat;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 30%);
+  mask-image: linear-gradient(90deg, transparent, #000 30%);
+}
+#menu .scene b {
+  font:
+    400 28px/1 Anton,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.02em;
+}
+#menu .scene small {
+  font: 700 13px var(--font);
+  opacity: 0.85;
+}
+#menu .scene:hover,
+#menu .scene[aria-current='true'] {
+  border-color: var(--red);
+}
+#menu .seg {
   display: flex;
   gap: 6px;
-  background: #262626;
+  background: var(--navy2);
   border-radius: 999px;
   padding: 4px;
 }
-#settings .seg button {
+#menu .seg button {
   flex: 1;
   min-height: 44px;
   border: 0;
   border-radius: 999px;
   background: transparent;
   color: #fff;
-  font: 800 15px Archivo;
+  font: 700 15px var(--font);
   cursor: pointer;
 }
-#settings .seg button[aria-pressed='true'] {
-  background: #fff;
-  color: #111;
+#menu .seg button[aria-pressed='true'] {
+  background: var(--red);
 }
-#settings .cred {
+#menu .seg button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+#menu .seg .hand {
+  position: relative;
+}
+/* the stick sits toward the middle of the control: righty (left button) on its right, lefty mirrored */
+#menu .hand .stick {
+  position: absolute;
+  top: 50%;
+  width: 58px;
+  height: 58px;
+  margin-top: -31px;
+  filter: drop-shadow(0 0 1px #0b1630) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
+  pointer-events: none;
+}
+#menu .hand.R .stick {
+  right: 6px;
+}
+#menu .hand.L .stick {
+  left: 6px;
+}
+#menu .stick.flip {
+  transform: scaleX(-1);
+}
+#menu .cred {
   font-size: 14px;
   line-height: 1.5;
   margin: 0 0 8px;
   opacity: 0.85;
 }
-#settings a {
-  color: #ffd400;
+#menu a {
+  color: #ff6b70;
 }
-#setClose {
-  margin-top: 14px;
-  width: 100%;
-  min-height: 44px;
-  border: 0;
-  border-radius: 999px;
-  background: #ffd400;
-  color: #111;
-  font: 800 15px Archivo;
-  cursor: pointer;
-}
-#settings button:focus-visible,
-#setBtn:focus-visible {
-  outline: 3px solid #ffd400;
-  outline-offset: 2px;
-}
-#snd {
-  position: fixed;
-  right: 12px;
-  bottom: 12px;
+#menu .wpg {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-#snd button {
-  min-width: 64px;
-  height: 44px;
-  border-radius: 999px;
-  border: 0;
-  background: rgba(0, 0, 0, 0.35);
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 20px;
   color: #fff;
-  font: 800 13px Archivo;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+}
+#menu .wpg img {
+  height: 36px;
+}
+#menu .wpg span {
+  text-decoration: underline;
+  text-decoration-color: var(--red);
+  text-underline-offset: 3px;
+}
+#menu .play {
+  margin-top: 18px;
+  width: 100%;
+  min-height: 48px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background: var(--red);
+  color: #fff;
+  font: 800 17px var(--font);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   cursor: pointer;
-  padding: 0 14px;
 }
-#snd button[aria-pressed='false'] {
-  opacity: 0.5;
-  text-decoration: line-through;
-}
-#snd button:focus-visible {
-  outline: 3px solid #ffd400;
+#menu button:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
 }
 @media (max-width: 600px) {
   nav button {
@@ -286,7 +434,7 @@ nav button:focus-visible {
     font-size: 13px;
   }
   #hint {
-    bottom: 72px;
+    bottom: 120px;
   }
 }
 

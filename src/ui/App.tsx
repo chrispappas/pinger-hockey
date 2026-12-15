@@ -1,7 +1,18 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { LEVELS } from '../game/levels';
-import { rebuildLevel, rebuildStick, setLevel } from '../game/engine';
-import { S, type Hand } from '../store';
+import { rebuildStick, stickIcon } from '../game/engine';
+import wpgLogo from '../assets/wpg-logo.svg?url';
+import { S, type Hand, type MenuTab } from '../store';
+import {
+  closeMenu,
+  currentScene,
+  goScene,
+  hasDino,
+  hasNetChoice,
+  hasProps,
+  hasTutor,
+  optionsChanged,
+} from '../router';
 
 function Header() {
   const lvl = LEVELS[S.level.value];
@@ -36,33 +47,46 @@ function Header() {
   );
 }
 
-function LevelNav() {
-  const level = S.level.value;
-  const id = LEVELS[level].id,
-    driveway = id === 'driveway',
-    tutorHere = id !== 'basement'; // the rink always uses the NHL net, so only the tutor toggle
-  const toggle = (s: typeof S.tutorOn) => {
-    s.value = !s.value;
-    rebuildLevel();
+/** Quick toggles: net type stacked bottom-left (driveway); bottom-right
+ *  the tutor (driveway, rink), the dino (basement) and clutter (basement, driveway). */
+function QuickToggles() {
+  const id = currentScene();
+  const set = (sig: typeof S.tutorOn, v: boolean) => {
+    sig.value = v;
+    optionsChanged();
   };
   return (
-    <nav>
-      {LEVELS.map((l, i) => (
-        <button key={l.id} aria-pressed={i === level} onClick={() => setLevel(i)}>
-          {l.name.replace('THE ', '')}
-        </button>
-      ))}
-      {tutorHere && (
-        <button aria-pressed={S.tutorOn.value} onClick={() => toggle(S.tutorOn)}>
-          {S.tutorOn.value ? 'Tutor on' : 'Tutor off'}
-        </button>
+    <>
+      {hasNetChoice(id) && (
+        <nav class="quick left" aria-label="Net type">
+          <button aria-pressed={!S.nhlOn.value} onClick={() => set(S.nhlOn, false)}>
+            Driveway net
+          </button>
+          <button aria-pressed={S.nhlOn.value} onClick={() => set(S.nhlOn, true)}>
+            NHL net
+          </button>
+        </nav>
       )}
-      {driveway && (
-        <button aria-pressed={S.nhlOn.value} onClick={() => toggle(S.nhlOn)}>
-          {S.nhlOn.value ? 'NHL net on' : 'NHL net off'}
-        </button>
+      {(hasTutor(id) || hasDino(id) || hasProps(id)) && (
+        <nav class="quick right" aria-label="Scene options">
+          {hasTutor(id) && (
+            <button aria-pressed={S.tutorOn.value} onClick={() => set(S.tutorOn, !S.tutorOn.value)}>
+              {S.tutorOn.value ? 'Tutor on' : 'Tutor off'}
+            </button>
+          )}
+          {hasDino(id) && (
+            <button aria-pressed={S.dinoOn.value} onClick={() => set(S.dinoOn, !S.dinoOn.value)}>
+              {S.dinoOn.value ? 'Dino on' : 'Dino off'}
+            </button>
+          )}
+          {hasProps(id) && (
+            <button aria-pressed={S.propsOn.value} onClick={() => set(S.propsOn, !S.propsOn.value)}>
+              {S.propsOn.value ? 'Clutter on' : 'Clutter off'}
+            </button>
+          )}
+        </nav>
       )}
-    </nav>
+    </>
   );
 }
 
@@ -88,91 +112,228 @@ function Card() {
   );
 }
 
-function Settings({ onClose }: { onClose: () => void }) {
-  const done = useRef<HTMLButtonElement>(null);
+/** The game's wood mini-stick, rendered as a righty holds it; mirrored by CSS for lefties. */
+function StickIcon({ flip = false }: { flip?: boolean }) {
+  const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
-    done.current?.focus();
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    addEventListener('keydown', esc);
-    return () => removeEventListener('keydown', esc);
+    stickIcon().then(setSrc);
   }, []);
+  return src ? <img class={`stick${flip ? ' flip' : ''}`} src={src} alt="" /> : null;
+}
+
+function SettingsTab() {
   const setHand = (h: Hand) => {
     S.hand.value = h;
     rebuildStick();
   };
   return (
-    <div
-      id="settings"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="setTitle"
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div class="sheet">
-        <h2 id="setTitle">Settings</h2>
-        <p class="lbl">Shoots</p>
-        <div class="seg">
-          {(['L', 'R'] as const).map((h) => (
-            <button key={h} aria-pressed={S.hand.value === h} onClick={() => setHand(h)}>
-              {h === 'L' ? 'Lefty' : 'Righty'}
+    <>
+      <p class="lbl">Shoots</p>
+      <div class="seg">
+        {(['R', 'L'] as const).map((h) => (
+          <button
+            key={h}
+            class={`hand ${h}`}
+            aria-pressed={S.hand.value === h}
+            onClick={() => setHand(h)}
+          >
+            {h === 'L' ? 'Lefty' : 'Righty'}
+            {S.hand.value === h && <StickIcon flip={h === 'L'} />}
+          </button>
+        ))}
+      </div>
+      <p class="lbl">Credits</p>
+      <p class="cred">
+        Stick model:{' '}
+        <a href="https://sketchfab.com/3d-models/hockey-stick-9256b0ad52504ea38f013a76618428ad">
+          “Hockey Stick”
+        </a>{' '}
+        by <a href="https://sketchfab.com/grimren13">grimren13</a>, licensed{' '}
+        <a href="http://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>. Re-skinned and
+        resized.
+      </p>
+      <p class="cred">Glass break and cat sounds: Pixabay (free to use).</p>
+      <p class="cred">Built with three.js and cannon-es (MIT).</p>
+    </>
+  );
+}
+
+function SceneTab() {
+  const id = currentScene();
+  const set = (sig: typeof S.tutorOn, v: boolean) => {
+    sig.value = v;
+    optionsChanged();
+  };
+  return (
+    <>
+      {hasNetChoice(id) && (
+        <>
+          <p class="lbl">Net</p>
+          <div class="seg">
+            <button aria-pressed={!S.nhlOn.value} onClick={() => set(S.nhlOn, false)}>
+              Driveway
+            </button>
+            <button aria-pressed={S.nhlOn.value} onClick={() => set(S.nhlOn, true)}>
+              NHL
+            </button>
+          </div>
+        </>
+      )}
+      {id === 'rink' && <p class="cred">The rink always plays the NHL net.</p>}
+      {hasDino(id) && (
+        <>
+          <p class="lbl">Dino</p>
+          <div class="seg">
+            <button aria-pressed={!S.dinoOn.value} onClick={() => set(S.dinoOn, false)}>
+              Off
+            </button>
+            <button aria-pressed={S.dinoOn.value} onClick={() => set(S.dinoOn, true)}>
+              On
+            </button>
+          </div>
+        </>
+      )}
+      {hasProps(id) && (
+        <>
+          <p class="lbl">{id === 'basement' ? 'Basement clutter' : 'Driveway clutter'}</p>
+          <div class="seg">
+            <button aria-pressed={!S.propsOn.value} onClick={() => set(S.propsOn, false)}>
+              Off
+            </button>
+            <button aria-pressed={S.propsOn.value} onClick={() => set(S.propsOn, true)}>
+              On
+            </button>
+          </div>
+        </>
+      )}
+      {hasTutor(id) && (
+        <>
+          <p class="lbl">Shooter tutor</p>
+          <div class="seg">
+            <button aria-pressed={!S.tutorOn.value} onClick={() => set(S.tutorOn, false)}>
+              Off
+            </button>
+            <button aria-pressed={S.tutorOn.value} onClick={() => set(S.tutorOn, true)}>
+              On
+            </button>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+function WelcomeTab() {
+  const cur = S.menu.value && location.pathname !== '/' ? currentScene() : null;
+  const muted = S.muted.value;
+  return (
+    <>
+      <img class="logo" src="/logo/pinger-nameplate.png" alt="Pinger" />
+      <p class="lbl">Choose your scene</p>
+      <div class="scenes">
+        {LEVELS.map((l) => (
+          <button
+            key={l.id}
+            class="scene"
+            aria-current={cur === l.id ? 'true' : undefined}
+            onClick={() => goScene(l.id)}
+          >
+            <span class="shot" style={{ backgroundImage: `url(/scenes/${l.id}-card.jpg)` }} />
+            <b>{l.name.replace('THE ', '')}</b>
+            <small>{l.sub}</small>
+          </button>
+        ))}
+      </div>
+      <p class="lbl">Sound</p>
+      <div class="seg">
+        <button aria-pressed={!muted} onClick={() => (S.muted.value = !muted)}>
+          {muted ? 'Sound off' : 'Sound on'}
+        </button>
+        <button
+          aria-pressed={!muted && S.hornOn.value}
+          disabled={muted}
+          onClick={() => (S.hornOn.value = !S.hornOn.value)}
+        >
+          {S.hornOn.value ? 'Horn on' : 'Horn off'}
+        </button>
+      </div>
+      <a class="wpg" href="https://wpghockey.ca">
+        <img src={wpgLogo} alt="" />
+        <span>Winnipeg hockey standings at wpghockey.ca</span>
+      </a>
+    </>
+  );
+}
+
+function Menu() {
+  const tab = S.menu.value!;
+  const id = currentScene();
+  const sceneName = LEVELS[S.level.value].name.replace('THE ', '');
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    panel.current?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus();
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && closeMenu();
+    addEventListener('keydown', esc);
+    return () => removeEventListener('keydown', esc);
+  }, []);
+  const tabs: [MenuTab, string][] = [
+    ['welcome', 'Welcome'],
+    ['settings', 'Settings'],
+    ['scene', sceneName[0] + sceneName.slice(1).toLowerCase()],
+  ];
+  return (
+    <div id="menu" role="dialog" aria-modal="true" aria-label="Menu">
+      <div class="underlay" style={{ backgroundImage: `url(/scenes/${id}-${S.hand.value}.jpg)` }} />
+      <div class="panel" ref={panel}>
+        <div class="tabs" role="tablist">
+          {tabs.map(([t, label]) => (
+            <button key={t} role="tab" aria-selected={tab === t} onClick={() => (S.menu.value = t)}>
+              {label}
             </button>
           ))}
+          <button class="x" aria-label="Close menu" onClick={closeMenu}>
+            ✕
+          </button>
         </div>
-        <p class="lbl">Credits</p>
-        <p class="cred">
-          Stick model:{' '}
-          <a href="https://sketchfab.com/3d-models/hockey-stick-9256b0ad52504ea38f013a76618428ad">
-            “Hockey Stick”
-          </a>{' '}
-          by <a href="https://sketchfab.com/grimren13">grimren13</a>, licensed{' '}
-          <a href="http://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>. Re-skinned and
-          resized.
-        </p>
-        <p class="cred">Glass break and cat sounds: Pixabay (free to use).</p>
-        <p class="cred">Built with three.js and cannon-es (MIT).</p>
-        <button id="setClose" ref={done} onClick={onClose}>
-          Done
-        </button>
+        {/* every tab is laid out in one grid cell, so the panel keeps the tallest tab's height */}
+        <div class="body">
+          {(
+            [
+              ['welcome', <WelcomeTab />],
+              ['settings', <SettingsTab />],
+              ['scene', <SceneTab />],
+            ] as const
+          ).map(([t, content]) => (
+            <div key={t} class="pane" role="tabpanel" hidden={tab !== t} inert={tab !== t}>
+              {content}
+              {t !== 'welcome' && (
+                <button class="play" onClick={closeMenu}>
+                  Back to the {id}
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );
 }
 
-function SoundButtons() {
-  const muted = S.muted.value;
-  return (
-    <div id="snd">
-      <button
-        aria-pressed={!muted && S.hornOn.value}
-        disabled={muted}
-        onClick={() => (S.hornOn.value = !S.hornOn.value)}
-      >
-        Horn
-      </button>
-      <button aria-pressed={!muted} onClick={() => (S.muted.value = !muted)}>
-        Sound
-      </button>
-    </div>
-  );
-}
-
 export function App() {
-  const [settings, setSettings] = useState(false);
-  const setBtn = useRef<HTMLButtonElement>(null);
-  const close = () => {
-    setSettings(false);
-    setBtn.current?.focus();
-  };
+  const open = S.menu.value !== null;
   return (
     <>
       <Header />
       <Card />
-      <LevelNav />
-      <button id="setBtn" ref={setBtn} aria-haspopup="dialog" onClick={() => setSettings(true)}>
-        Settings
-      </button>
-      {settings && <Settings onClose={close} />}
-      <SoundButtons />
+      {!open && <QuickToggles />}
+      {!open && (
+        <button id="burger" aria-label="Menu" onClick={() => (S.menu.value = 'welcome')}>
+          <span />
+          <span />
+          <span />
+        </button>
+      )}
+      {open && <Menu />}
     </>
   );
 }

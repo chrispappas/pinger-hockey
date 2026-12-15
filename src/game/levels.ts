@@ -40,7 +40,7 @@ export const LEVELS: readonly Level[] = [
   {
     id: 'driveway',
     name: 'THE DRIVEWAY',
-    sub: 'Real puck · asphalt · full-size net',
+    sub: 'Real puck · asphalt · driveway net',
     who: 'Cul-de-sac Sniper',
     bg: 'radial-gradient(ellipse at 50% 30%,#4fd1ff 0%,#1f6fd1 45%,#0b1a4a 100%)',
     floor: 'asphalt',

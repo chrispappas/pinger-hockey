@@ -24,10 +24,16 @@ function persisted<T extends string | boolean>(key: string, initial: T): Signal<
 }
 
 export type Hand = 'L' | 'R';
+export type SceneId = 'basement' | 'driveway' | 'rink';
+export type MenuTab = 'welcome' | 'settings' | 'scene';
 
 // Shared state between the 3D engine and the Preact UI.
 export const S = {
   level: signal(0),
+  /** the scene last played, shown behind the menu on a bare / visit */
+  lastScene: persisted<SceneId>('fs-scene', 'basement'),
+  /** the hamburger menu: closed, or open on one of its tabs */
+  menu: signal<MenuTab | null>(null),
   stats: signal({ goals: 0, shots: 0, streak: 0 }),
   spot: signal({ deg: 0, r: 0 }),
   card: signal<{ big: string; who: string; id: number } | null>(null),
@@ -36,5 +42,28 @@ export const S = {
   hornOn: persisted<boolean>('fs-horn', true),
   tutorOn: persisted<boolean>('fs-tutor', false),
   nhlOn: persisted<boolean>('fs-nhl', false),
+  dinoOn: persisted<boolean>('fs-dino', true),
+  /** loose clutter props (buildClutter, buildDrivewayClutter): whatever those build */
+  propsOn: persisted<boolean>('fs-props', true),
   hand: persisted<Hand>('fs-hand', 'R'),
 };
+
+type Stats = { goals: number; shots: number; streak: number };
+/** Goals, shots and streak carried across visits. */
+export function loadStats(): Stats {
+  try {
+    const v = JSON.parse(localStorage.getItem('fs-stats') ?? '');
+    if (v && typeof v.goals === 'number')
+      return { goals: v.goals | 0, shots: v.shots | 0, streak: v.streak | 0 };
+  } catch {
+    /* none saved, or storage blocked */
+  }
+  return { goals: 0, shots: 0, streak: 0 };
+}
+export function saveStats(s: Stats) {
+  try {
+    localStorage.setItem('fs-stats', JSON.stringify(s));
+  } catch {
+    /* storage blocked */
+  }
+}

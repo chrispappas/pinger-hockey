@@ -1,0 +1,95 @@
+import { LEVELS } from './game/levels';
+import { rebuildLevel, setLevel } from './game/engine';
+import { S, type SceneId } from './store';
+
+// URLs: / (welcome), /basement?dino=on|off&props=on|off,
+// /driveway?net=driveway|nhl&tutor=on|off&props=on|off, /rink?tutor=on|off.
+// Query params override the saved options; the saved options fill in what the URL leaves out.
+
+const sceneIndex = (id: string) => LEVELS.findIndex((l) => l.id === id);
+export const hasNetChoice = (id: SceneId) => id === 'driveway';
+export const hasTutor = (id: SceneId) => id !== 'basement';
+export const hasDino = (id: SceneId) => id === 'basement';
+export const hasProps = (id: SceneId) => id !== 'rink';
+const onOff = (v: boolean) => (v ? 'on' : 'off');
+const isOn = (v: string) => ['on', '1', 'true'].includes(v);
+
+function sceneFromPath(): SceneId | null {
+  const id = location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+  return sceneIndex(id) >= 0 ? (id as SceneId) : null;
+}
+
+/** The path and query for a scene with the current options. */
+export function sceneUrl(id: SceneId) {
+  const q = new URLSearchParams();
+  if (hasNetChoice(id)) q.set('net', S.nhlOn.value ? 'nhl' : 'driveway');
+  if (hasTutor(id)) q.set('tutor', onOff(S.tutorOn.value));
+  if (hasDino(id)) q.set('dino', onOff(S.dinoOn.value));
+  if (hasProps(id)) q.set('props', onOff(S.propsOn.value));
+  const qs = q.toString();
+  return `/${id}${qs ? `?${qs}` : ''}`;
+}
+
+/** Read options from the query string into the store. */
+function readQuery() {
+  const q = new URLSearchParams(location.search);
+  const net = q.get('net');
+  if (net === 'nhl' || net === 'driveway' || net === 'street') S.nhlOn.value = net === 'nhl'; // street: older links
+  for (const [k, sig] of [
+    ['tutor', S.tutorOn],
+    ['dino', S.dinoOn],
+    ['props', S.propsOn],
+  ] as const) {
+    const v = q.get(k);
+    if (v !== null) sig.value = isOn(v);
+  }
+}
+
+let started = false;
+/** Make the game match the URL. Before the engine starts, only set what it will build. */
+function apply() {
+  readQuery();
+  const id = sceneFromPath();
+  const scene = id ?? S.lastScene.value;
+  const i = Math.max(0, sceneIndex(scene));
+  if (id) {
+    S.lastScene.value = id;
+    S.menu.value = null;
+    history.replaceState(null, '', sceneUrl(id)); // fill in the options the URL left out
+  } else S.menu.value = 'welcome';
+  if (!started) S.level.value = i;
+  else if (i !== S.level.value) setLevel(i);
+  else rebuildLevel(); // same scene, options may have changed
+}
+
+/** Go to a scene (pushes a history entry). */
+export function goScene(id: SceneId) {
+  history.pushState(null, '', sceneUrl(id));
+  apply();
+}
+
+/** Close the menu: on / that means going to the last scene. */
+export function closeMenu() {
+  if (sceneFromPath()) S.menu.value = null;
+  else goScene(S.lastScene.value);
+}
+
+/** After an option changes in place: rebuild and keep the URL in step. */
+export function optionsChanged() {
+  rebuildLevel();
+  const id = sceneFromPath();
+  if (id) history.replaceState(null, '', sceneUrl(id));
+}
+
+export const currentScene = () => LEVELS[S.level.value].id as SceneId;
+
+/** Call once, before the engine starts. Returns false in ?ad mode (no routing). */
+export function initRouter() {
+  if (new URLSearchParams(location.search).has('ad')) return false;
+  apply();
+  addEventListener('popstate', apply);
+  return true;
+}
+export function routerStarted() {
+  started = true;
+}
