@@ -1847,12 +1847,12 @@ function adTexture(aspect) {
   // the board's own text, drawn now; the logo lands when its image loads
   g.fillStyle = '#191970';
   g.textBaseline = 'middle';
-  g.font = `${H * 0.36}px Anton, Impact, sans-serif`;
+  g.font = `${H * 0.56}px Anton, Impact, sans-serif`;
   const tx = H * 1.45;
-  g.fillText('WPG HKY', tx, H * 0.36);
-  g.fillStyle = '#df262a';
+  g.fillText('WPG HKY', tx, H * 0.4);
+  g.fillStyle = '#111111'; // near-black on white: readable from the far end of the ice
   g.font = `800 ${H * 0.13}px Archivo, system-ui, sans-serif`;
-  g.fillText('Winnipeg hockey standings · wpghockey.ca', tx, H * 0.74);
+  g.fillText('Winnipeg hockey standings · wpghockey.ca', tx, H * 0.82);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
