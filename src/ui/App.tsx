@@ -291,7 +291,7 @@ function SceneTab() {
  *  Resolves true when it copied (so the button can say so). */
 async function sharePinger() {
   const { goals, streak } = S.stats.value;
-  const url = 'https://pinger.wpghockey.ca/';
+  const url = 'https://pingerhockey.app/';
   const text = goals
     ? `I've scored ${goals} goal${goals === 1 ? '' : 's'} in Pinger${streak > 1 ? `, ${streak} in a row` : ''}. Can you go bar down?`
     : 'Pinger: flick a puck, go bar down. Free 3D hockey shooting in your browser.';

@@ -2,7 +2,7 @@
 
 3D browser hockey flick-shot game: Vite + TypeScript + Preact UI, three.js rendering, cannon-es physics.
 
-Live: https://pinger.wpghockey.ca (Cloudflare Pages, deploys from `main`).
+Live: https://pingerhockey.app (Cloudflare Pages, deploys from `main`).
 
 ## Develop
 

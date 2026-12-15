@@ -6,7 +6,7 @@
 #   4. social share image      public/og-image.jpg            (social-image.sh)
 # Shoots a running dev server if given its URL; otherwise builds the game and serves it with
 # vite preview for the duration. Then commit and push: wpghockey.ca loads the ad video from
-# pinger.wpghockey.ca, so it updates on deploy. Needs google-chrome and ffmpeg.
+# pingerhockey.app, so it updates on deploy. Needs google-chrome and ffmpeg.
 # Usage: npm run media [-- http://localhost:5179]
 set -euo pipefail
 cd "$(dirname "$0")/.."
