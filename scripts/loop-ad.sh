@@ -1,18 +1,30 @@
 #!/usr/bin/env bash
-# Make public/pinger-ad.webm loop seamlessly, plus an MP4 copy for Safari/iOS.
-# The clip plays from F seconds in to the end, then crossfades into its own first F seconds,
-# so its last frame leads straight into its first. Needs ffmpeg.
+# Build the wpghockey.ca ad: one scene at a time (basement → driveway → rink), crossfaded,
+# looping seamlessly (the rink fades back into the basement's opening frames).
+# Usage: scripts/loop-ad.sh basement.webm driveway.webm rink.webm   (recordings of /?ad=0,1,2)
+# Writes public/pinger-ad.webm and public/pinger-ad.mp4 at 400x300. Needs ffmpeg.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-SRC=${1:-public/pinger-ad.webm}
-F=1.5
+F=0.8 # crossfade seconds
 TMP=$(mktemp -d)
-# re-encode once so the recorder's WebM gets a proper duration and keyframes
-ffmpeg -loglevel error -y -i "$SRC" -an -r 30 -c:v libvpx-vp9 -b:v 4M "$TMP/in.webm"
-D=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$TMP/in.webm")
-OFF=$(echo "$D - 2*$F" | bc -l)
-FILTER="[0:v]split[a][b];[a]trim=start=$F,setpts=PTS-STARTPTS[main];[b]trim=0:$F,setpts=PTS-STARTPTS[head];[main][head]xfade=transition=fade:duration=$F:offset=$OFF,format=yuv420p"
-ffmpeg -loglevel error -y -i "$TMP/in.webm" -filter_complex "$FILTER" -c:v libvpx-vp9 -b:v 3M -an public/pinger-ad-loop.webm
-ffmpeg -loglevel error -y -i "$TMP/in.webm" -filter_complex "$FILTER" -c:v libx264 -crf 23 -preset slow -movflags +faststart -an public/pinger-ad-loop.mp4
+i=0
+for src in "$@"; do
+  # tidy each recording: fixed size and frame rate, proper timestamps
+  ffmpeg -loglevel error -y -i "$src" -an -vf "fps=30,scale=400:300:flags=lanczos,setsar=1" \
+    -c:v libx264 -crf 14 -preset fast "$TMP/$i.mp4"
+  i=$((i + 1))
+done
+dur() { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1"; }
+A=$(dur "$TMP/0.mp4") B=$(dur "$TMP/1.mp4") C=$(dur "$TMP/2.mp4")
+o1=$(echo "$A - $F - $F" | bc -l)  # A starts F in
+o2=$(echo "$o1 + $B - $F" | bc -l)
+o3=$(echo "$o2 + $C - $F" | bc -l)
+FILTER="[0:v]split[a][h];[a]trim=start=$F,setpts=PTS-STARTPTS[a1];[h]trim=0:$F,setpts=PTS-STARTPTS[head];\
+[a1][1:v]xfade=transition=fade:duration=$F:offset=$o1[x1];\
+[x1][2:v]xfade=transition=fade:duration=$F:offset=$o2[x2];\
+[x2][head]xfade=transition=fade:duration=$F:offset=$o3,format=yuv420p"
+IN=(-i "$TMP/0.mp4" -i "$TMP/1.mp4" -i "$TMP/2.mp4")
+ffmpeg -loglevel error -y "${IN[@]}" -filter_complex "$FILTER" -c:v libvpx-vp9 -crf 34 -b:v 0 -row-mt 1 -an public/pinger-ad.webm
+ffmpeg -loglevel error -y "${IN[@]}" -filter_complex "$FILTER" -c:v libx264 -crf 24 -preset slow -movflags +faststart -an public/pinger-ad.mp4
 rm -r "$TMP"
-ls -la public/pinger-ad-loop.*
+ls -la public/pinger-ad.*
