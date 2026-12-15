@@ -2000,12 +2000,17 @@ function buildSpareStick() {
   );
   mesh.scale.set(len, len, len);
   mesh.castShadow = true;
-  levelGroup.add(mesh);
-  // collider from the model's bounds: a thin shaft box plus the blade
+  // collider from the model's bounds: a thin shaft box plus the blade. The body's origin is its centre
+  // of mass, so it sits halfway up the shaft (at the blade it would right itself like a weeble).
   const bb = geo.boundingBox,
     top = bb.max.y * len,
     bl0 = bb.min.x * len,
-    bl1 = bb.max.x * len;
+    bl1 = bb.max.x * len,
+    com = top / 2;
+  mesh.position.y = -com;
+  const holder = new THREE.Group();
+  holder.add(mesh);
+  levelGroup.add(holder);
   const body = new CANNON.Body({
     mass: 0,
     material: M.plastic,
@@ -2014,11 +2019,11 @@ function buildSpareStick() {
   });
   body.addShape(
     new CANNON.Box(new CANNON.Vec3(0.014, (top - 0.08) / 2, 0.012)),
-    new CANNON.Vec3(0, 0.08 + (top - 0.08) / 2, 0),
+    new CANNON.Vec3(0, 0.08 + (top - 0.08) / 2 - com, 0),
   );
   body.addShape(
     new CANNON.Box(new CANNON.Vec3((bl1 - bl0) / 2, 0.035, 0.008)),
-    new CANNON.Vec3((bl0 + bl1) / 2, 0.035, 0),
+    new CANNON.Vec3((bl0 + bl1) / 2, 0.035 - com, 0),
   );
   body.prop = 'wood';
   // home: blade on the carpet a little out from the corner, shaft resting back into it
@@ -2033,12 +2038,13 @@ function buildSpareStick() {
     );
   // heel into the corner, toe pointing out into the room (the toe is the model's +X)
   q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 4));
+  const c = new THREE.Vector3(0, com, 0).applyQuaternion(q).add(base);
   body.home = {
-    p: new CANNON.Vec3(base.x, base.y, base.z),
+    p: new CANNON.Vec3(c.x, c.y, c.z),
     q: new CANNON.Quaternion(q.x, q.y, q.z, q.w),
   };
   world.addBody(body);
-  spareStick = { mesh, body, loose: false };
+  spareStick = { mesh: holder, body, loose: false };
   restSpareStick();
   // first touch from the ball knocks it loose: from then on it's a real body and falls over
   body.addEventListener('collide', (e) => {
