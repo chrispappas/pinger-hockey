@@ -409,21 +409,26 @@ function swish(vol) {
   s.start(t);
   s.stop(t + dur);
 }
-function ping(vol) {
-  // metal post: inharmonic partials, long ring
+function ping(vol, heavy = false) {
+  // metal post: inharmonic partials, long ring. heavy: the NHL net's thick steel pipe rings lower,
+  // longer and fuller, with less of the bright top end
   const a = audio();
   if (!a || S.muted.value) return;
   const t = a.currentTime;
   const out = a.createGain();
   out.gain.value = Math.min(1, vol) * 0.5;
   out.connect(a.destination);
+  const f0 = heavy ? 1080 : 1870,
+    ring = heavy ? 1.6 : 1;
   [
-    [1870, 1, 1.6],
-    [2.76 * 1870, 0.5, 0.9],
-    [5.4 * 1870, 0.28, 0.5],
-    [8.93 * 1870, 0.15, 0.25],
-    [1870 * 1.004, 0.6, 1.5],
+    [f0, 1, 1.6],
+    [2.76 * f0, 0.5, 0.9],
+    [5.4 * f0, heavy ? 0.16 : 0.28, 0.5],
+    [8.93 * f0, heavy ? 0.06 : 0.15, 0.25],
+    [f0 * 1.004, 0.6, 1.5],
+    ...(heavy ? [[0.5 * f0, 0.45, 1.2]] : []), // body of the heavier tube
   ].forEach(([f, amp, dur]) => {
+    dur *= ring;
     const o = a.createOscillator(),
       g = a.createGain();
     o.type = 'sine';
@@ -435,7 +440,7 @@ function ping(vol) {
     o.start(t);
     o.stop(t + dur + 0.05);
   });
-  noise(0.03, 6000, vol * 0.6, 'highpass');
+  noise(0.03, heavy ? 3500 : 6000, vol * 0.6, 'highpass');
 }
 function noise(dur, freq, vol, type = 'lowpass') {
   const a = audio();
@@ -2845,7 +2850,8 @@ function onCollide(e) {
       // soft foam ball only rings the iron on a hard hit; below that it just knocks
       const thr = proj.kind === 'ball' ? 4 : 0.8,
         top = proj.kind === 'ball' ? 14 : 30;
-      if (v >= thr) ping(0.12 + 0.88 * Math.min(1, (v - thr) / (top - thr)) ** 0.7);
+      if (v >= thr)
+        ping(0.12 + 0.88 * Math.min(1, (v - thr) / (top - thr)) ** 0.7, L.net === 'nhl');
       else noise(0.05, proj.kind === 'ball' ? 600 : 1500, Math.min(0.5, v * 0.1)); // iron only counts for BAR DOWN / POST & IN (and the early miss) if it's touched before the net
       const first = !state.netInside && !(netState.in && proj.position.z < -0.12);
       if (first && !state.hitPost) {
