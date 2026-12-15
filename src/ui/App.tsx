@@ -12,8 +12,6 @@ function Header() {
     [goals, 'Goals'],
     [shots, 'Shots'],
     [streak, 'Streak'],
-    [angle, 'Angle'],
-    [`${r.toFixed(1)}m`, 'Distance'],
   ];
   return (
     <header>
@@ -21,13 +19,18 @@ function Header() {
         {lvl.name}
         <small>{lvl.sub}</small>
       </div>
-      <div class="stats">
-        {stats.map(([v, label]) => (
-          <div key={label}>
-            <b>{v}</b>
-            <span>{label}</span>
-          </div>
-        ))}
+      <div class="score">
+        <div class="stats">
+          {stats.map(([v, label]) => (
+            <div key={label}>
+              <b>{v}</b>
+              <span>{label}</span>
+            </div>
+          ))}
+        </div>
+        <div class="spot">
+          {angle} · {r.toFixed(1)} m
+        </div>
       </div>
     </header>
   );

@@ -289,3 +289,15 @@ nav button:focus-visible {
     bottom: 72px;
   }
 }
+
+.score {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.score .spot {
+  font-size: 13px;
+  font-weight: 800;
+  opacity: 0.8;
+}
