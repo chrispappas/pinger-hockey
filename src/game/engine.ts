@@ -1744,6 +1744,7 @@ function buildRink() {
   ice.rotation.x = -Math.PI / 2;
   ice.receiveShadow = true;
   levelGroup.add(ice);
+  buildRinkMarkings();
   // boards, kick plate and glass: one panel per outline segment, each with its own collider
   const white = new THREE.MeshStandardMaterial({ color: 0xf4f5f2, roughness: 0.45 }),
     yellow = new THREE.MeshStandardMaterial({ color: 0xf2c200, roughness: 0.5 }),
@@ -1893,6 +1894,81 @@ function adTexture(aspect, ad) {
   logo.src = ad.logo;
   return t;
 }
+// Painted markings as flat geometry just above the ice: crisp at any distance (antialiased edges)
+// where a texture smears into jaggies.
+function buildRinkMarkings() {
+  const { halfW, end, cornerR } = RINK,
+    Y = 0.0015,
+    LW = 0.051, // 2 in lines
+    mk = (color) =>
+      new THREE.MeshStandardMaterial({
+        color,
+        roughness: 0.3,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
+    red = mk(0xc8102e),
+    blue = mk(0x0b3d91),
+    creaseFill = mk(0x6fb6e8);
+  const flat = (geo, mat, x = 0, z = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, Y, z);
+    m.receiveShadow = true;
+    levelGroup.add(m);
+    return m;
+  };
+  const seg = (x0, z0, x1, z1, w = LW, mat = red) => {
+    const len = Math.hypot(x1 - x0, z1 - z0),
+      m = flat(new THREE.PlaneGeometry(len, w), mat, (x0 + x1) / 2, (z0 + z1) / 2);
+    m.rotation.z = Math.atan2(-(z1 - z0), x1 - x0);
+  };
+  // goal line, board to board where it meets the corner curves
+  const gx = halfW - cornerR + Math.sqrt(cornerR ** 2 - (end + cornerR) ** 2);
+  seg(-gx, 0, gx, 0);
+  // trapezoid behind the net
+  seg(-2.743, 0, -4.267, end);
+  seg(2.743, 0, 4.267, end);
+  // goal crease: fill, then a red outline (sides out 4.5 ft, closed by a 6 ft arc)
+  const cr = 1.829,
+    cw = 1.219,
+    a0 = Math.asin(cw / cr); // angle off straight-out where the arc meets the sides
+  const crease = new THREE.Shape();
+  crease.moveTo(-cw, 0);
+  crease.lineTo(-cw, -Math.sqrt(cr * cr - cw * cw));
+  crease.absarc(0, 0, cr, -Math.PI / 2 - a0, -Math.PI / 2 + a0, false);
+  crease.lineTo(cw, 0);
+  crease.closePath();
+  const cf = flat(new THREE.ShapeGeometry(crease, 48), creaseFill);
+  cf.position.y = Y * 0.5;
+  const sideZ = Math.sqrt(cr * cr - cw * cw);
+  seg(-cw, 0, -cw, sideZ);
+  seg(cw, 0, cw, sideZ);
+  flat(new THREE.RingGeometry(cr - LW / 2, cr + LW / 2, 96, 1, -Math.PI / 2 - a0, 2 * a0), red);
+  // end-zone faceoff circles, dots, hash marks and L-shapes
+  for (const sx of [-1, 1]) {
+    const fx = sx * 6.706,
+      fz = 6.096,
+      R = 4.572;
+    flat(new THREE.RingGeometry(R - LW / 2, R + LW / 2, 192), red, fx, fz);
+    flat(new THREE.CircleGeometry(0.305, 48), red, fx, fz);
+    for (const hx of [-1, 1])
+      for (const dz of [-0.851, 0.851]) {
+        const x0 = fx + hx * Math.sqrt(R * R - dz * dz);
+        seg(x0, fz + dz, x0 + hx * 0.61, fz + dz);
+      }
+    for (const lx of [-1, 1])
+      for (const lz of [-1, 1]) {
+        const x0 = fx + lx * 0.305,
+          z0 = fz + lz * 0.457;
+        seg(x0, z0, x0 + lx * 1.219, z0);
+        seg(x0, z0, x0, z0 + lz * 0.914);
+      }
+  }
+  // blue line, 64 ft out (1 ft wide)
+  seg(-halfW, 19.507, halfW, 19.507, 0.305, blue);
+}
 function rinkTexture() {
   const { halfW, end, far, cornerR } = RINK,
     S = 48, // px per metre
@@ -1924,66 +2000,6 @@ function rinkTexture() {
     );
     g.stroke();
   }
-  const red = '#c8102e',
-    blue = '#0b3d91',
-    line = (x0, z0, x1, z1, wid, col) => {
-      g.strokeStyle = col;
-      g.lineWidth = wid * S;
-      g.beginPath();
-      g.moveTo(X(x0), Z(z0));
-      g.lineTo(X(x1), Z(z1));
-      g.stroke();
-    };
-  // goal line: 2 in red, board to board (where it meets the corner curves)
-  const gx = halfW - cornerR + Math.sqrt(cornerR ** 2 - (end + cornerR) ** 2);
-  line(-gx, 0, gx, 0, 0.051, red);
-  // trapezoid behind the net: 18 ft apart at the goal line, 28 ft at the end boards
-  line(-2.743, 0, -4.267, end, 0.051, red);
-  line(2.743, 0, 4.267, end, 0.051, red);
-  // goal crease: light blue fill, red outline; 8 ft wide out to 4.5 ft, closed by a 6 ft arc
-  g.save();
-  g.beginPath();
-  g.moveTo(X(-1.219), Z(0));
-  g.lineTo(X(-1.219), Z(1.372));
-  g.arc(X(0), Z(0), 1.829 * S, Math.PI - Math.asin(1.372 / 1.829), Math.asin(1.372 / 1.829), true);
-  g.lineTo(X(1.219), Z(0));
-  g.closePath();
-  g.fillStyle = 'rgba(90,170,230,.55)';
-  g.fill();
-  g.strokeStyle = red;
-  g.lineWidth = 0.051 * S;
-  g.stroke();
-  g.restore();
-  // end-zone faceoff circles (15 ft radius) and dots, 20 ft out and 22 ft either side
-  for (const sx of [-1, 1]) {
-    const fx = sx * 6.706,
-      fz = 6.096;
-    g.strokeStyle = red;
-    g.lineWidth = 0.051 * S;
-    g.beginPath();
-    g.arc(X(fx), Z(fz), 4.572 * S, 0, Math.PI * 2);
-    g.stroke();
-    g.fillStyle = red;
-    g.beginPath();
-    g.arc(X(fx), Z(fz), 0.305 * S, 0, Math.PI * 2);
-    g.fill();
-    // hash marks: pairs on the left and right of the circle, 5 ft 7 in apart, 2 ft long, running
-    // out parallel to the goal line; then the L-shapes either side of the dot
-    for (const hx of [-1, 1])
-      for (const dz of [-0.851, 0.851]) {
-        const x0 = fx + hx * Math.sqrt(4.572 ** 2 - dz ** 2);
-        line(x0, fz + dz, x0 + hx * 0.61, fz + dz, 0.051, red);
-      }
-    for (const lx of [-1, 1])
-      for (const lz of [-1, 1]) {
-        const x0 = fx + lx * 0.305,
-          z0 = fz + lz * 0.457;
-        line(x0, z0, x0 + lx * 1.219, z0, 0.051, red);
-        line(x0, z0, x0, z0 + lz * 0.914, 0.051, red);
-      }
-  }
-  // blue line, 64 ft out from the goal line
-  line(-halfW, 19.507, halfW, 19.507, 0.305, blue);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
