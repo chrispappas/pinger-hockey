@@ -91,10 +91,11 @@ function QuickToggles() {
   );
 }
 
-// goal-card colours: Winterhawks navy or red everywhere; midnight navy too on the rink's white ice
-// (too dark against the basement and driveway)
-const CARD_COLOURS = ['#205888', '#d71920'],
-  ICE_CARD = ['#0b1630', ...CARD_COLOURS];
+// goal-card colours: red everywhere; on the rink's white ice also midnight and Winterhawks navy
+// (both too dark on the basement carpet and driveway). The navies get a white glow to lift them
+// off the ice; red keeps the plain dark shadow.
+const RED = '#d71920',
+  ICE_CARD = ['#0b1630', '#205888', RED];
 function Card() {
   const card = S.card.value;
   const [on, setOn] = useState(false);
@@ -105,12 +106,16 @@ function Card() {
     return () => clearTimeout(t);
   }, [card?.id]);
   const ice = currentScene() === 'rink',
-    colour = useMemo(() => {
-      const set = ice ? ICE_CARD : CARD_COLOURS;
-      return set[Math.floor(Math.random() * set.length)];
-    }, [card?.id, ice]);
+    colour = useMemo(
+      () => (ice ? ICE_CARD[Math.floor(Math.random() * ICE_CARD.length)] : RED),
+      [card?.id, ice],
+    );
   return (
-    <div id="card" class={on ? 'on' : ''} style={{ color: colour }}>
+    <div
+      id="card"
+      class={(on ? 'on' : '') + (colour !== RED ? ' glow' : '')}
+      style={{ color: colour }}
+    >
       <div class="who">{card?.who}</div>
       <div
         class="big"

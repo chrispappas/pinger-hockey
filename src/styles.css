@@ -136,8 +136,8 @@ nav button:focus-visible {
     opacity 0.25s,
     transform 0.35s cubic-bezier(0.2, 1.4, 0.4, 1);
 }
-/* coloured card text (see CARD_COLOURS): a white glow keeps it readable on carpet, asphalt and ice */
-#card {
+/* navy card text on the ice (see ICE_CARD): a white glow lifts it off the white */
+#card.glow {
   text-shadow: 0 2px 10px rgba(255, 255, 255, 0.6);
 }
 #card.on {
@@ -158,8 +158,9 @@ nav button:focus-visible {
     Impact,
     sans-serif;
   text-transform: uppercase;
+  text-shadow: 0 6px 30px rgba(0, 0, 0, 0.35);
 }
-#card .big {
+#card.glow .big {
   text-shadow: 0 4px 24px rgba(255, 255, 255, 0.55);
 }
 #hint {
