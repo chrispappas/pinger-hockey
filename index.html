@@ -501,9 +501,8 @@ function buildLevel(i){
 
   // camera
   const cz=L.dist+ (isBall?1.4:2.2), cy=isBall?0.9:1.45;
-  camera.position.set(0,cy,cz); camHome.copy(camera.position);
-  frameCamera();
-  resetProj();
+  spot.r=Math.min(L.dist,SPOT_MAX); spot.a=0; spot.cy=cy; spot.back=cz-L.dist;
+  placeSpot();
 }
 // ---------- Stick: follows the finger, pivoting from the hands like a (left-handed) shooter ----------
 let stick=null, hand='R'; try{ hand=localStorage.getItem('fs-hand')==='L'?'L':'R'; }catch{}
@@ -558,7 +557,7 @@ function buildStick(){
   stickRest(true);
 }
 const _sx=new THREE.Vector3(), _sy=new THREE.Vector3(), _sz=new THREE.Vector3(), _sm=new THREE.Matrix4(), _gp=new THREE.Plane(new THREE.Vector3(0,1,0),0), _sr=new THREE.Raycaster(), _st=new THREE.Vector3();
-function restBlade(){ return _st.set(-HS()*stick.bl*0.55, 0, L.dist+proj.radius+0.01); } // just behind the puck's spot
+function restBlade(){ return spotPt(_st,-HS()*stick.bl*0.55, 0, spot.r+proj.radius+0.01); } // just behind the puck's spot
 function stickRest(snap){ if(stick&&snap) stick.cur.copy(restBlade()); }
 function updateStick(){
   if(!stick) return;
@@ -568,7 +567,7 @@ function updateStick(){
     _sr.setFromCamera(new THREE.Vector2(finger.x/innerWidth*2-1,-(finger.y/innerHeight)*2+1),camera);
     const hit=new THREE.Vector3();
     if(_sr.ray.intersectPlane(_gp,hit)){
-      hit.x-=HS()*stick.bl*0.55; // finger drives the middle of the blade
+      hit.addScaledVector(spotRight(),-HS()*stick.bl*0.55); // finger drives the middle of the blade
       // free sweep near the puck; further away the blade lifts (wind-up behind, follow-through ahead)
       const off=hit.sub(rest), R=0.35*s, dist=Math.hypot(off.x,off.z);
       if(dist>R){ const ex=dist-R; off.multiplyScalar((R+ex*0.6)/dist); off.y=Math.min(0.9*s,ex*0.9); }
@@ -577,11 +576,11 @@ function updateStick(){
   }
   stick.cur.lerp(target,k);
   // hands: up, left and toward the camera, following the blade partway like real wrists/arms
-  const sh=stick.shaft||1, h=stick.hands.set(-HS()*0.5*s*sh,0.95*s*sh,0.42*s*sh).add(rest).addScaledVector(_st.copy(stick.cur).sub(rest),0.55);
+  const sh=stick.shaft||1, h=spotPt(stick.hands,-HS()*0.5*s*sh,0.95*s*sh,spot.r+0.42*s*sh).sub(spotPt(_sp2,0,0,spot.r)).add(rest).addScaledVector(_st.copy(stick.cur).sub(rest),0.55);
   h.y=Math.max(h.y,stick.cur.y+0.5*s*sh);
   const heel=stick.cur, len=h.distanceTo(heel);
   _sy.copy(h).sub(heel).normalize();                         // shaft axis
-  _sx.set(1,0,0).addScaledVector(_sy,-_sy.x).normalize();    // blade stays as level as the lie allows
+  _sx.copy(spotRight()); _sx.addScaledVector(_sy,-_sx.dot(_sy)).normalize();    // blade stays as level as the lie allows
   _sz.crossVectors(_sx,_sy);
   _sm.makeBasis(_sx,_sy,_sz); stick.g.quaternion.setFromRotationMatrix(_sm);
   stick.g.position.copy(heel); if(stick.shaftPivot) stick.shaftPivot.scale.y=len;
@@ -669,15 +668,33 @@ function syncProps(){ if(!dino) return; dinoMesh.position.copy(dino.position); d
   dino.quaternion.vmult(new CANNON.Vec3(0,1,0),_up); if(_up.y<0.5 && !dino.down){ dino.down=true; state.dinoDown=true; noise(0.15,250,0.6); whistle(); } }
 
 const camTarget=new THREE.Vector3(), camHome=new THREE.Vector3();
+// ---------- Shooting spot: on an arc around the bottom-middle of the goal mouth (origin) ----------
+// a = angle off straight-on (+ = shooter's right of centre), r = distance; moves every 5 shots
+const SPOT_MIN=2, SPOT_MAX=5, SPOT_ANG=0.7, spot={a:0,r:5,x:0,z:5,cy:1.45,back:2.2};
+const _sp2=new THREE.Vector3(), _sR=new THREE.Vector3();
+function spotPt(v,x,y,z){ const c=Math.cos(spot.a), s=Math.sin(spot.a); return v.set(x*c+z*s, y, -x*s+z*c); } // shooter frame -> world
+function spotRight(){ return _sR.set(Math.cos(spot.a),0,-Math.sin(spot.a)); }
+function placeSpot(){
+  spot.x=spot.r*Math.sin(spot.a); spot.z=spot.r*Math.cos(spot.a);
+  spotPt(camHome,0,spot.cy,spot.r+spot.back); camera.position.copy(camHome);
+  frameCamera(); resetProj(); stickRest(true);
+}
+function moveSpot(){
+  // a small step along the arc (back toward centre near the edges), and a new distance
+  const step=(0.12+Math.random()*0.2)*(Math.abs(spot.a)>SPOT_ANG*0.6?-Math.sign(spot.a):Math.random()<0.5?-1:1);
+  spot.a=THREE.MathUtils.clamp(spot.a+step,-SPOT_ANG,SPOT_ANG);
+  let r; do{ r=SPOT_MIN+Math.random()*(SPOT_MAX-SPOT_MIN); }while(Math.abs(r-spot.r)<0.5);
+  spot.r=r; placeSpot();
+}
 
 // Aim the camera so the puck sits ~28% above the bottom edge and the goal fits across.
 function frameCamera(){
   const asp=innerWidth/innerHeight;
   camera.aspect=asp; camera.fov=asp<1?Math.min(70,42/Math.max(.55,asp)**.6):42; camera.updateProjectionMatrix();
-  const P=new THREE.Vector3(0,0,L.dist);
-  let lo=-L.goalD, hi=L.dist-0.05;
+  const P=spotPt(new THREE.Vector3(),0,0,spot.r);
+  let lo=-L.goalD, hi=spot.r-0.05;
   for(let i=0;i<30;i++){ // look-at z: nearer target tilts down, puck rises on screen
-    const z=(lo+hi)/2; camTarget.set(0,0,z); camera.position.copy(camHome); camera.lookAt(camTarget);
+    const z=(lo+hi)/2; spotPt(camTarget,0,0,z); camera.position.copy(camHome); camera.lookAt(camTarget);
     camera.updateMatrixWorld(); const y=P.clone().project(camera).y;
     if(y<-0.45) lo=z; else hi=z;
   }
@@ -685,7 +702,7 @@ function frameCamera(){
 function resetProj(){
   proj.velocity.setZero(); proj.angularVelocity.setZero(); proj.quaternion.set(0,0,0,1);
   Object.assign(puck,{spin:0,yaw:0,wobble:0,phase:0}); netState.in=false; netState.z=proj.position.z;
-  proj.position.set(0,proj.restY+0.001,L.dist);
+  proj.position.set(spot.x,proj.restY+0.001,spot.z);
   if(dino?.down) resetDino();
   Object.assign(state,{impactAt:0,planeAt:0,planeX:0,planeY:0,predict:null,hitTutor:false,hitDino:false,dinoDown:false,netInside:false,phase:'ready',scored:false,hitPost:false,crossed:false,lastNet:0});
 }
@@ -1059,7 +1076,7 @@ function resolve(){
     if(L.id==='driveway'&&!state.hitTutor&&!state.netInside) setTimeout(missReaction,350);
     showCard(state.hitPost?(state.ironY>L.goalH*0.85?pick(CARDS.barOut):state.postSoft?softPost():pick(CARDS.ping)):state.dinoDown?pick(CARDS.dinoDown):state.hitDino?pick(CARDS.dinoHit):state.hitTutor?pick(CARDS.tutor):pick(MISS), state.hitPost?'Off the iron':state.dinoDown?'T-Rex knocked out':state.hitTutor?'The tutor says no':L.who);
   }
-  updateStats(); setTimeout(resetProj,state.scored?2200:1300);
+  updateStats(); setTimeout(()=>{ if(state.shots%5===0) moveSpot(); resetProj(); },state.scored?2200:1300);
 }
 
 // ---------- Loop ----------
@@ -1101,7 +1118,7 @@ function tick(){
   if((state.phase==='done'&&!state.scored)||(state.phase!=='ready'&&shotSettled())){ renderer.render(scene,camera); requestAnimationFrame(tick); return; }
   // subtle camera follow
   const follow = state.phase==='flying' ? 0.12 : 0;
-  const base=_cb.set(camHome.x + p.x*follow, camHome.y, camHome.z), look=_cl.set(camTarget.x + p.x*0.15, camTarget.y, camTarget.z);
+  const base=_cb.set(camHome.x + (p.x-spot.x)*follow, camHome.y, camHome.z), look=_cl.set(camTarget.x + (p.x-spot.x)*0.15, camTarget.y, camTarget.z);
   // slapper chase cam: swoop in behind the puck and ride it to the net, then ease back
   // chase only slappers predicted to score; once it's past the line, hold on the spot it crossed
   const pr=state.predict, crossed=pr&&p.z<0.05;
