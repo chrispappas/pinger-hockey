@@ -418,10 +418,10 @@ function ping(vol, heavy = false) {
   const out = a.createGain();
   out.gain.value = Math.min(1, vol) * 0.5;
   out.connect(a.destination);
-  // the NHL net's pitch follows the hit: a tap rings at 1600 Hz, a full-speed shot up at 1870 Hz
+  // the NHL net's pitch follows the hit: a tap rings at 1750 Hz, a full-speed shot up at 1980 Hz
   // (vol runs 0.12 for the softest ping to 1 for the hardest)
   const hit = Math.min(1, Math.max(0, (vol - 0.12) / 0.88)),
-    f0 = heavy ? 1600 + 270 * hit : 1870,
+    f0 = heavy ? 1750 + 230 * hit : 1870,
     ring = heavy ? 1.6 : 1;
   [
     [f0, 1, 1.6],
