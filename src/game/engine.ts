@@ -418,7 +418,7 @@ function ping(vol, heavy = false) {
   const out = a.createGain();
   out.gain.value = Math.min(1, vol) * 0.5;
   out.connect(a.destination);
-  const f0 = heavy ? 1080 : 1870,
+  const f0 = heavy ? 1350 : 1870,
     ring = heavy ? 1.6 : 1;
   [
     [f0, 1, 1.6],
