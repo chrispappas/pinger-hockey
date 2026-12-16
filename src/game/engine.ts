@@ -2322,10 +2322,11 @@ function buildSpeedClock() {
   grp.add(screen);
   // on a tripod on the ground behind the net, off the left post so the net doesn't hide it,
   // turned a little to face the shooter. It can be knocked over; it's stood back up for the next shot
-  const legH = 0.3,
-    x = -(L.goalW / 2 + 0.5),
+  const legH = rink ? 0.12 : 0.3,
+    // rink: out to the left and up past the goal line, so it sits below the Pinger board, not over it
+    x = rink ? -(L.goalW / 2 + 1.2) : -(L.goalW / 2 + 0.5),
     rot = -Math.atan2(x, L.dist) * 0.8,
-    z = -L.goalD - 1.1,
+    z = rink ? 0.9 : -L.goalD - 1.1,
     cy = legH + 0.05 + h / 2 + bezel;
   const metal = new THREE.MeshStandardMaterial({
     color: 0x1a1a1a,
