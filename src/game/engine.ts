@@ -4439,14 +4439,42 @@ function next() {
   }
   requestAnimationFrame(tick);
 }
+// ?perf: a small readout of frame rate, physics cost per frame and the last shot's flight time
+// against what its speed says it should be (is a shot that looks slow the game, or the device?)
+const PERF = new URLSearchParams(location.search).has('perf');
+let perfEl = null,
+  perfN = 0,
+  perfDt = 0,
+  perfPh = 0;
+function perfFrame(raw, ms) {
+  if (!perfEl) {
+    perfEl = document.createElement('div');
+    perfEl.style.cssText =
+      'position:fixed;left:50%;transform:translateX(-50%);top:64px;z-index:99;font:12px/1.3 monospace;color:#0f0;background:#000a;padding:4px 6px;border-radius:4px;white-space:pre;pointer-events:none';
+    document.body.appendChild(perfEl);
+  }
+  perfN++;
+  perfDt += raw;
+  perfPh += ms;
+  if (perfN < 20) return;
+  const shot =
+    state.planeAt && state.shotAt
+      ? `\nlast shot ${(state.shotSpeed * 3.6).toFixed(0)} km/h: ${(state.planeAt - state.shotAt).toFixed(0)} ms to the line (${((spot.r / state.shotSpeed) * 1000).toFixed(0)} ideal)`
+      : '';
+  perfEl.textContent = `${(perfN / perfDt).toFixed(0)} fps · physics ${(perfPh / perfN).toFixed(1)} ms/frame${shot}`;
+  perfN = perfDt = perfPh = 0;
+}
 function tick() {
   // real time, always: a slow frame (up to 0.1 s) is caught up in more physics steps rather than
   // slowing the shot down
-  const dt = Math.min(clock.getDelta(), 0.1);
+  const raw = clock.getDelta(),
+    dt = Math.min(raw, 0.1);
   prevZ = proj.position.z;
   // physics only runs while a shot is live or a prop is still settling; a set puck needs none
   if (state.phase !== 'ready' || dinoMoving()) {
+    const t0 = PERF && performance.now();
     world.step(STEP, dt, 100);
+    if (PERF) perfFrame(raw, performance.now() - t0);
     clampToGarage();
   }
   // rolling / sliding resistance when on the floor
