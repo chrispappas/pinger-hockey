@@ -2193,8 +2193,8 @@ const BOARD_ROTATE = 15,
   };
 let rotatingBoard = null;
 // Shot-speed clock: a radar sign with red seven-segment digits. Shows the last shot as "80 km/h",
-// then the same shot in mph, swapping every CLOCK_SWAP ms. Rink: floating behind the glass over the
-// net. Driveway: on a little tripod on the ground behind the net. (Basement: none for now.)
+// then the same shot in mph, swapping every CLOCK_SWAP ms. Rink and driveway: on a little tripod on
+// the ground behind the net, off the left post. (Basement: none for now.)
 const CLOCK_SWAP = 2200;
 let speedClock = null; // { tex, g, c, ms, mph }
 // segments a..g (a top, b top-right, c bottom-right, d bottom, e bottom-left, f top-left, g middle)
@@ -2303,7 +2303,7 @@ function buildSpeedClock() {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   const rink = L.id === 'rink',
-    w = rink ? 0.9 : 0.6, // screen width (m)
+    w = rink ? 0.75 : 0.6, // screen width (m)
     h = (w * c.height) / c.width,
     bezel = w * 0.06,
     grp = new THREE.Group(),
@@ -2320,46 +2320,86 @@ function buildSpeedClock() {
   );
   screen.position.z = w * 0.06 + 0.001;
   grp.add(screen);
-  if (rink) {
-    // floating behind the glass, centred over the net (stuck on with suction cups we don't draw)
-    grp.position.set(0, RINK.boardH + 0.08 + h / 2 + bezel, RINK.end - 0.06 - w * 0.06);
-  } else {
-    // on a tripod on the ground behind the net, off the left post so the net doesn't hide it,
-    // turned a little to face the shooter
-    const legH = 0.3,
-      x = -(L.goalW / 2 + 0.5),
-      z = -L.goalD - 1.1,
-      cy = legH + 0.05 + h / 2 + bezel;
-    grp.position.set(x, cy, z);
-    grp.rotation.y = -Math.atan2(x, L.dist) * 0.8;
-    const metal = new THREE.MeshStandardMaterial({
-      color: 0x1a1a1a,
-      roughness: 0.4,
-      metalness: 0.5,
-    });
-    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.07, 12), metal);
-    head.position.y = -h / 2 - bezel - 0.035;
-    grp.add(head);
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2 + Math.PI / 2,
-        spread = 0.2,
-        top = new THREE.Vector3(0, -h / 2 - bezel - 0.06, 0),
-        foot = new THREE.Vector3(Math.cos(a) * spread, -cy, Math.sin(a) * spread),
-        len = top.distanceTo(foot);
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.03, len, 0.025), metal);
-      leg.position.copy(top).add(foot).multiplyScalar(0.5);
-      leg.quaternion.setFromUnitVectors(
-        new THREE.Vector3(0, 1, 0),
-        top.clone().sub(foot).normalize(),
-      );
-      leg.castShadow = true;
-      grp.add(leg);
-    }
+  // on a tripod on the ground behind the net, off the left post so the net doesn't hide it,
+  // turned a little to face the shooter. It can be knocked over; it's stood back up for the next shot
+  const legH = 0.3,
+    x = -(L.goalW / 2 + 0.5),
+    rot = -Math.atan2(x, L.dist) * 0.8,
+    z = -L.goalD - 1.1,
+    cy = legH + 0.05 + h / 2 + bezel;
+  const metal = new THREE.MeshStandardMaterial({
+    color: 0x1a1a1a,
+    roughness: 0.4,
+    metalness: 0.5,
+  });
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.07, 12), metal);
+  head.position.y = -h / 2 - bezel - 0.035;
+  grp.add(head);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + Math.PI / 2,
+      spread = 0.2,
+      top = new THREE.Vector3(0, -h / 2 - bezel - 0.06, 0),
+      foot = new THREE.Vector3(Math.cos(a) * spread, -cy, Math.sin(a) * spread),
+      len = top.distanceTo(foot);
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.03, len, 0.025), metal);
+    leg.position.copy(top).add(foot).multiplyScalar(0.5);
+    leg.quaternion.setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      top.clone().sub(foot).normalize(),
+    );
+    leg.castShadow = true;
+    grp.add(leg);
   }
+  // the body: the display box up top and a wide thin pad where the feet are, so it stands but tips
+  const body = new CANNON.Body({
+    mass: 1.2,
+    material: M.plastic,
+    angularDamping: 0.2,
+    linearDamping: 0.05,
+  });
+  body.addShape(new CANNON.Box(new CANNON.Vec3(w / 2 + bezel, h / 2 + bezel, w * 0.06)));
+  body.addShape(
+    new CANNON.Box(new CANNON.Vec3(0.17, 0.01, 0.17)),
+    new CANNON.Vec3(0, -cy + 0.01, 0),
+  );
+  body.home = new CANNON.Vec3(x, cy + 0.001, z);
+  body.homeRot = rot;
+  world.addBody(body);
+  body.addEventListener('collide', (e) => {
+    if (e.body !== proj) return;
+    const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
+    if (v > 0.3) noise(0.06, 700, Math.min(0.7, v * 0.05), 'bandpass');
+    markImpact();
+  });
   levelGroup.add(grp);
-  speedClock = { tex, g: c.getContext('2d'), c, ms: AD ? 80 / 3.6 : null, mph: false };
+  speedClock = {
+    tex,
+    g: c.getContext('2d'),
+    c,
+    mesh: grp,
+    body,
+    ms: AD ? 80 / 3.6 : null,
+    mph: false,
+  };
+  resetClock();
   drawClock();
   document.fonts?.load(`800 40px Archivo`).then(() => drawClock());
+}
+// stood back up where it was (the reading stays: it still shows the last shot)
+function resetClock() {
+  const b = speedClock?.body;
+  if (!b) return;
+  b.position.copy(b.home);
+  b.velocity.setZero();
+  b.angularVelocity.setZero();
+  b.quaternion.setFromEuler(0, b.homeRot, 0);
+  syncClock();
+}
+function syncClock() {
+  const k = speedClock;
+  if (!k?.body) return;
+  k.mesh.position.copy(k.body.position);
+  k.mesh.quaternion.copy(k.body.quaternion);
 }
 function setClockSpeed(ms) {
   if (!speedClock) return;
@@ -3306,6 +3346,7 @@ function resetDino() {
 }
 const _up = new CANNON.Vec3();
 function syncProps() {
+  syncClock();
   if (spareStick?.loose) {
     spareStick.mesh.position.copy(spareStick.body.position);
     spareStick.mesh.quaternion.copy(spareStick.body.quaternion);
@@ -3418,6 +3459,7 @@ function resetProj() {
   netState.z = proj.position.z;
   proj.position.set(spot.x, proj.restY + 0.001, spot.z);
   if (dino?.down) resetDino();
+  resetClock();
   // a knocked-over spare stick stays down; it's stood back up when the level is rebuilt
   Object.assign(state, {
     impactAt: 0,
@@ -4347,7 +4389,9 @@ const _camErr = new THREE.Vector3();
 const moving = (b) =>
   b.velocity.lengthSquared() > 0.0025 || b.angularVelocity.lengthSquared() > 0.04;
 const dinoMoving = () =>
-  (!!dino && moving(dino)) || (!!spareStick?.loose && moving(spareStick.body));
+  (!!dino && moving(dino)) ||
+  (!!spareStick?.loose && moving(spareStick.body)) ||
+  (!!speedClock?.body && moving(speedClock.body));
 function isQuiet() {
   if (state.phase !== 'ready' || finger.on || trailPts.length || trPts.length || chase.w > 0.001)
     return false;
