@@ -3863,6 +3863,12 @@ function shoot(g) {
     top,
   );
   if (g.slap) speed = Math.min(top * 1.35, speed * (1.2 + 0.4 * g.charge) + 2);
+  // nobody shoots harder than ~108 mph (the NHL record): up to 80 mph speed is as swiped; above it
+  // the gains taper off toward a hard 110 mph ceiling that only a full-power, fully charged slapper
+  // on the rink gets near
+  const knee = 80 / 2.23694,
+    cap = 110 / 2.23694;
+  if (speed > knee) speed = knee + (cap - knee) * Math.tanh((speed - knee) / (cap - knee));
   // aim: release point on the goal plane (clamped to sensible heights)
   ray.setFromCamera(
     new THREE.Vector2((g.release.x / innerWidth) * 2 - 1, -(g.release.y / innerHeight) * 2 + 1),
