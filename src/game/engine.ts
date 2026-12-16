@@ -4446,35 +4446,85 @@ let perfEl = null,
   perfN = 0,
   perfDt = 0,
   perfPh = 0;
-function perfFrame(raw, ms) {
+let perfShot = null,
+  perfShots = [],
+  perfHead = '';
+function perfFrame(raw, ms, dt) {
   if (!perfEl) {
     perfEl = document.createElement('div');
     perfEl.style.cssText =
-      'position:fixed;left:50%;transform:translateX(-50%);top:64px;z-index:99;font:12px/1.3 monospace;color:#0f0;background:#000a;padding:4px 6px;border-radius:4px;white-space:pre;pointer-events:none';
+      'position:fixed;left:50%;transform:translateX(-50%);top:64px;z-index:99;font:12px/1.3 monospace;color:#0f0;background:#000c;padding:4px 6px;border-radius:4px;white-space:pre;max-width:96vw;overflow:hidden';
+    const txt = document.createElement('div'),
+      btn = document.createElement('button');
+    btn.textContent = 'Copy';
+    btn.style.cssText =
+      'margin-top:4px;font:12px monospace;color:#000;background:#0f0;border:0;border-radius:3px;padding:3px 10px';
+    btn.onclick = () => {
+      const t = txt.textContent + '\n' + navigator.userAgent;
+      (navigator.clipboard?.writeText(t) ?? Promise.reject()).then(
+        () => (btn.textContent = 'Copied'),
+        () => (btn.textContent = 'Copy failed'),
+      );
+      setTimeout(() => (btn.textContent = 'Copy'), 1500);
+    };
+    perfEl.append(txt, btn);
+    perfEl.txt = txt;
     document.body.appendChild(perfEl);
+  }
+  // per shot, until it reaches the goal line: game time vs wall time, frames, the worst frame
+  if (state.phase === 'flying') {
+    if (!perfShot || perfShot.at !== state.shotAt)
+      perfShot = { at: state.shotAt, sim: 0, frames: 0, worst: 0, done: false };
+    if (!perfShot.done) {
+      perfShot.sim += dt;
+      perfShot.frames++;
+      perfShot.worst = Math.max(perfShot.worst, raw);
+      if (state.planeAt) {
+        perfShot.done = true;
+        const P = proj.position;
+        perfShots.unshift(
+          `${(state.shotSpeed * 3.6).toFixed(0)} km/h ${state.shotType}: ${(state.planeAt - state.shotAt).toFixed(0)} ms wall, ` +
+            `${(perfShot.sim * 1000).toFixed(0)} ms game, ${((spot.r / state.shotSpeed) * 1000).toFixed(0)} ideal; ` +
+            `${perfShot.frames} frames, worst ${(perfShot.worst * 1000).toFixed(0)} ms; ` +
+            `now ${proj.velocity.length().toFixed(1)} m/s at (${P.x.toFixed(1)},${P.y.toFixed(1)})`,
+        );
+        perfShots.length = Math.min(perfShots.length, 8);
+      }
+    }
   }
   perfN++;
   perfDt += raw;
   perfPh += ms;
-  if (perfN < 20) return;
-  const shot =
-    state.planeAt && state.shotAt
-      ? `\nlast shot ${(state.shotSpeed * 3.6).toFixed(0)} km/h: ${(state.planeAt - state.shotAt).toFixed(0)} ms to the line (${((spot.r / state.shotSpeed) * 1000).toFixed(0)} ideal)`
-      : '';
-  perfEl.textContent = `${(perfN / perfDt).toFixed(0)} fps · physics ${(perfPh / perfN).toFixed(1)} ms/frame${shot}`;
-  perfN = perfDt = perfPh = 0;
+  if (perfN >= 20) {
+    perfHead = `${L.id} · ${(perfN / perfDt).toFixed(0)} fps · physics ${(perfPh / perfN).toFixed(1)} ms/frame`;
+    perfN = perfDt = perfPh = 0;
+  }
+  perfEl.txt.textContent = [perfHead, ...perfShots].join('\n');
+}
+// fixed steps, run until the game has caught up with the clock. (cannon's own catch-up mode,
+// world.step(STEP, dt, max), bails out once a frame's stepping takes longer than one STEP of wall
+// time: ~1 ms at 960 Hz, so it dropped most of every frame and shots crawled at a fraction of their
+// real speed, worst on phones.) Capped at 0.1 s of game time per frame.
+let physAcc = 0;
+function stepWorld(dt) {
+  physAcc += dt;
+  let n = 0;
+  while (physAcc >= STEP && n < 104) {
+    world.step(STEP);
+    physAcc -= STEP;
+    n++;
+  }
+  if (n >= 104) physAcc = 0;
 }
 function tick() {
-  // real time, always: a slow frame (up to 0.1 s) is caught up in more physics steps rather than
-  // slowing the shot down
   const raw = clock.getDelta(),
     dt = Math.min(raw, 0.1);
   prevZ = proj.position.z;
   // physics only runs while a shot is live or a prop is still settling; a set puck needs none
   if (state.phase !== 'ready' || dinoMoving()) {
     const t0 = PERF && performance.now();
-    world.step(STEP, dt, 100);
-    if (PERF) perfFrame(raw, performance.now() - t0);
+    stepWorld(dt);
+    if (PERF) perfFrame(raw, performance.now() - t0, dt);
     clampToGarage();
   }
   // rolling / sliding resistance when on the floor
