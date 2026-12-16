@@ -4440,21 +4440,13 @@ function next() {
   requestAnimationFrame(tick);
 }
 function tick() {
-  const dt = Math.min(clock.getDelta(), 0.05);
+  // real time, always: a slow frame (up to 0.1 s) is caught up in more physics steps rather than
+  // slowing the shot down
+  const dt = Math.min(clock.getDelta(), 0.1);
   prevZ = proj.position.z;
-  // brief slow-mo while a slapper is in flight, so you actually see it go
-  const slowmo =
-    L.floor !== 'ice' && // no slow-mo on the rink: real-speed shots there
-    state.phase === 'flying' &&
-    state.shotType === 'slap' &&
-    state.shotSpeed > 25 &&
-    !state.hitPost &&
-    !state.hitTutor &&
-    !netState.in &&
-    state.shotT < 1.0;
   // physics only runs while a shot is live or a prop is still settling; a set puck needs none
   if (state.phase !== 'ready' || dinoMoving()) {
-    world.step(STEP, dt * (slowmo ? 0.45 : 1), 80);
+    world.step(STEP, dt, 100);
     clampToGarage();
   }
   // rolling / sliding resistance when on the floor
@@ -4475,7 +4467,7 @@ function tick() {
   // goal detection: crossed the goal line inside the frame
 
   if (state.phase === 'flying') {
-    state.shotT += dt * (slowmo ? 0.45 : 1);
+    state.shotT += dt;
     const sp = v.length();
     // the call (card + horn) lands with the camera stop (see shotSettled)
     if (!state.planeAt && p.z < 0) {
@@ -4500,7 +4492,7 @@ function tick() {
   ring.visible = state.phase === 'ready' && !AD?.bare;
   ring.position.set(p.x, 0.002, p.z);
   ring.material.opacity = 0.35 + 0.3 * Math.sin(performance.now() / 250);
-  // camera holds still 1.5 s (real time, slow-mo or not) after the shot's first impact
+  // camera holds still 1.5 s after the shot's first impact
   // (iron, net, tutor, dino), or after crossing the goal-mouth plane untouched; resumes on the next setup
   if (state.phase === 'ready') camT = 0;
   else camT += dt;
