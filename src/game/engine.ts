@@ -2324,9 +2324,9 @@ function buildSpeedClock() {
   // turned a little to face the shooter. It can be knocked over; it's stood back up for the next shot
   const legH = rink ? 0.12 : 0.3,
     // rink: out to the left and up past the goal line, so it sits below the Pinger board, not over it
-    x = rink ? -(L.goalW / 2 + 1.2) : -(L.goalW / 2 + 0.5),
+    x = rink ? -(L.goalW / 2 + 0.7) : -(L.goalW / 2 + 0.5),
     rot = -Math.atan2(x, L.dist) * 0.8,
-    z = rink ? 0.9 : -L.goalD - 1.1,
+    z = rink ? 0.5 : -L.goalD - 1.1,
     cy = legH + 0.05 + h / 2 + bezel;
   const metal = new THREE.MeshStandardMaterial({
     color: 0x1a1a1a,
@@ -2365,6 +2365,7 @@ function buildSpeedClock() {
   );
   body.home = new CANNON.Vec3(x, cy + 0.001, z);
   body.homeRot = rot;
+  body.halfW = w / 2 + bezel;
   world.addBody(body);
   body.addEventListener('collide', (e) => {
     if (e.body !== proj) return;
@@ -2387,13 +2388,39 @@ function buildSpeedClock() {
   document.fonts?.load(`800 40px Archivo`).then(() => drawClock());
 }
 // stood back up where it was (the reading stays: it still shows the last shot)
+const _clkV = new THREE.Vector3(),
+  _clkCam = new THREE.PerspectiveCamera();
 function resetClock() {
   const b = speedClock?.body;
   if (!b) return;
-  b.position.copy(b.home);
+  // home is in the shooter's frame: turned with the shooting spot, it stays in the same place on
+  // screen (left of the net) from every angle
+  // and on narrow (phone) screens it's slid in toward the net until it's back on screen
+  const c = Math.cos(spot.a),
+    sn = Math.sin(spot.a),
+    h = b.home,
+    at = (x) => _clkV.set(x * c + h.z * sn, h.y, -x * sn + h.z * c);
+  _clkCam.copy(camera);
+  _clkCam.position.copy(camHome);
+  _clkCam.lookAt(camTarget);
+  _clkCam.updateMatrixWorld();
+  const edge = (x) => at(x - b.halfW).project(_clkCam).x, // the clock's left edge on screen
+    xIn = -(L.goalW / 2 + b.halfW + 0.1); // nearest it can come: beside the left post
+  let x = h.x;
+  if (edge(x) < -0.96) {
+    let lo = x,
+      hi = xIn;
+    for (let i = 0; i < 20; i++) {
+      const m = (lo + hi) / 2;
+      if (edge(m) < -0.96) lo = m;
+      else hi = m;
+    }
+    x = hi;
+  }
+  b.position.copy(at(x));
   b.velocity.setZero();
   b.angularVelocity.setZero();
-  b.quaternion.setFromEuler(0, b.homeRot, 0);
+  b.quaternion.setFromEuler(0, b.homeRot + spot.a, 0);
   syncClock();
 }
 function syncClock() {
