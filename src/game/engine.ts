@@ -3863,11 +3863,11 @@ function shoot(g) {
     top,
   );
   if (g.slap) speed = Math.min(top * 1.35, speed * (1.2 + 0.4 * g.charge) + 2);
-  // nobody shoots harder than ~108 mph (the NHL record): up to 80 mph speed is as swiped; above it
-  // the gains taper off toward a hard 110 mph ceiling that only a full-power, fully charged slapper
-  // on the rink gets near
-  const knee = 80 / 2.23694,
-    cap = 110 / 2.23694;
+  // human limits, not superheroes: the NHL's hardest slapper is ~108 mph and its best wristers
+  // ~90. Speed is as swiped up to a knee (80 mph slap, 70 wrist), then tapers toward a hard ceiling
+  // (110 / 90 mph) that only a perfect full-power shot on the rink gets near
+  const knee = (g.slap ? 80 : 70) / 2.23694,
+    cap = (g.slap ? 110 : 90) / 2.23694;
   if (speed > knee) speed = knee + (cap - knee) * Math.tanh((speed - knee) / (cap - knee));
   // aim: release point on the goal plane (clamped to sensible heights)
   ray.setFromCamera(
