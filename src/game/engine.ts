@@ -2268,13 +2268,28 @@ function drawClock() {
     y = (H - dh) / 2;
   for (let i = 0; i < 3; i++)
     drawDigit(g, s[i] === ' ' ? null : s[i], H * 0.08 + i * dw * 1.22, y, dw, dh);
-  g.fillStyle = '#ff2a1a';
-  g.shadowColor = '#ff3020';
-  g.shadowBlur = H * 0.04;
-  g.font = `800 ${H * 0.3}px Archivo, system-ui, sans-serif`;
-  g.textBaseline = 'alphabetic';
+  // both units stacked on the right, km/h over mph: the one showing is lit, the other dim, so the
+  // light ping-pongs up and down as the reading swaps
+  const ux = H * 0.08 + 3 * dw * 1.22 + H * 0.04,
+    uw = W - ux - H * 0.05;
+  g.textBaseline = 'middle';
   g.textAlign = 'left';
-  g.fillText(mph ? 'mph' : 'km/h', H * 0.08 + 3 * dw * 1.22 + H * 0.02, y + dh);
+  [
+    ['km/h', !mph, H * 0.3],
+    ['mph', mph, H * 0.72],
+  ].forEach(([label, lit, cy]) => {
+    let fs = H * 0.38;
+    g.font = `800 ${fs}px Archivo, system-ui, sans-serif`;
+    const tw = g.measureText(label).width;
+    if (tw > uw) {
+      fs *= uw / tw;
+      g.font = `800 ${fs}px Archivo, system-ui, sans-serif`;
+    }
+    g.fillStyle = lit ? '#ff2a1a' : 'rgba(255,40,26,0.12)';
+    g.shadowColor = lit ? '#ff3020' : 'transparent';
+    g.shadowBlur = lit ? H * 0.05 : 0;
+    g.fillText(label, ux, cy);
+  });
   g.shadowBlur = 0;
   k.tex.needsUpdate = true;
 }
