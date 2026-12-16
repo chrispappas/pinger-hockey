@@ -1035,6 +1035,7 @@ const raw = new Map(); // per-body material name
 
 function clearLevel() {
   rotatingBoard = null;
+  speedClock = null;
   if (levelGroup) scene.remove(levelGroup);
   for (const b of world.bodies.slice()) world.removeBody(b);
   statics = [];
@@ -1275,6 +1276,7 @@ function buildGoalAndProps() {
   }
   if (L.id !== 'basement' && S.tutorOn.value && !AD) buildTutor();
   buildTargets();
+  buildSpeedClock();
 
   // camera
   const cz = L.dist + (isBall ? 1.4 : 2.2),
@@ -2190,6 +2192,175 @@ const BOARD_ROTATE = 15,
     hawks: { logo: hawksUrl, logoAspect: 803 / 1024, title: 'WINTERHAWKS', titleColor: '#d71920' },
   };
 let rotatingBoard = null;
+// Shot-speed clock: a radar sign with red seven-segment digits. Shows the last shot as "80 km/h",
+// then the same shot in mph, swapping every CLOCK_SWAP ms. Rink: floating behind the glass over the
+// net. Driveway: on a little tripod on the ground behind the net. (Basement: none for now.)
+const CLOCK_SWAP = 2200;
+let speedClock = null; // { tex, g, c, ms, mph }
+// segments a..g (a top, b top-right, c bottom-right, d bottom, e bottom-left, f top-left, g middle)
+const SEGS = {
+  0: 'abcdef',
+  1: 'bc',
+  2: 'abdeg',
+  3: 'abcdg',
+  4: 'bcfg',
+  5: 'acdfg',
+  6: 'acdefg',
+  7: 'abc',
+  8: 'abcdefg',
+  9: 'abcdfg',
+  '-': 'g',
+};
+function drawDigit(g, ch, x, y, w, h) {
+  const t = w * 0.2, // segment thickness
+    hh = h / 2,
+    on = SEGS[ch] ?? '',
+    seg = (k, x0, y0, horiz, len) => {
+      g.fillStyle = on.includes(k) ? '#ff2a1a' : 'rgba(255,40,26,0.07)';
+      g.shadowColor = on.includes(k) ? '#ff3020' : 'transparent';
+      g.shadowBlur = on.includes(k) ? t * 0.9 : 0;
+      const e = t / 2;
+      g.beginPath();
+      if (horiz) {
+        g.moveTo(x0, y0);
+        g.lineTo(x0 + e, y0 - e);
+        g.lineTo(x0 + len - e, y0 - e);
+        g.lineTo(x0 + len, y0);
+        g.lineTo(x0 + len - e, y0 + e);
+        g.lineTo(x0 + e, y0 + e);
+      } else {
+        g.moveTo(x0, y0);
+        g.lineTo(x0 + e, y0 + e);
+        g.lineTo(x0 + e, y0 + len - e);
+        g.lineTo(x0, y0 + len);
+        g.lineTo(x0 - e, y0 + len - e);
+        g.lineTo(x0 - e, y0 + e);
+      }
+      g.closePath();
+      g.fill();
+    };
+  const gap = t * 0.12,
+    l = x + t / 2,
+    r = x + w - t / 2;
+  seg('a', l + gap, y + t / 2, true, r - l - 2 * gap);
+  seg('g', l + gap, y + hh, true, r - l - 2 * gap);
+  seg('d', l + gap, y + h - t / 2, true, r - l - 2 * gap);
+  seg('f', l, y + t / 2 + gap, false, hh - t / 2 - 2 * gap);
+  seg('b', r, y + t / 2 + gap, false, hh - t / 2 - 2 * gap);
+  seg('e', l, y + hh + gap, false, hh - t / 2 - 2 * gap);
+  seg('c', r, y + hh + gap, false, hh - t / 2 - 2 * gap);
+  g.shadowBlur = 0;
+}
+function drawClock() {
+  const k = speedClock;
+  if (!k) return;
+  const { g, c } = k,
+    W = c.width,
+    H = c.height;
+  g.fillStyle = '#060606';
+  g.fillRect(0, 0, W, H);
+  const mph = k.mph,
+    v = k.ms == null ? null : Math.round(k.ms * (mph ? 2.23694 : 3.6)),
+    s = v == null ? '---' : String(Math.min(v, 999)).padStart(3, ' ');
+  // three big digits on the left, the unit beside them
+  const dw = H * 0.4,
+    dh = H * 0.72,
+    y = (H - dh) / 2;
+  for (let i = 0; i < 3; i++)
+    drawDigit(g, s[i] === ' ' ? null : s[i], H * 0.08 + i * dw * 1.22, y, dw, dh);
+  g.fillStyle = '#ff2a1a';
+  g.shadowColor = '#ff3020';
+  g.shadowBlur = H * 0.04;
+  g.font = `800 ${H * 0.3}px Archivo, system-ui, sans-serif`;
+  g.textBaseline = 'alphabetic';
+  g.textAlign = 'left';
+  g.fillText(mph ? 'mph' : 'km/h', H * 0.08 + 3 * dw * 1.22 + H * 0.02, y + dh);
+  g.shadowBlur = 0;
+  k.tex.needsUpdate = true;
+}
+function buildSpeedClock() {
+  speedClock = null;
+  if (L.id !== 'rink' && L.id !== 'driveway') return;
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 200;
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const rink = L.id === 'rink',
+    w = rink ? 0.9 : 0.6, // screen width (m)
+    h = (w * c.height) / c.width,
+    bezel = w * 0.06,
+    grp = new THREE.Group(),
+    plastic = new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.55, metalness: 0.2 });
+  const box = new THREE.Mesh(
+    new THREE.BoxGeometry(w + 2 * bezel, h + 2 * bezel, w * 0.12),
+    plastic,
+  );
+  box.castShadow = true;
+  grp.add(box);
+  const screen = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, h),
+    new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }),
+  );
+  screen.position.z = w * 0.06 + 0.001;
+  grp.add(screen);
+  if (rink) {
+    // floating behind the glass, centred over the net (stuck on with suction cups we don't draw)
+    grp.position.set(0, RINK.boardH + 0.08 + h / 2 + bezel, RINK.end - 0.06 - w * 0.06);
+  } else {
+    // on a tripod on the ground behind the net, off the left post so the net doesn't hide it,
+    // turned a little to face the shooter
+    const legH = 0.3,
+      x = -(L.goalW / 2 + 0.5),
+      z = -L.goalD - 1.1,
+      cy = legH + 0.05 + h / 2 + bezel;
+    grp.position.set(x, cy, z);
+    grp.rotation.y = -Math.atan2(x, L.dist) * 0.8;
+    const metal = new THREE.MeshStandardMaterial({
+      color: 0x1a1a1a,
+      roughness: 0.4,
+      metalness: 0.5,
+    });
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.07, 12), metal);
+    head.position.y = -h / 2 - bezel - 0.035;
+    grp.add(head);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + Math.PI / 2,
+        spread = 0.2,
+        top = new THREE.Vector3(0, -h / 2 - bezel - 0.06, 0),
+        foot = new THREE.Vector3(Math.cos(a) * spread, -cy, Math.sin(a) * spread),
+        len = top.distanceTo(foot);
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.03, len, 0.025), metal);
+      leg.position.copy(top).add(foot).multiplyScalar(0.5);
+      leg.quaternion.setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0),
+        top.clone().sub(foot).normalize(),
+      );
+      leg.castShadow = true;
+      grp.add(leg);
+    }
+  }
+  levelGroup.add(grp);
+  speedClock = { tex, g: c.getContext('2d'), c, ms: AD ? 80 / 3.6 : null, mph: false };
+  drawClock();
+  document.fonts?.load(`800 40px Archivo`).then(() => drawClock());
+}
+function setClockSpeed(ms) {
+  if (!speedClock) return;
+  speedClock.ms = ms;
+  speedClock.mph = false;
+  speedClock.swapAt = performance.now();
+  drawClock();
+  wake();
+}
+setInterval(() => {
+  const k = speedClock;
+  if (!k || k.ms == null || AD) return;
+  k.mph = !k.mph;
+  drawClock();
+  wake();
+}, CLOCK_SWAP);
 function showRotatingAd() {
   const rb = rotatingBoard;
   if (!rb) return;
@@ -3705,6 +3876,7 @@ function shoot(g) {
   state.shotAt = performance.now();
   state.shots++;
   if (L.id === 'rink') showRotatingAd();
+  setClockSpeed(proj.velocity.length());
   trPts = [];
   document.getElementById('hint').style.opacity = 0;
   updateStats();
