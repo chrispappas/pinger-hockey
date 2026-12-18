@@ -268,8 +268,7 @@ export function netSurface(
   cellV: number,
   C: V,
 ) {
-  const P = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z),
-    pos = [],
+  const pos = [],
     uv = [],
     idx = [];
   for (let i = 0; i <= nu; i++) {

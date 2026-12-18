@@ -21,7 +21,7 @@ export function makeFloorTexture(kind: FloorKind): FloorTexture {
   c.width = c.height = 1024;
   const g = ctx2d(c);
   const base = kind === 'carpet' ? [70, 58, 92] : [58, 60, 66];
-  g.fillStyle = `rgb(${base})`;
+  g.fillStyle = `rgb(${base.join()})`;
   g.fillRect(0, 0, 1024, 1024);
   const img = g.getImageData(0, 0, 1024, 1024),
     d = img.data;

@@ -341,8 +341,7 @@ export function withTape<M extends THREE.Material>(mat: M): M {
   return mat;
 }
 export function buildModelStick() {
-  const s = L.id === 'basement' ? 0.45 : 1,
-    wood = L.id !== 'basement', // full-size stick (wood or carbon) vs the basement mini-stick
+  const wood = L.id !== 'basement', // full-size stick (wood or carbon) vs the basement mini-stick
     len = 1.6 * (wood ? 1 : 0.9); // mini: near full-size blade, shaft cut short below
   const mat = stickSkin(SCENE_SKIN[L.id]);
   // mini-stick: same blade & shaft scaled down, then the shaft (above the blade) cut shorter still

@@ -360,7 +360,8 @@ world.addEventListener('postStep', () => {
   if (hit > 0.3) {
     markImpact();
     state.netInside = true;
-    (p.y < 0.07 ? sfx.thunk : sfx.net)(hit);
+    if (p.y < 0.07) sfx.thunk(hit);
+    else sfx.net(hit);
     if (proj.kind === 'puck') puck.wobble = Math.min(0.5, puck.wobble + 0.15);
   }
 });

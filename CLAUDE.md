@@ -8,8 +8,10 @@ All rights reserved (see LICENSE): never add open-source licence text.
 
 - `npm run dev` — dev server. `.claude/launch.json` config `dev` runs it on port 5179; use
   `preview_start {name: "dev"}` to verify changes in the browser.
-- `npm run build` — `tsc --noEmit` + `vite build`. Run before committing; there are no tests.
+- `npm run build` — `tsc --noEmit` + `vite build`. Run it, `lint` and `format:check` before committing; there are no tests.
 - `npm run format` / `format:check` — Prettier (single quotes, width 100).
+- `npm run lint` — oxlint, type-aware (`.oxlintrc.json`). Not ESLint: typescript-eslint doesn't support
+  TypeScript 7. CI (`.github/workflows/ci.yml`) runs format:check, lint and build on PRs and `main`.
 - `npm run media [-- http://localhost:5179]` — re-shoot every generated picture/video. See
   `.claude/skills/reshoot-media/SKILL.md`.
 

@@ -4,7 +4,6 @@ import * as CANNON from 'cannon-es';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ctx2d } from './textures';
 import { G, type CollideEvent, type DinoBody, type SpareStick } from './shared';
-import type { MaterialName } from './physics';
 import { noise, whistle } from './audio';
 import { L, addStatic, levelGroup, proj, state } from './level';
 import { wake } from './loop';

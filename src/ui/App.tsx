@@ -143,7 +143,7 @@ function Card() {
 function StickIcon({ flip = false }: { flip?: boolean }) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
-    stickIcon(SCENE_SKIN[currentScene()]).then(setSrc);
+    void stickIcon(SCENE_SKIN[currentScene()]).then(setSrc);
   }, [S.level.value]);
   return src ? <img class={`stick${flip ? ' flip' : ''}`} src={src} alt="" /> : null;
 }
@@ -259,6 +259,7 @@ function SceneTab() {
         <div class="seg">
           {(['S', 'M', 'L'] as const).map((z) => (
             <button
+              key={z}
               aria-pressed={S.targetSize.value === z}
               onClick={() => {
                 S.targetSize.value = z;
@@ -316,7 +317,7 @@ function ShareButton({ compact = false }: { compact?: boolean }) {
   };
   if (compact)
     return (
-      <button id="shareBtn" aria-label="Share Pinger" onClick={share}>
+      <button id="shareBtn" aria-label="Share Pinger" onClick={() => void share()}>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="18" cy="5" r="3" />
           <circle cx="6" cy="12" r="3" />
@@ -327,7 +328,7 @@ function ShareButton({ compact = false }: { compact?: boolean }) {
       </button>
     );
   return (
-    <button class="play share" onClick={share}>
+    <button class="play share" onClick={() => void share()}>
       {copied ? 'Link copied' : 'Share Pinger'}
     </button>
   );
@@ -338,7 +339,7 @@ function InstallButton() {
   const how = installable.value;
   if (how === 'prompt')
     return (
-      <button class="play install" onClick={install}>
+      <button class="play install" onClick={() => void install()}>
         Install the app
       </button>
     );
@@ -429,13 +430,13 @@ function Menu() {
         <div class="body">
           {(
             [
-              ['welcome', <WelcomeTab />],
-              ['settings', <SettingsTab />],
-              ['scene', <SceneTab />],
+              ['welcome', WelcomeTab],
+              ['settings', SettingsTab],
+              ['scene', SceneTab],
             ] as const
-          ).map(([t, content]) => (
+          ).map(([t, Content]) => (
             <div key={t} class="pane" role="tabpanel" hidden={tab !== t} inert={tab !== t}>
-              {content}
+              <Content />
               {t !== 'welcome' && (
                 <button class="play" onClick={closeMenu}>
                   Back to the {id}

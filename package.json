@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "media": "scripts/media.sh"
+    "media": "scripts/media.sh",
+    "lint": "oxlint --type-aware --deny-warnings src scripts vite.config.ts"
   },
   "dependencies": {
     "@preact/signals": "^2.12.0",
@@ -22,6 +23,8 @@
   "devDependencies": {
     "@preact/preset-vite": "^2.10.6",
     "@types/three": "^0.170.0",
+    "oxlint": "^1.98.0",
+    "oxlint-tsgolint": "^7.1.2000",
     "prettier": "^3.10.3",
     "typescript": "^7.0.2",
     "vite": "^8.4.3"

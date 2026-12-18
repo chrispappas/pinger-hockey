@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react", "oxc"],
+  "categories": { "correctness": "error" },
+  "env": { "browser": true, "es2022": true },
+  "ignorePatterns": ["dist", "node_modules", "ad", "public/sw.js"],
+  "rules": {
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/await-thenable": "error",
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "off",
+    "no-unused-expressions": "off",
+    "eqeqeq": ["error", "smart"],
+    "no-fallthrough": "error",
+    "prefer-const": "error"
+  }
+}
