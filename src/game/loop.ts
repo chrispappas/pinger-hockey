@@ -1,0 +1,252 @@
+// Game loop, scheduling, physics stepping, camera.
+import * as THREE from 'three';
+import type * as CANNON from 'cannon-es';
+import { G } from './shared';
+import { camHome, camTarget, syncProps } from './basement';
+import { MAT, clampToGarage, onMat } from './driveway';
+import { AD } from './engine';
+import { resolve } from './hud';
+import { drawTrail } from './input';
+import { L, proj, projMesh, ring, state } from './level';
+import { ROLL, STEP, world } from './physics';
+import { camera, renderer, scene } from './renderer';
+import { shotSettled, spot } from './spot';
+import { finger, restBlade, stick, updateStick } from './stick';
+import { bits, updateBits } from './targets';
+import { updateTrail } from './trail';
+
+// ---------- Loop ----------
+export let camT = 0;
+export const _cb = new THREE.Vector3(),
+  _cl = new THREE.Vector3(),
+  _cp = new THREE.Vector3(),
+  _ct = new THREE.Vector3(),
+  chase: { w: number; c?: { x: number; y: number; z: number } } = { w: 0 };
+export const clock = new THREE.Clock();
+export let prevZ = 0;
+// ---------- Loop scheduling: sleep when nothing moves (battery) ----------
+// The loop stops once the puck is set, the stick is at rest, the camera has settled and the
+// trails have faded. Input, level changes, resets and resizes wake it.
+export let running = false,
+  quietFrames = 0;
+export function wake() {
+  quietFrames = 0;
+  if (running) return;
+  running = true;
+  clock.getDelta(); // don't count the sleep as one huge frame
+  requestAnimationFrame(tick);
+}
+export const _camErr = new THREE.Vector3();
+// a resting body jitters ~0.01 m/s in contact; below these it counts as settled
+export const moving = (b: CANNON.Body) =>
+  b.velocity.lengthSquared() > 0.0025 || b.angularVelocity.lengthSquared() > 0.04;
+export const dinoMoving = () =>
+  (!!G.dino && moving(G.dino)) ||
+  (!!G.spareStick?.loose && moving(G.spareStick.body)) ||
+  (!!G.speedClock?.body && moving(G.speedClock.body));
+export function isQuiet() {
+  if (
+    state.phase !== 'ready' ||
+    finger.on ||
+    G.trailPts.length ||
+    G.trPts.length ||
+    chase.w > 0.001
+  )
+    return false;
+  if (stick && stick.cur.distanceToSquared(restBlade()) > 1e-8) return false;
+  if (_camErr.copy(camera.position).sub(camHome).lengthSq() > 1e-8) return false;
+  if (dinoMoving()) return false;
+  if (bits.length) return false;
+  return true;
+}
+export function next() {
+  quietFrames = isQuiet() ? quietFrames + 1 : 0;
+  if (quietFrames > 20) {
+    running = false;
+    ring.material.opacity = 0.6; // freeze the pulse at a visible level
+    renderer.render(scene, camera);
+    return;
+  }
+  requestAnimationFrame(tick);
+}
+// ?perf: a small readout of frame rate, physics cost per frame and the last shot's flight time
+// against what its speed says it should be (is a shot that looks slow the game, or the device?)
+export const PERF = new URLSearchParams(location.search).has('perf');
+export let perfEl: HTMLDivElement | null = null,
+  perfTxt: HTMLDivElement | null = null,
+  perfN = 0,
+  perfDt = 0,
+  perfPh = 0;
+export let perfShot: {
+    at: number;
+    sim: number;
+    frames: number;
+    worst: number;
+    done: boolean;
+  } | null = null,
+  perfShots: string[] = [],
+  perfHead = '';
+export function perfFrame(raw: number, ms: number, dt: number) {
+  if (!perfEl) {
+    perfEl = document.createElement('div');
+    perfEl.style.cssText =
+      'position:fixed;left:50%;transform:translateX(-50%);top:64px;z-index:99;font:12px/1.3 monospace;color:#0f0;background:#000c;padding:4px 6px;border-radius:4px;white-space:pre;max-width:96vw;overflow:hidden';
+    const txt = document.createElement('div'),
+      btn = document.createElement('button');
+    btn.textContent = 'Copy';
+    btn.style.cssText =
+      'margin-top:4px;font:12px monospace;color:#000;background:#0f0;border:0;border-radius:3px;padding:3px 10px';
+    btn.onclick = () => {
+      const t = txt.textContent + '\n' + navigator.userAgent;
+      (navigator.clipboard?.writeText(t) ?? Promise.reject()).then(
+        () => (btn.textContent = 'Copied'),
+        () => (btn.textContent = 'Copy failed'),
+      );
+      setTimeout(() => (btn.textContent = 'Copy'), 1500);
+    };
+    perfEl.append(txt, btn);
+    perfTxt = txt;
+    document.body.appendChild(perfEl);
+  }
+  // per shot, until it reaches the goal line: game time vs wall time, frames, the worst frame
+  if (state.phase === 'flying') {
+    if (!perfShot || perfShot.at !== state.shotAt)
+      perfShot = { at: state.shotAt, sim: 0, frames: 0, worst: 0, done: false };
+    if (perfShot && !perfShot.done) {
+      perfShot.sim += dt;
+      perfShot.frames++;
+      perfShot.worst = Math.max(perfShot.worst, raw);
+      if (state.planeAt) {
+        perfShot.done = true;
+        const P = proj.position;
+        perfShots.unshift(
+          `${(state.shotSpeed * 3.6).toFixed(0)} km/h ${state.shotType}: ${(state.planeAt - state.shotAt).toFixed(0)} ms wall, ` +
+            `${(perfShot.sim * 1000).toFixed(0)} ms game, ${((spot.r / state.shotSpeed) * 1000).toFixed(0)} ideal; ` +
+            `${perfShot.frames} frames, worst ${(perfShot.worst * 1000).toFixed(0)} ms; ` +
+            `now ${proj.velocity.length().toFixed(1)} m/s at (${P.x.toFixed(1)},${P.y.toFixed(1)})`,
+        );
+        perfShots.length = Math.min(perfShots.length, 8);
+      }
+    }
+  }
+  perfN++;
+  perfDt += raw;
+  perfPh += ms;
+  if (perfN >= 20) {
+    perfHead = `${L.id} · ${(perfN / perfDt).toFixed(0)} fps · physics ${(perfPh / perfN).toFixed(1)} ms/frame`;
+    perfN = perfDt = perfPh = 0;
+  }
+  perfTxt!.textContent = [perfHead, ...perfShots].join('\n');
+}
+// fixed steps, run until the game has caught up with the clock. (cannon's own catch-up mode,
+// world.step(STEP, dt, max), bails out once a frame's stepping takes longer than one STEP of wall
+// time: ~1 ms at 960 Hz, so it dropped most of every frame and shots crawled at a fraction of their
+// real speed, worst on phones.) Capped at 0.1 s of game time per frame.
+export let physAcc = 0;
+export function stepWorld(dt: number) {
+  physAcc += dt;
+  let n = 0;
+  while (physAcc >= STEP && n < 104) {
+    world.step(STEP);
+    physAcc -= STEP;
+    n++;
+  }
+  if (n >= 104) physAcc = 0;
+}
+export function tick() {
+  const raw = clock.getDelta(),
+    dt = Math.min(raw, 0.1);
+  prevZ = proj.position.z;
+  // physics only runs while a shot is live or a prop is still settling; a set puck needs none
+  if (state.phase !== 'ready' || dinoMoving()) {
+    const t0 = PERF ? performance.now() : 0;
+    stepWorld(dt);
+    if (PERF) perfFrame(raw, performance.now() - t0, dt);
+    clampToGarage();
+  }
+  // rolling / sliding resistance when on the floor
+  const p = proj.position,
+    v = proj.velocity;
+  if (p.y < proj.restY + 0.006) {
+    const k = proj.kind === 'puck' && onMat(p) ? MAT.roll : ROLL[proj.kind][L.floor],
+      hs = Math.hypot(v.x, v.z);
+    if (hs > 0) {
+      const ns = Math.max(0, hs - k * dt);
+      v.x *= ns / hs;
+      v.z *= ns / hs;
+    }
+    if (proj.kind === 'ball') {
+      proj.angularVelocity.scale(1 - Math.min(1, k * dt * 0.5), proj.angularVelocity);
+    }
+  }
+  // goal detection: crossed the goal line inside the frame
+
+  if (state.phase === 'flying') {
+    state.shotT += dt;
+    const sp = v.length();
+    // the call (card + horn) lands with the camera stop (see shotSettled)
+    if (!state.planeAt && p.z < 0) {
+      state.planeAt = performance.now();
+      state.planeX = p.x;
+      state.planeY = p.y;
+    }
+    // off the iron / tutor and heading back out (or 0.3s after a post still not in), or stopped dead: call it now
+    if (state.hitTutor && !state.scored && !state.hitPost && v.z > 0.3) resolve();
+    else if (state.hitPost && !state.scored && (v.z > 0.5 || state.shotT - state.postT > 0.3))
+      resolve();
+    else if (!state.scored && state.shotT > 0.6 && sp < 0.15) resolve();
+    else if (shotSettled()) resolve();
+  }
+  drawTrail();
+  updateTrail();
+  updateBits(dt);
+  syncProps();
+  updateStick();
+  projMesh.position.copy(p);
+  projMesh.quaternion.copy(proj.quaternion);
+  ring.visible = state.phase === 'ready' && !AD?.bare;
+  ring.position.set(p.x, 0.002, p.z);
+  ring.material.opacity = 0.35 + 0.3 * Math.sin(performance.now() / 250);
+  // camera holds still 1.5 s after the shot's first impact
+  // (iron, net, tutor, dino), or after crossing the goal-mouth plane untouched; resumes on the next setup
+  if (state.phase === 'ready') camT = 0;
+  else camT += dt;
+  if ((state.phase === 'done' && !state.scored) || (state.phase !== 'ready' && shotSettled())) {
+    renderer.render(scene, camera);
+    next();
+    return;
+  }
+  // subtle camera follow
+  const follow = state.phase === 'flying' ? 0.12 : 0;
+  const base = _cb.set(camHome.x + (p.x - spot.x) * follow, camHome.y, camHome.z),
+    look = _cl.set(camTarget.x + (p.x - spot.x) * 0.15, camTarget.y, camTarget.z);
+  // slapper chase cam: swoop in behind the puck and ride it to the net, then ease back
+  // chase only slappers predicted to score; once it's past the line, hold on the spot it crossed
+  const pr = state.predict,
+    crossed = pr && p.z < 0.05;
+  const wantChase =
+    pr &&
+    state.shotType === 'slap' &&
+    state.shotSpeed > 25 &&
+    (state.phase === 'flying' || performance.now() - (state.doneAt || 0) < 900);
+  chase.w += ((wantChase ? 1 : 0) - chase.w) * (wantChase ? 0.12 : 0.06);
+  if (chase.w > 0.001) {
+    if (pr) chase.c = pr;
+    if (crossed || !pr) {
+      const c = chase.c || pr || p;
+      _cp.set(c.x * 0.6, c.y + 0.35, 1.5);
+      _ct.set(c.x * 0.8, c.y, -0.2);
+    } else {
+      const ahead = Math.max(0.6, Math.min(1.1, p.z + 0.6));
+      _cp.set(p.x * 0.8, p.y + 0.18 + 0.2 * ahead, p.z + ahead);
+      _ct.set(p.x + (pr.x - p.x) * 0.5, p.y + (pr.y - p.y) * 0.5 + 0.02, Math.min(p.z - 1, -0.2));
+    }
+    base.lerp(_cp, chase.w);
+    look.lerp(_ct, chase.w);
+  }
+  camera.position.lerp(base, chase.w > 0.001 ? 0.35 : 0.08);
+  camera.lookAt(look);
+  if (AD?.tilt) camera.rotateX(AD.tilt); // ?tilt=: pitch the ad camera (negative looks down)
+  renderer.render(scene, camera);
+  next();
+}
