@@ -39,6 +39,8 @@ export interface GameState {
   shotT: number;
   shotAt: number;
   shotSpeed: number;
+  /** The power error threw this shot well off where it was aimed (a miss gets a duff card). */
+  duffed: boolean;
   shotType?: ShotType;
   /** Predicted goal-mouth crossing, or null if the shot is going wide. */
   predict: { x: number; y: number; z: number } | null;
@@ -76,6 +78,7 @@ export const state: GameState = {
   hitTargets: 0,
   shotAt: 0,
   shotSpeed: 0,
+  duffed: false,
   predict: null,
   scoreX: 0,
   scoreY: 0,

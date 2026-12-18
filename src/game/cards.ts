@@ -25,6 +25,7 @@ export const CARDS: Record<string, readonly string[]> = {
     'HIGH & WIDE',
     'ROBBED BY AIR',
   ],
+  duff: ['DUFFED IT', 'OOPSIE', 'WHIFF', 'SHANKED IT', 'FAN ON IT'],
   ping: ['PING!', 'CLANG', 'IRON', 'TING', 'RANG IT'],
   barOut: ['BAR DOINK', 'BAR DOINK', 'CROSSBAR', 'SO CLOSE TO BAR DOWN', 'BAR & OUT'],
   top: ['TOP CHED', 'TOP SHELF', 'TOP BINS', 'TOP CHEESE', 'WHERE MAMA KEEPS THE COOKIES'],

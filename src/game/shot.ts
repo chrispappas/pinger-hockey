@@ -30,7 +30,7 @@ export const FOLLOW = { low: 0.08, high: 0.42 },
 export const WRIST_MIN = 0.35;
 // aim error as a fraction of the net's width: ERROR.min up to the knee of the gauge, then rising
 // linearly to ERROR.max at full power
-export const ERROR = { knee: 0.6, min: 0.01, max: 0.15 };
+export const ERROR = { knee: 0.6, min: 0.01, max: 0.15, duff: 0.07 }; // duff: a miss this far off is a duff
 // a pull-back slapper's speed: this fraction of max with no wind-up, up to 1.35× at a full one
 export const PULL_MIN = 0.33;
 export const MAGNUS = { ball: 2.4e-4, puck: 0 }; // lateral force per (rad/s · m/s)
@@ -163,8 +163,11 @@ export function shoot(g: Gesture) {
       hit.y += gauss() * 0.006;
     }
   }
-  hit.x += gauss() * err;
-  hit.y += gauss() * err * 0.7;
+  const ex = gauss() * err,
+    ey = gauss() * err * 0.7;
+  hit.x += ex;
+  hit.y += ey;
+  state.duffed = Math.hypot(ex, ey) > ERROR.duff * L.goalW;
   hit.y = Math.max(proj.restY, hit.y);
   const p = proj.position,
     d0 = Math.hypot(hit.x - p.x, hit.z - p.z),

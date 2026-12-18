@@ -135,7 +135,9 @@ export function resolve() {
                 ? pick(CARDS.dinoHit)
                 : state.hitTutor
                   ? pick(CARDS.tutor)
-                  : pick(MISS),
+                  : state.duffed
+                    ? pick(CARDS.duff)
+                    : pick(MISS),
       state.hitPost
         ? 'Off the iron'
         : state.noTarget
@@ -146,7 +148,9 @@ export function resolve() {
               ? 'T-Rex knocked out'
               : state.hitTutor
                 ? 'The tutor says no'
-                : L.who,
+                : state.duffed
+                  ? 'All power, no aim'
+                  : L.who,
     );
   }
   updateStats();
