@@ -96,7 +96,7 @@ export function buildDrivewayClutter() {
 // mesh, so you have to saucer over it.
 /** Peak height, how far it runs past each post, its distance in front of the goal line (metres), and
  *  how squared-off the D's curve is (2 = an ellipse, higher = flatter top and tighter ends). */
-export const BARRIER = { h: 0.35, over: 0.3, z: 2.8, square: 4 };
+export const BARRIER = { h: 0.35, over: 0.3, z: 3.4, square: 4 };
 /** The D's curve: height at x, out to its half-width a. */
 export function barrierY(x: number, a: number) {
   const n = BARRIER.square;
