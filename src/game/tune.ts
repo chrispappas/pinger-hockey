@@ -6,7 +6,7 @@ import { effect } from '@preact/signals';
 import { S } from '../store';
 import { wake } from './loop';
 import { stage } from './renderer';
-import { FOLLOW } from './shot';
+import { FOLLOW, OVER } from './shot';
 
 export const TUNE_MAX = 0.8; // top of the track, as a fraction of screen height
 export const TUNE_KEY = 'pinger.follow2';
@@ -36,6 +36,14 @@ export function drawBounds(g: CanvasRenderingContext2D, x: number, y: number, sw
     g.stroke();
     g.fillText(label, x, y - r - 6);
   }
+  // where a runaway flick fires itself, sailing over the net
+  const r = (FOLLOW.high + OVER) * innerHeight;
+  g.strokeStyle = '#f33';
+  g.globalAlpha *= 0.6;
+  g.setLineDash([3, 7]);
+  g.beginPath();
+  g.arc(x, y, r, Math.PI * 1.05, Math.PI * 1.95);
+  g.stroke();
   g.restore();
 }
 export function mountTune() {

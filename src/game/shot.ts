@@ -21,7 +21,11 @@ type Vec3 = { x: number; y: number; z: number };
 // along the ice, this long or more aims at HIGH_Y × net height
 // (mutable: the dev tuning slider in tune.ts drags them)
 export const FOLLOW = { low: 0.08, high: 0.42 },
-  HIGH_Y = 1.1;
+  HIGH_Y = 1.1,
+  // past HIGH the shot keeps rising: a mis-swipe that carries on sails over the net, up to
+  // WILD_Y × net height at HIGH + OVER, where the flick fires on its own (input.ts)
+  OVER = 0.12,
+  WILD_Y = 3;
 // a tapped (uncharged) wrister still leaves at this fraction of the level's max speed
 export const WRIST_MIN = 0.35;
 // a pull-back slapper's speed: this fraction of max with no wind-up, up to 1.35× at a full one
@@ -104,9 +108,11 @@ export function shoot(g: Gesture) {
   if (!ray.ray.intersectPlane(goalPlane, hit)) hit.set(0, 0, 0);
   const follow = Math.hypot(g.release.x - c.x, g.release.y - c.y) / innerHeight;
   hit.y =
-    L.goalH *
-    HIGH_Y *
-    THREE.MathUtils.clamp((follow - FOLLOW.low) / (FOLLOW.high - FOLLOW.low || 1e-3), 0, 1);
+    follow > FOLLOW.high
+      ? L.goalH * THREE.MathUtils.lerp(HIGH_Y, WILD_Y, Math.min(1, (follow - FOLLOW.high) / OVER))
+      : L.goalH *
+        HIGH_Y *
+        THREE.MathUtils.clamp((follow - FOLLOW.low) / (FOLLOW.high - FOLLOW.low || 1e-3), 0, 1);
   hit.x = THREE.MathUtils.clamp(hit.x, -L.goalW * 2, L.goalW * 2);
   const err =
     (Math.random() < 0.8 ? 0.015 : 0.06) * (speed / L.maxSpeed) * (g.slap ? 2 : 1) * L.goalW; // mostly where the finger ends

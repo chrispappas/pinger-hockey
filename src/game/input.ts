@@ -7,7 +7,7 @@ import { nudgeHint } from './hud';
 import { proj, state } from './level';
 import { wake } from './loop';
 import { camera, renderer, stage } from './renderer';
-import { FOLLOW, shoot } from './shot';
+import { FOLLOW, OVER, shoot } from './shot';
 import { finger, releaseFlex } from './stick';
 import { drawBounds } from './tune';
 
@@ -165,13 +165,14 @@ cvs.addEventListener('pointermove', (e) => {
   wake();
   sample(e);
   if (!charge.wrist && G.trailColor === '#fff' && readGesture(true)?.slap) G.trailColor = '#ffd400';
-  // past the HIGH mark there's nothing more the stroke can add: shoot now, finger still down
+  // well past the HIGH mark (HIGH + OVER: already sailing it over the net) shoot now, finger still down
   if (!charge.on) {
     const g = readGesture(false);
     if (
       g?.contact &&
       g.release &&
-      Math.hypot(g.release.x - g.contact.x, g.release.y - g.contact.y) >= FOLLOW.high * innerHeight
+      Math.hypot(g.release.x - g.contact.x, g.release.y - g.contact.y) >=
+        (FOLLOW.high + OVER) * innerHeight
     )
       finish();
   }
