@@ -61,6 +61,8 @@ export interface Shared {
   garage: { z: number; wallW: number; wallH: number; doorW: number; doorH: number } | null;
   mat: THREE.Mesh | null;
   dino: DinoBody | null;
+  /** Knock-over-able water bottles in the scene (bottles.ts). */
+  bottles: GameBody[];
   dinoMesh: THREE.Object3D | null;
   spareStick: SpareStick | null;
   /** The right-hand rink board ad, swapping between maps every BOARD_ROTATE shots. */

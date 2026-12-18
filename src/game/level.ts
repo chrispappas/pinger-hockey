@@ -6,7 +6,7 @@ import { loadStats, S } from '../store';
 import { G, type GameBody } from './shared';
 import { buildBasementCorner, buildClutter, buildDino } from './basement';
 import { hasBarrier, hasTutor } from '../router';
-import { buildLocker, dressToss, lockerSeat } from './locker';
+import { buildLocker, dressToss, lockerSeat, placeLockerBottles } from './locker';
 import { buildDrivewayClutter, buildGarage, buildBarrier, buildMat } from './driveway';
 import { AD } from './engine';
 import { buildPipeNet, buildStreetNet } from './nets';
@@ -66,6 +66,8 @@ export interface GameState {
   planeX: number;
   planeY: number;
   hitTutor: boolean;
+  /** the toss hit a water bottle */
+  hitBottle?: boolean;
   hitDino: boolean;
   hitGarage: boolean;
   hitTv: boolean;
@@ -367,6 +369,7 @@ export function buildGoalAndProps() {
   levelGroup.add(gauge);
   proj.addEventListener('collide', onCollide);
   G.dino = null;
+  G.bottles = [];
   G.spareStick = null;
   G.tutor = null;
   G.garage = null;
@@ -389,6 +392,7 @@ export function buildGoalAndProps() {
   if (L.throw) {
     // the locker room: no stick (you throw, stick.ts hides it), no targets; a crumpled tape ball
     dressToss();
+    placeLockerBottles();
     // buildHand(S.hand.value !== 'L'); // the throwing hand: built but off for now
   } else buildTargets();
   buildSpeedClock();

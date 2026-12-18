@@ -137,25 +137,27 @@ export function resolve() {
     state.streak = 0;
     if (L.id === 'driveway' && !state.hitTutor && !state.netInside) setTimeout(missReaction, 350);
     showCard(
-      state.hitPost
-        ? state.ironY > L.goalH * 0.85
-          ? pick(CARDS.barOut)
-          : state.postSoft
-            ? softPost()
-            : pick(CARDS.ping)
-        : state.noTarget
-          ? pick(CARDS.noTarget)
-          : state.hitTv
-            ? pick(CARDS.tv)
-            : state.dinoDown
-              ? pick(CARDS.dinoDown)
-              : state.hitDino
-                ? pick(CARDS.dinoHit)
-                : state.hitTutor
-                  ? pick(CARDS.tutor)
-                  : state.duffed
-                    ? pick(CARDS.duff)
-                    : pick(MISS),
+      state.hitBottle
+        ? pick(CARDS.bottle)
+        : state.hitPost
+          ? state.ironY > L.goalH * 0.85
+            ? pick(CARDS.barOut)
+            : state.postSoft
+              ? softPost()
+              : pick(CARDS.ping)
+          : state.noTarget
+            ? pick(CARDS.noTarget)
+            : state.hitTv
+              ? pick(CARDS.tv)
+              : state.dinoDown
+                ? pick(CARDS.dinoDown)
+                : state.hitDino
+                  ? pick(CARDS.dinoHit)
+                  : state.hitTutor
+                    ? pick(CARDS.tutor)
+                    : state.duffed
+                      ? pick(CARDS.duff)
+                      : pick(MISS),
       state.hitPost
         ? 'Off the iron'
         : state.noTarget

@@ -25,6 +25,7 @@ export const CARDS: Record<string, readonly string[]> = {
     'HIGH & WIDE',
     'ROBBED BY AIR',
   ],
+  bottle: ['HYDRATED', 'WATER BREAK', 'BOTTLE FLIP', 'SPILL ON AISLE 5', 'DRINK UP'],
   // locker room: where the tape ball ended up
   can: ['TRASH TALK', 'IN THE CAN', 'GARBAGE GOAL', 'BAGGED IT', 'NOTHING BUT BAG'],
   bin: ['RECYCLED', 'BLUE BIN BEAUTY', 'SORTED', 'REDUCE REUSE RIFLE'],

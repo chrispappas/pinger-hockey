@@ -14,6 +14,7 @@ import { camera, renderer, scene } from './renderer';
 import { shotSettled, spot } from './spot';
 import { SAUCER } from './shot';
 import { updateHand } from './locker';
+import { syncBottles } from './bottles';
 import {
   HS,
   BACKSWING,
@@ -56,7 +57,8 @@ export const moving = (b: CANNON.Body) =>
 export const dinoMoving = () =>
   (!!G.dino && moving(G.dino)) ||
   (!!G.spareStick?.loose && moving(G.spareStick.body)) ||
-  (!!G.speedClock?.body && moving(G.speedClock.body));
+  (!!G.speedClock?.body && moving(G.speedClock.body)) ||
+  G.bottles?.some(moving);
 export function isQuiet() {
   if (
     state.phase !== 'ready' ||
@@ -219,6 +221,7 @@ export function tick() {
   updateTrail();
   updateBits(dt);
   syncProps();
+  syncBottles();
   updateStick();
   if (L.throw) updateHand(spot.x, spot.z, spot.a, charge.wrist ? chargeNow() : 0);
   projMesh.position.copy(p);

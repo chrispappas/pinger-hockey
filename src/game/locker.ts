@@ -8,6 +8,7 @@ import { ctx2d } from './textures';
 import { L, addStatic, levelGroup, proj, projMesh, setProjMesh, state } from './level';
 import { M, STEP, world, type MaterialName } from './physics';
 import { S, type TossId } from '../store';
+import { BOTTLE_KINDS, placeBottle } from './bottles';
 import { resolve } from './hud';
 
 /** Room outline (x, z), metres, clockwise from above: an L, the notch cut out of one corner. */
@@ -477,6 +478,24 @@ export function lockerSeat(cur: { x: number; z: number }) {
   return { ex: s.x, ez: s.z, h: toBins - off, back: SEAT_REACH };
 }
 
+/** One of each water bottle, stood on the floor in front of random stalls (a seat's width from the
+ *  bench, nudged sideways), clear of the bins and of each other. */
+export function placeLockerBottles() {
+  const used: { x: number; z: number }[] = [{ x: (CAN.x + BIN.x) / 2, z: CAN.z }];
+  for (const kind of BOTTLE_KINDS) {
+    for (let tries = 0; tries < 40; tries++) {
+      const s = seats[(Math.random() * seats.length) | 0],
+        side = (Math.random() - 0.5) * 0.5,
+        out = 0.35 + Math.random() * 0.5,
+        x = s.x + s.nx * out - s.nz * side,
+        z = s.z + s.nz * out + s.nx * side;
+      if (used.some((u) => Math.hypot(u.x - x, u.z - z) < 0.9)) continue;
+      used.push({ x, z });
+      placeBottle(kind, x, z);
+      break;
+    }
+  }
+}
 /** What you can toss, each the same size, weight and model as in the other scenes: radius (m), mass
  *  (kg), physics material, air drag (per second, what slows it in flight), spin damping (a puck
  *  stops rolling) and its mesh. A future throwable (the dino) adds an entry here; one that isn't

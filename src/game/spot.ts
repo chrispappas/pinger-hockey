@@ -6,6 +6,7 @@ import { drumThump, dullPing, neighbourhood, noise, ping, sfx } from './audio';
 import { camHome, camTarget, resetDino } from './basement';
 import { floorAt, placeMat } from './driveway';
 import { BIN, CAN, HOLD_Y, lockerSeat } from './locker';
+import { resetBottles } from './bottles';
 import { flash } from './hud';
 import { L, groundBody, proj, raw, state } from './level';
 import { wake } from './loop';
@@ -82,6 +83,7 @@ export function moveSpot() {
   if (L.throw) {
     // the locker room: up and over to another stall
     Object.assign(spot, lockerSeat(spot));
+    resetBottles(); // the bottles you knocked over are stood back up while you move
     placeSpot();
     return;
   }
@@ -203,6 +205,7 @@ export function resetProj() {
     planeY: 0,
     predict: null,
     hitTutor: false,
+    hitBottle: false,
     hitDino: false,
     hitGarage: false,
     hitTv: false,
