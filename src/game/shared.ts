@@ -51,19 +51,21 @@ export interface Shared {
   dino: GameBody | null;
   dinoMesh: THREE.Object3D | null;
   spareStick: { mesh: THREE.Object3D; body: CANNON.Body; loose: boolean } | null;
-  // Shapes still typed loosely until rink.ts is checked.
   rotatingBoard: {
     mesh: THREE.Mesh;
     maps: THREE.Texture[];
     i: number;
     [k: string]: unknown;
   } | null;
+  /** Rink speed-clock board: canvas it draws on, and the last shot's speed (m/s) or null. */
   speedClock: {
     tex: THREE.CanvasTexture;
     g: CanvasRenderingContext2D;
     c: HTMLCanvasElement;
-    ms: number;
-    mph: number;
+    mesh: THREE.Object3D;
+    body: CANNON.Body;
+    ms: number | null;
+    mph: boolean;
   } | null;
 }
 export const G = {} as Shared;

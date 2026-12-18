@@ -1,6 +1,6 @@
-// @ts-nocheck
 // Game loop, scheduling, physics stepping, camera.
 import * as THREE from 'three';
+import type * as CANNON from 'cannon-es';
 import { G } from './shared';
 import { camHome, camTarget, syncProps } from './basement';
 import { MAT, clampToGarage, onMat } from './driveway';
@@ -21,7 +21,7 @@ export const _cb = new THREE.Vector3(),
   _cl = new THREE.Vector3(),
   _cp = new THREE.Vector3(),
   _ct = new THREE.Vector3(),
-  chase = { w: 0 };
+  chase: { w: number; c?: { x: number; y: number; z: number } } = { w: 0 };
 export const clock = new THREE.Clock();
 export let prevZ = 0;
 // ---------- Loop scheduling: sleep when nothing moves (battery) ----------
@@ -38,7 +38,7 @@ export function wake() {
 }
 export const _camErr = new THREE.Vector3();
 // a resting body jitters ~0.01 m/s in contact; below these it counts as settled
-export const moving = (b) =>
+export const moving = (b: CANNON.Body) =>
   b.velocity.lengthSquared() > 0.0025 || b.angularVelocity.lengthSquared() > 0.04;
 export const dinoMoving = () =>
   (!!G.dino && moving(G.dino)) ||
@@ -72,14 +72,21 @@ export function next() {
 // ?perf: a small readout of frame rate, physics cost per frame and the last shot's flight time
 // against what its speed says it should be (is a shot that looks slow the game, or the device?)
 export const PERF = new URLSearchParams(location.search).has('perf');
-export let perfEl = null,
+export let perfEl: HTMLDivElement | null = null,
+  perfTxt: HTMLDivElement | null = null,
   perfN = 0,
   perfDt = 0,
   perfPh = 0;
-export let perfShot = null,
-  perfShots = [],
+export let perfShot: {
+    at: number;
+    sim: number;
+    frames: number;
+    worst: number;
+    done: boolean;
+  } | null = null,
+  perfShots: string[] = [],
   perfHead = '';
-export function perfFrame(raw, ms, dt) {
+export function perfFrame(raw: number, ms: number, dt: number) {
   if (!perfEl) {
     perfEl = document.createElement('div');
     perfEl.style.cssText =
@@ -98,14 +105,14 @@ export function perfFrame(raw, ms, dt) {
       setTimeout(() => (btn.textContent = 'Copy'), 1500);
     };
     perfEl.append(txt, btn);
-    perfEl.txt = txt;
+    perfTxt = txt;
     document.body.appendChild(perfEl);
   }
   // per shot, until it reaches the goal line: game time vs wall time, frames, the worst frame
   if (state.phase === 'flying') {
     if (!perfShot || perfShot.at !== state.shotAt)
       perfShot = { at: state.shotAt, sim: 0, frames: 0, worst: 0, done: false };
-    if (!perfShot.done) {
+    if (perfShot && !perfShot.done) {
       perfShot.sim += dt;
       perfShot.frames++;
       perfShot.worst = Math.max(perfShot.worst, raw);
@@ -129,14 +136,14 @@ export function perfFrame(raw, ms, dt) {
     perfHead = `${L.id} · ${(perfN / perfDt).toFixed(0)} fps · physics ${(perfPh / perfN).toFixed(1)} ms/frame`;
     perfN = perfDt = perfPh = 0;
   }
-  perfEl.txt.textContent = [perfHead, ...perfShots].join('\n');
+  perfTxt!.textContent = [perfHead, ...perfShots].join('\n');
 }
 // fixed steps, run until the game has caught up with the clock. (cannon's own catch-up mode,
 // world.step(STEP, dt, max), bails out once a frame's stepping takes longer than one STEP of wall
 // time: ~1 ms at 960 Hz, so it dropped most of every frame and shots crawled at a fraction of their
 // real speed, worst on phones.) Capped at 0.1 s of game time per frame.
 export let physAcc = 0;
-export function stepWorld(dt) {
+export function stepWorld(dt: number) {
   physAcc += dt;
   let n = 0;
   while (physAcc >= STEP && n < 104) {
@@ -152,7 +159,7 @@ export function tick() {
   prevZ = proj.position.z;
   // physics only runs while a shot is live or a prop is still settling; a set puck needs none
   if (state.phase !== 'ready' || dinoMoving()) {
-    const t0 = PERF && performance.now();
+    const t0 = PERF ? performance.now() : 0;
     stepWorld(dt);
     if (PERF) perfFrame(raw, performance.now() - t0, dt);
     clampToGarage();
