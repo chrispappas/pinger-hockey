@@ -34,7 +34,7 @@ export const ERROR = { knee: 0.6, min: 0.01, max: 0.15, duff: 0.07 }; // duff: a
 // a pull-back slapper's speed: this fraction of max with no wind-up, up to 1.35× at a full one
 export const PULL_MIN = 0.33;
 // saucer, the J (saucerJ, input.ts): a wrister held at least `hold` of the gauge, slid `out` × screen
-// height out sideways (left for a righty) (forward no more than `flat` × the slide), then driven `stem` × screen height
+// height out sideways (right for a righty) (forward no more than `flat` × the slide), then driven `stem` × screen height
 // forward, which aims it like a wrister. It floats up flat and spinning to an apex (metres, from a
 // short to a long drive), then drops in `land` × net height, low in the mouth
 export const SAUCER = {

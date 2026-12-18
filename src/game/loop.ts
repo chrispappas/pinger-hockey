@@ -364,7 +364,7 @@ export function updateGauge() {
       document.body.appendChild(heelEl);
     }
     const ps = puckScreen(),
-      a = -HS() * (Math.PI / 2), // slide out this way, then hook forward (saucerJ)
+      a = HS() * (Math.PI / 2), // slide out this way, then hook forward (saucerJ)
       d = GAUGE_PX + 34;
     heelEl.style.left = `${ps.x + Math.sin(a) * d}px`;
     heelEl.style.top = `${ps.y - Math.cos(a) * d}px`;

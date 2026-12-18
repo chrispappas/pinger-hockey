@@ -248,7 +248,7 @@ export interface Gesture {
   /** Slapper wind-up, or wrister hold, 0..1. */
   charge: number;
 }
-/** The saucer's J. After the hold the finger slides out sideways, to the left on screen for a righty
+/** The saucer's J. After the hold the finger slides out sideways, to the right on screen for a righty
  *  (mirrored for a lefty), rolling the puck onto the heel, then hooks back and drives forward. `out`:
  *  the slide happened (index of its outermost point), `stem`: where the forward drive starts (it aims
  *  the saucer), or -1. */
@@ -259,14 +259,14 @@ export function saucerJ() {
     H = innerHeight;
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i],
-      side = -HS() * (p.x - c.x),
+      side = HS() * (p.x - c.x),
       fwd = c.y - p.y;
     if (res.out < 0) {
       // out to the side, mostly sideways (not a diagonal wrister)
       if (side >= SAUCER.out * H && fwd < side * SAUCER.flat) res.out = i;
     } else if (res.stem < 0) {
       const o = pts[res.out];
-      if (side > -HS() * (o.x - c.x) && o.y - p.y < SAUCER.stem * H)
+      if (side > HS() * (o.x - c.x) && o.y - p.y < SAUCER.stem * H)
         res.out = i; // still sliding out
       else if (o.y - p.y >= SAUCER.stem * H) res.stem = i;
     }
