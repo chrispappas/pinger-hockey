@@ -253,7 +253,7 @@ export let floorY = 0;
 export const _bp = new THREE.Vector3();
 export function restBlade() {
   // a touch behind the puck: blade face just off its back edge
-  return spotPt(_st, -HS() * stick!.bl * 0.55, 0, spot.r + proj.radius + 0.003);
+  return spotPt(_st, -HS() * stick!.bl * 0.55, 0, spot.r + proj.radius + 0.006);
 } // just behind the puck's spot
 export function stickRest(snap?: boolean) {
   if (stick && snap) stick.cur.copy(restBlade());
@@ -283,6 +283,15 @@ export function updateStick() {
         const ex = Math.min(dist - R, 0.7 * s);
         off.multiplyScalar((R + ex * 0.6) / dist);
         off.y = Math.min(0.5 * s, ex * 0.9);
+      }
+      // the puck is still sitting there: the blade can't pass through it (holding on the puck
+      // to charge would otherwise drag the blade into it). Sideways and back still follow
+      if (state.phase === 'ready') {
+        const f = _fwd.copy(spotPt(_sp2, 0, 0, spot.r - 1)).sub(spotPt(_sb, 0, 0, spot.r));
+        f.y = 0;
+        f.normalize();
+        const d = off.x * f.x + off.z * f.z;
+        if (d > 0) off.addScaledVector(f, -d);
       }
       target = rest.clone().add(off);
       k = 0.55;
