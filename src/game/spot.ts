@@ -41,6 +41,10 @@ export interface Spot {
   back: number;
   bag?: number[] | null;
   bag0?: boolean;
+  /** locker room: your eyes' x/z and the heading you face (0 = +z), set by lockerSeat */
+  ex?: number;
+  ez?: number;
+  h?: number;
 }
 export const _sp2 = new THREE.Vector3(),
   _sR = new THREE.Vector3();
@@ -53,9 +57,18 @@ export function spotRight() {
   return _sR.set(Math.cos(spot.a), 0, -Math.sin(spot.a));
 }
 export function placeSpot() {
-  spot.x = spot.r * Math.sin(spot.a);
-  spot.z = spot.r * Math.cos(spot.a);
-  spotPt(camHome, 0, spot.cy, spot.r + spot.back);
+  if (L.throw && spot.h !== undefined) {
+    // the locker room: sat at a stall facing heading h, the ball held out in front of you
+    spot.x = spot.ex! + Math.sin(spot.h) * spot.back;
+    spot.z = spot.ez! + Math.cos(spot.h) * spot.back;
+    spot.a = Math.atan2(spot.x, spot.z);
+    spot.r = Math.hypot(spot.x, spot.z);
+    camHome.set(spot.ex!, spot.cy, spot.ez!);
+  } else {
+    spot.x = spot.r * Math.sin(spot.a);
+    spot.z = spot.r * Math.cos(spot.a);
+    spotPt(camHome, 0, spot.cy, spot.r + spot.back);
+  }
   placeMat();
   camera.position.copy(camHome);
   frameCamera();
@@ -107,7 +120,25 @@ export function frameCamera() {
   const fov = L.throw ? 72 : 42; // seated in a small room: a wider view
   camera.fov = asp < 1 ? Math.min(80, fov / Math.max(0.55, asp) ** 0.6) : fov;
   camera.updateProjectionMatrix();
-  const P = spotPt(new THREE.Vector3(), 0, L.throw ? HOLD_Y : 0, spot.r);
+  if (L.throw && spot.h !== undefined) {
+    // look along your heading, tilted down until the held ball sits low on screen
+    const P = new THREE.Vector3(spot.x, HOLD_Y, spot.z),
+      sx = Math.sin(spot.h),
+      sz = Math.cos(spot.h);
+    let lo = 0.3,
+      hi = 30;
+    for (let i = 0; i < 30; i++) {
+      const d = (lo + hi) / 2;
+      camTarget.set(spot.ex! + sx * d, 0, spot.ez! + sz * d);
+      camera.position.copy(camHome);
+      camera.lookAt(camTarget);
+      camera.updateMatrixWorld();
+      if (P.clone().project(camera).y < -0.72) hi = d;
+      else lo = d;
+    }
+    return;
+  }
+  const P = spotPt(new THREE.Vector3(), 0, 0, spot.r);
   let lo = -L.goalD,
     hi = spot.r - 0.05;
   for (let i = 0; i < 30; i++) {

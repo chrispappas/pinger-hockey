@@ -35,6 +35,8 @@ export const CAN = { x: -0.3, z: 0.1, r: 0.32, h: 0.82 },
 /** The tape ball, held: this far out in front of your eyes and this high, metres. */
 /** A tape ball's mass, kg. */
 export const TAPE_MASS = 0.012;
+/** Most the bins sit off the middle of your view from a seat, radians. */
+export const SEAT_TURN = 0.42;
 export const SEAT_REACH = 0.5,
   HOLD_Y = 0.72,
   STALL = 0.75,
@@ -463,10 +465,16 @@ export function lockerScore() {
 export function lockerSeat(cur: { x: number; z: number }) {
   const opts = seats.filter((s) => Math.hypot(s.x - cur.x, s.z - cur.z) > 1.5);
   const s = opts[(Math.random() * opts.length) | 0] ?? seats[0];
-  // the ball held out in front of you, toward the room's middle; the camera sits at your eyes
-  const bx = s.x + s.nx * SEAT_REACH,
-    bz = s.z + s.nz * SEAT_REACH;
-  return { a: Math.atan2(bx, bz), r: Math.hypot(bx, bz), back: SEAT_REACH };
+  // you face out from the wall behind you, turned partway toward the bins so they're tossable but
+  // seldom dead ahead: somewhere up to SEAT_TURN off to the side of centre
+  const hn = Math.atan2(s.nx, s.nz),
+    toBins = Math.atan2(CAN.x - s.x, CAN.z - s.z),
+    diff = Math.atan2(Math.sin(toBins - hn), Math.cos(toBins - hn)),
+    off =
+      Math.abs(diff) < 0.1
+        ? (Math.random() - 0.5) * 2 * SEAT_TURN
+        : THREE.MathUtils.clamp(diff * (0.25 + 0.55 * Math.random()), -SEAT_TURN, SEAT_TURN);
+  return { ex: s.x, ez: s.z, h: toBins - off, back: SEAT_REACH };
 }
 
 /** Make the ball a crumpled tape ball: lumpy, off-white, a little see-through, and barely bouncy. */

@@ -10,7 +10,7 @@ import { L, proj, state } from './level';
 import { STEP, puckAsphalt, world } from './physics';
 import { camera } from './renderer';
 import { setClockSpeed, showRotatingAd } from './rink';
-import { markImpact } from './spot';
+import { markImpact, spot } from './spot';
 import { HS, stick } from './stick';
 import { targets } from './targets';
 import type { Gesture } from './input';
@@ -306,7 +306,7 @@ export function lob(g: Gesture) {
   const p = proj.position,
     c = g.contact,
     lean = Math.atan2(g.release.x - c.x, Math.max(1, c.y - g.release.y)),
-    yaw = Math.atan2(-p.x, -p.z) - lean * LOB.yaw,
+    yaw = (spot.h ?? Math.atan2(-p.x, -p.z)) - lean * LOB.yaw,
     rel = (c.y - g.release.y) / innerHeight,
     up = THREE.MathUtils.clamp((rel - FOLLOW.low) / (FOLLOW.high - FOLLOW.low), 0, 1),
     angle = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(LOB.angle[0], LOB.angle[1], up)),
