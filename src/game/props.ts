@@ -1,9 +1,10 @@
-// @ts-nocheck
 // Props: shooter tutor and toy T-Rex.
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import logoUrl from '../assets/wpg-logo.svg?url';
-import { G } from './shared';
+import { G, type TutorHole } from './shared';
+import type { MaterialName } from './physics';
+import { ctx2d } from './textures';
 import { L, addStatic, levelGroup } from './level';
 
 // ---------- Props: shooter tutor (driveway) & toy T-Rex (basement) ----------
@@ -11,7 +12,7 @@ G.tutor = null;
 G.dino = null;
 G.dinoMesh = null;
 // tutor holes in goal coords (x centre, y bottom, w, h); the board blocks everything else
-export function tutorHoles(W, H) {
+export function tutorHoles(W: number, H: number): TutorHole[] {
   const s = 0.3,
     m = 0.035;
   // top corners are notched right out of the board: open to the crossbar above and the post beside
@@ -38,9 +39,9 @@ export function buildTutor() {
     S = 400;
   c.width = Math.round(S * W);
   c.height = Math.round(S * H);
-  const g = c.getContext('2d');
-  const X = (x) => (x + W / 2) * S,
-    Y = (y) => (H - y) * S;
+  const g = ctx2d(c);
+  const X = (x: number) => (x + W / 2) * S,
+    Y = (y: number) => (H - y) * S;
   g.fillStyle = '#191970';
   g.fillRect(0, 0, c.width, c.height);
   const logo = new Image(),
@@ -66,7 +67,7 @@ export function buildTutor() {
       x1 = X(h.x + h.w / 2),
       y0 = Y(h.y),
       y1 = Y(h.y + h.h);
-    const seg = (ax, ay, bx, by) => {
+    const seg = (ax: number, ay: number, bx: number, by: number) => {
       g.beginPath();
       g.moveTo(ax, ay);
       g.lineTo(bx, by);
@@ -112,7 +113,17 @@ export function buildTutor() {
   G.tutor = { Z, T, holes };
 }
 // Static box collider matching a box laid out in `obj`'s local frame (obj must already be placed)
-export function propBox(obj, hx, hy, hz, cx, cy, cz, mat, prop) {
+export function propBox(
+  obj: THREE.Object3D,
+  hx: number,
+  hy: number,
+  hz: number,
+  cx: number,
+  cy: number,
+  cz: number,
+  mat: MaterialName,
+  prop: string,
+) {
   obj.updateMatrixWorld(true);
   const c = new THREE.Vector3(cx, cy, cz).applyMatrix4(obj.matrixWorld),
     q = obj.getWorldQuaternion(new THREE.Quaternion());
