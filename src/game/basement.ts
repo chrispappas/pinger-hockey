@@ -1,9 +1,10 @@
-// @ts-nocheck
 // Basement: drywall corner and clutter.
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { G } from './shared';
+import { ctx2d } from './textures';
+import { G, type CollideEvent, type DinoBody, type SpareStick } from './shared';
+import type { MaterialName } from './physics';
 import { noise, whistle } from './audio';
 import { L, addStatic, levelGroup, proj, state } from './level';
 import { wake } from './loop';
@@ -34,7 +35,7 @@ export function buildBasementCorner() {
   const paint = new THREE.MeshStandardMaterial({ color: 0xd8c8a6, roughness: 0.95 }),
     trim = new THREE.MeshStandardMaterial({ color: 0xf7f6f1, roughness: 0.5 });
   // in: which way the wall's room side faces (+1 toward +x / +z, -1 the other way)
-  const wall = (cx, cz, len, alongX, inn) => {
+  const wall = (cx: number, cz: number, len: number, alongX: boolean, inn: number) => {
     const m = new THREE.Mesh(
       alongX ? new THREE.BoxGeometry(len, h, 0.12) : new THREE.BoxGeometry(0.12, h, len),
       paint,
@@ -84,7 +85,7 @@ export function buildBasementCorner() {
     c = document.createElement('canvas');
   c.width = 256;
   c.height = 512;
-  const g = c.getContext('2d');
+  const g = ctx2d(c);
   g.fillStyle = '#f3f2ee';
   g.fillRect(0, 0, 256, 512);
   g.strokeStyle = 'rgba(0,0,0,.05)';
@@ -115,7 +116,7 @@ export function buildBasementCorner() {
   cb.prop = 'wood';
   buildTv(back, (side + right) / 2, h);
 }
-export let screenEnvTex = null;
+export let screenEnvTex: THREE.Texture | null = null;
 export function screenEnv() {
   if (!screenEnvTex) {
     const pm = new THREE.PMREMGenerator(renderer);
@@ -129,7 +130,7 @@ export function screenEnv() {
 // Sized by its diagonal in inches (16:9), so a bigger set (say, as the player advances) is just a
 // different TV_INCHES.
 export const TV_INCHES = 70;
-export function buildTv(wallZ, cx, ceilH, inches = TV_INCHES) {
+export function buildTv(wallZ: number, cx: number, ceilH: number, inches = TV_INCHES) {
   const diag = inches * 0.0254,
     bezel = 0.012,
     W = diag * (16 / Math.hypot(16, 9)) + 2 * bezel, // 70": 1.55 x 0.87 m picture
@@ -192,7 +193,7 @@ export function buildClutter() {
       pos = new THREE.Vector3(-W - 0.35, r, -D - 0.25);
     const ico = new THREE.IcosahedronGeometry(1, 0),
       ip = ico.attributes.position,
-      verts = [];
+      verts: THREE.Vector3[] = [];
     for (let i = 0; i < ip.count; i++) {
       const v = new THREE.Vector3().fromBufferAttribute(ip, i).normalize();
       if (!verts.some((u) => u.distanceToSquared(v) < 1e-6)) verts.push(v);
@@ -203,7 +204,7 @@ export function buildClutter() {
       c = new THREE.Vector3(),
       a = new THREE.Vector3(),
       b = new THREE.Vector3();
-    const inPentagon = (d) => {
+    const inPentagon = (d: THREE.Vector3) => {
       // nearest vertex, then a pentagon of ~0.36 rad circumradius in that vertex's tangent plane
       let best = verts[0],
         bd = -2;
@@ -214,7 +215,7 @@ export function buildClutter() {
       const ang = Math.acos(Math.min(1, bd));
       if (ang > 0.37) return false;
       // reference direction: towards one neighbouring vertex (neighbours are 63.4° away)
-      const nb = verts.find((v) => v !== best && Math.abs(v.dot(best) - 0.4472) < 0.01);
+      const nb = verts.find((v) => v !== best && Math.abs(v.dot(best) - 0.4472) < 0.01)!;
       a.copy(nb).addScaledVector(best, -nb.dot(best)).normalize();
       b.crossVectors(best, a);
       const x = d.dot(a),
@@ -249,14 +250,14 @@ export function buildClutter() {
     const c = document.createElement('canvas');
     c.width = 64;
     c.height = 256;
-    const g = c.getContext('2d');
+    const g = ctx2d(c);
     g.fillStyle = '#2b5fb8';
     g.fillRect(0, 0, 64, 256);
     for (const [y, col] of [
       [8, '#d33a2c'],
       [26, '#f2f2f2'],
       [44, '#d33a2c'],
-    ]) {
+    ] as [number, string][]) {
       g.fillStyle = col;
       g.fillRect(0, y, 64, 9);
     }
@@ -302,7 +303,7 @@ export function buildSpareStick() {
   mesh.castShadow = true;
   // collider from the model's bounds: a thin shaft box plus the blade. The body's origin is its centre
   // of mass, so it sits halfway up the shaft (at the blade it would right itself like a weeble).
-  const bb = geo.boundingBox,
+  const bb = geo.boundingBox!,
     top = bb.max.y * len,
     bl0 = bb.min.x * len,
     bl1 = bb.max.x * len,
@@ -311,7 +312,7 @@ export function buildSpareStick() {
   const holder = new THREE.Group();
   holder.add(mesh);
   levelGroup.add(holder);
-  const body = new CANNON.Body({
+  const body = <SpareStick['body']>new CANNON.Body({
     mass: 0,
     material: M.plastic,
     angularDamping: 0.05,
@@ -347,7 +348,7 @@ export function buildSpareStick() {
   G.spareStick = { mesh: holder, body, loose: false };
   restSpareStick();
   // first touch from the ball knocks it loose: from then on it's a real body and falls over
-  body.addEventListener('collide', (e) => {
+  body.addEventListener('collide', (e: CollideEvent) => {
     if (e.body !== proj || G.spareStick?.body !== body || G.spareStick.loose) return;
     G.spareStick.loose = true;
     body.type = CANNON.Body.DYNAMIC;
@@ -356,17 +357,18 @@ export function buildSpareStick() {
     body.velocity.copy(proj.velocity).scale(0.4, body.velocity);
     // topple: it tips forward along the side wall, out of the corner and clear of the net, with a
     // short push so the corner contacts don't just stand it back up (see the preStep below)
-    G.spareStick.fall = new CANNON.Vec3(1, 0, 0); // top heads +z, toward the shooter
-    G.spareStick.fallT = 0.35;
-    body.angularVelocity.copy(G.spareStick.fall).scale(5, body.angularVelocity);
+    const ss = G.spareStick!;
+    ss.fall = new CANNON.Vec3(1, 0, 0); // top heads +z, toward the shooter
+    ss.fallT = 0.35;
+    body.angularVelocity.copy(ss.fall).scale(5, body.angularVelocity);
     body.wakeUp();
     wake();
   });
 }
 world.addEventListener('preStep', () => {
   const st = G.spareStick;
-  if (!st?.loose || !(st.fallT > 0)) return;
-  st.fallT -= STEP;
+  if (!st?.loose || !st.fall || !(st.fallT! > 0)) return;
+  st.fallT! -= STEP;
   st.body.torque.addScaledVector(0.35, st.fall, st.body.torque);
 });
 export function restSpareStick() {
@@ -390,7 +392,17 @@ export function buildDino() {
   const belly = new THREE.MeshStandardMaterial({ color: 0xc9e86a, roughness: 0.5 });
   const COM = 0.17,
     grp = new THREE.Group(),
-    add = (geo, mat, x, y, z, rz = 0, sx = 1, sy = 1, sz = 1) => {
+    add = (
+      geo: THREE.BufferGeometry,
+      mat: THREE.Material,
+      x: number,
+      y: number,
+      z: number,
+      rz = 0,
+      sx = 1,
+      sy = 1,
+      sz = 1,
+    ) => {
       const o = new THREE.Mesh(geo, mat);
       o.position.set(x, y - COM, z);
       o.rotation.z = rz;
@@ -413,13 +425,14 @@ export function buildDino() {
   } // tiny arms
   G.dinoMesh = grp;
   levelGroup.add(grp);
-  G.dino = new CANNON.Body({
+  G.dino = <DinoBody>new CANNON.Body({
     mass: 0.17,
     material: M.plastic,
     angularDamping: 0.15,
     linearDamping: 0.05,
   });
-  const sh = (s, x, y, z, q) => G.dino.addShape(s, new CANNON.Vec3(x, y - COM, z), q);
+  const sh = (s: CANNON.Shape, x: number, y: number, z: number, q?: CANNON.Quaternion) =>
+    G.dino!.addShape(s, new CANNON.Vec3(x, y - COM, z), q);
   sh(new CANNON.Sphere(0.1), 0, 0.2, 0);
   sh(new CANNON.Box(new CANNON.Vec3(0.075, 0.045, 0.043)), 0.12, 0.33, 0);
   sh(
@@ -433,7 +446,7 @@ export function buildDino() {
   G.dino.home = new CANNON.Vec3(-L.goalW / 2 + 0.22, COM + 0.002, 0.5); // in front of the left half of the mouth
   world.addBody(G.dino);
   resetDino();
-  G.dino.addEventListener('collide', (e) => {
+  G.dino.addEventListener('collide', (e: CollideEvent) => {
     if (e.body !== proj) return;
     const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
     if (v > 0.3) {
@@ -459,8 +472,8 @@ export function syncProps() {
     G.spareStick.mesh.quaternion.copy(G.spareStick.body.quaternion);
   }
   if (!G.dino) return;
-  G.dinoMesh.position.copy(G.dino.position);
-  G.dinoMesh.quaternion.copy(G.dino.quaternion);
+  G.dinoMesh!.position.copy(G.dino.position);
+  G.dinoMesh!.quaternion.copy(G.dino.quaternion);
   G.dino.quaternion.vmult(new CANNON.Vec3(0, 1, 0), _up);
   if (_up.y < 0.5 && !G.dino.down) {
     G.dino.down = true;
