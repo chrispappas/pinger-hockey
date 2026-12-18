@@ -5,7 +5,7 @@ import { G, type CollideEvent } from './shared';
 import { drumThump, dullPing, neighbourhood, noise, ping, sfx } from './audio';
 import { camHome, camTarget, resetDino } from './basement';
 import { floorAt, placeMat } from './driveway';
-import { HOLD_Y, lockerSeat } from './locker';
+import { BIN, CAN, HOLD_Y, lockerSeat } from './locker';
 import { flash } from './hud';
 import { L, groundBody, proj, raw, state } from './level';
 import { wake } from './loop';
@@ -59,6 +59,7 @@ export function spotRight() {
 export function placeSpot() {
   if (L.throw && spot.h !== undefined) {
     // the locker room: sat at a stall facing heading h, the ball held out in front of you
+    spot.h = keepBinInView(spot.ex!, spot.ez!, spot.h);
     spot.x = spot.ex! + Math.sin(spot.h) * spot.back;
     spot.z = spot.ez! + Math.cos(spot.h) * spot.back;
     spot.a = Math.atan2(spot.x, spot.z);
@@ -113,12 +114,39 @@ export function moveSpot() {
   placeSpot();
 }
 
+/** The camera's vertical field of view, degrees, for this aspect ratio: wider on a portrait screen. */
+export function vfov(asp: number) {
+  const fov = L.throw ? 72 : 42; // seated in a small room: a wider view
+  return asp < 1 ? Math.min(80, fov / Math.max(0.55, asp) ** 0.6) : fov;
+}
+/** Locker room: turn heading h (from eyes at ex, ez) just enough that at least most of the nearer-
+ *  to-centre bin is on screen, given this screen's horizontal field of view. */
+export function keepBinInView(ex: number, ez: number, h: number) {
+  const asp = innerWidth / innerHeight,
+    half = Math.atan(Math.tan(THREE.MathUtils.degToRad(vfov(asp)) / 2) * asp);
+  let best = 0,
+    bestOff = Infinity;
+  for (const b of [
+    { x: CAN.x, z: CAN.z, w: CAN.r },
+    { x: BIN.x, z: BIN.z, w: BIN.w / 2 },
+  ]) {
+    const to = Math.atan2(b.x - ex, b.z - ez),
+      off = Math.atan2(Math.sin(to - h), Math.cos(to - h)),
+      // its centre may sit no further out than the screen edge, less a third of its width and a margin
+      lim = half - Math.atan(b.w / Math.hypot(b.x - ex, b.z - ez)) * 0.35 - 0.06;
+    const excess = Math.abs(off) - lim;
+    if (excess < bestOff) {
+      bestOff = excess;
+      best = Math.sign(off) * Math.max(0, excess);
+    }
+  }
+  return h + best;
+}
 // Aim the camera so the puck sits ~28% above the bottom edge and the goal fits across.
 export function frameCamera() {
   const asp = innerWidth / innerHeight;
   camera.aspect = asp;
-  const fov = L.throw ? 72 : 42; // seated in a small room: a wider view
-  camera.fov = asp < 1 ? Math.min(80, fov / Math.max(0.55, asp) ** 0.6) : fov;
+  camera.fov = vfov(asp);
   camera.updateProjectionMatrix();
   if (L.throw && spot.h !== undefined) {
     // look along your heading, tilted down until the held ball sits low on screen
