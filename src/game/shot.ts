@@ -11,6 +11,7 @@ import { STEP, puckAsphalt, world } from './physics';
 import { camera } from './renderer';
 import { setClockSpeed, showRotatingAd } from './rink';
 import { markImpact, spot } from './spot';
+import { BIN, CAN } from './locker';
 import { HS, stick } from './stick';
 import { targets } from './targets';
 import type { Gesture } from './input';
@@ -297,9 +298,10 @@ export function saucer(g: Gesture) {
 }
 /** LOB: the locker room's toss. Speed (m/s) from no charge to full: up to about what an average
  *  person throws a baseball (~50 mph), the gauge squared so the slow end has room for gentle lobs;
- *  launch angle (degrees above level) from releasing at the low guide to the high one; and how far
+ *  launch angle from releasing at the low guide (aimed straight at the base of the bins) to the high
+ *  one (`high`, degrees above level); and how far
  *  the flick's lean turns it. Air drag is per toss (locker.ts TOSS). */
-export const LOB = { speed: [2.6, 22], angle: [12, 62], yaw: 0.9 };
+export const LOB = { speed: [2.6, 22], high: 62, yaw: 0.9 };
 /** A toss: hold on the ball to charge (input.ts TOSS_CHARGE_MS; no slapper, no saucer), then flick.
  *  The gauge sets how hard, where you let go between the shot guides how high (a flat toss at the
  *  low guide, a lob at the high one), and the flick's lean on screen turns it left or right. */
@@ -310,7 +312,9 @@ export function lob(g: Gesture) {
     yaw = (spot.h ?? Math.atan2(-p.x, -p.z)) - lean * LOB.yaw,
     rel = (c.y - g.release.y) / innerHeight,
     up = THREE.MathUtils.clamp((rel - FOLLOW.low) / (FOLLOW.high - FOLLOW.low), 0, 1),
-    angle = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(LOB.angle[0], LOB.angle[1], up)),
+    // the low guide aims down at the foot of the nearer bin, the high guide lobs
+    low = Math.min(...[CAN, BIN].map((b) => Math.atan2(-p.y, Math.hypot(b.x - p.x, b.z - p.z)))),
+    angle = THREE.MathUtils.lerp(low, THREE.MathUtils.degToRad(LOB.high), up),
     speed = THREE.MathUtils.lerp(LOB.speed[0], LOB.speed[1], g.charge ** 2),
     vh = speed * Math.cos(angle),
     vy = speed * Math.sin(angle);
