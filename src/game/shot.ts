@@ -20,7 +20,7 @@ type Vec3 = { x: number; y: number; z: number };
 // flick follow-through past contact, as a fraction of screen height: this short or less keeps it
 // along the ice, this long or more aims at HIGH_Y × net height
 // (mutable: the dev tuning slider in tune.ts drags them)
-export const FOLLOW = { low: 0.08, high: 0.42 },
+export const FOLLOW = { low: 0.22, high: 0.44 },
   HIGH_Y = 1.1,
   // past HIGH the shot keeps rising: a mis-swipe that carries on sails over the net, up to
   // WILD_Y × net height at HIGH + OVER, where the flick fires on its own (input.ts)

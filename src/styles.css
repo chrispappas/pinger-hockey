@@ -618,13 +618,24 @@ nav.flyout .help-btn[aria-pressed='true'] {
   background: #fff;
   color: #111;
 }
+body.help-open #trail,
+body.help-open #guide-box {
+  z-index: 56 !important;
+}
 body.help-open #hint {
   display: none;
+}
+#help-dim {
+  position: fixed;
+  inset: 0;
+  z-index: 54;
+  pointer-events: none;
+  animation: flyout-in 0.2s ease-out;
 }
 #help {
   position: fixed;
   inset: 0;
-  z-index: 55;
+  z-index: 57;
   overflow: auto;
   cursor: pointer;
   animation: flyout-in 0.2s ease-out;

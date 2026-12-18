@@ -9,7 +9,7 @@ import { wake } from './loop';
 import { stage } from './renderer';
 import { FOLLOW, OVER } from './shot';
 
-export const TUNE_KEY = 'pinger.follow2';
+export const TUNE_KEY = 'pinger.follow3';
 export const GUIDE_FADE = 0.5;
 let box: HTMLDivElement | null = null;
 // the puck's screen height, px: the bottom of the track (set each frame by drawBounds)
@@ -22,7 +22,6 @@ export function drawBounds(g: CanvasRenderingContext2D, x: number, y: number, sw
   if (box) {
     box.style.opacity = String(a);
     // above the help overlay, and shown under it even when guides are off
-    box.style.zIndex = help ? '56' : '50';
     box.style.display = S.guidesOn.value || help ? '' : 'none';
     if (Math.abs(y - puckY) > 0.5) {
       puckY = y;
@@ -68,6 +67,7 @@ export function mountTune() {
     Object.assign(FOLLOW, JSON.parse(localStorage.getItem(TUNE_KEY) ?? '{}'));
   } catch {}
   box = document.createElement('div');
+  box.id = 'guide-box'; // styles.css lifts it above the help overlay's dimming
   const el = box;
   el.style.cssText =
     `position:fixed;right:14px;top:0;height:${puckY}px;width:44px;z-index:50;touch-action:none;` +

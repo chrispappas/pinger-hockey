@@ -523,53 +523,54 @@ function HelpOverlay() {
     document.body.classList.add('help-open');
     return () => document.body.classList.remove('help-open');
   }, []);
+  // two layers: the dimming goes under the guides (z 54 < 56), the text over them (z 57)
   return (
-    <div
-      id="help"
-      role="dialog"
-      aria-label="How to shoot"
-      onClick={() => (S.help.value = false)}
-      style={{
-        background: `radial-gradient(circle at ${ps.x}px ${ps.y}px, transparent ${hole}px, rgba(4, 10, 24, 0.6) ${hole + 70}px)`,
-      }}
-    >
-      <div class="help-card">
-        <h2>How to shoot</h2>
-        <dl>
-          <dt>Wrist shot</dt>
-          <dd>
-            Touch the puck and hold. The ring fills blue to red: the fuller, the harder. Then flick
-            forward.
-          </dd>
-          <dt>Snap shot</dt>
-          <dd>Hold, pull back a little, then flick.</dd>
-          <dt>Slapshot</dt>
-          <dd>
-            Touch the puck and pull back to wind up: the further, the harder. Then swing forward
-            through the puck.
-          </dd>
-          <dt>Aim</dt>
-          <dd>The direction of your flick aims left and right.</dd>
-          <dt>Height</dt>
-          <dd>
-            How far you flick past the puck. Stop inside <b class="lo">LOW</b> to keep it on the
-            ice; carry on to <b class="hi">HIGH</b> for top shelf. Past HIGH it sails over the net,
-            and at the red line it shoots by itself.
-          </dd>
-          <dt>Power</dt>
-          <dd>Over 60% power, shots start to stray from where you aimed.</dd>
-          <dt>Shot guides</dt>
-          <dd>
-            The arcs show LOW and HIGH. Drag the handles on the right to suit your swipe. Turn them
-            on in Options.
-          </dd>
-        </dl>
-        <p class="help-close">Tap anywhere to close</p>
+    <>
+      <div
+        id="help-dim"
+        style={{
+          background: `radial-gradient(circle at ${ps.x}px ${ps.y}px, transparent ${hole}px, rgba(4, 10, 24, 0.6) ${hole + 70}px)`,
+        }}
+      />
+      <div id="help" role="dialog" aria-label="How to shoot" onClick={() => (S.help.value = false)}>
+        <div class="help-card">
+          <h2>How to shoot</h2>
+          <dl>
+            <dt>Wrist shot</dt>
+            <dd>
+              Touch the puck and hold. The ring fills blue to red: the fuller, the harder. Then
+              flick forward.
+            </dd>
+            <dt>Snap shot</dt>
+            <dd>Hold, pull back a little, then flick.</dd>
+            <dt>Slapshot</dt>
+            <dd>
+              Touch the puck and pull back to wind up: the further, the harder. Then swing forward
+              through the puck.
+            </dd>
+            <dt>Aim</dt>
+            <dd>The direction of your flick aims left and right.</dd>
+            <dt>Height</dt>
+            <dd>
+              How far you flick past the puck. Stop inside <b class="lo">LOW</b> to keep it on the
+              ice; carry on to <b class="hi">HIGH</b> for top shelf. Past HIGH it sails over the
+              net, and at the red line it shoots by itself.
+            </dd>
+            <dt>Power</dt>
+            <dd>Over 60% power, shots start to stray from where you aimed.</dd>
+            <dt>Shot guides</dt>
+            <dd>
+              The arcs show LOW and HIGH. Drag the handles on the right to suit your swipe. Turn
+              them on in Options.
+            </dd>
+          </dl>
+          <p class="help-close">Tap anywhere to close</p>
+        </div>
+        <div class="help-tag" style={{ left: `${ps.x}px`, top: `${ps.y + hole * 0.75}px` }}>
+          Touch the puck
+        </div>
       </div>
-      <div class="help-tag" style={{ left: `${ps.x}px`, top: `${ps.y + hole * 0.75}px` }}>
-        Touch the puck
-      </div>
-    </div>
+    </>
   );
 }
 
