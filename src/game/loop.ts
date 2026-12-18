@@ -208,7 +208,8 @@ export function tick() {
   projMesh.position.copy(p);
   projMesh.quaternion.copy(proj.quaternion);
   ring.visible = state.phase === 'ready' && !AD?.bare;
-  ring.position.set(p.x, 0.002, p.z);
+  // sit on whatever the puck rests on (the driveway mat is raised): its underside, plus a hair
+  ring.position.set(p.x, Math.max(0, p.y - proj.restY) + 0.003, p.z);
   ring.material.opacity = 0.35 + 0.3 * Math.sin(performance.now() / 250);
   updateGauge();
   // camera holds still 1.5 s after the shot's first impact
@@ -291,7 +292,7 @@ export function updateGauge() {
   if (lv >= 1) gauge.material.color.copy(_max);
   gauge.material.opacity = 0.95;
   gauge.position.copy(ring.position);
-  gauge.position.y += 0.001;
+  gauge.position.y += 0.002;
   if (lv >= GAUGE_SHAKE) {
     const k = (0.25 + (0.75 * (lv - GAUGE_SHAKE)) / (1 - GAUGE_SHAKE)) * u.r0 * 0.18 * sc;
     const dx = (Math.random() - 0.5) * 2 * k,

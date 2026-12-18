@@ -321,13 +321,24 @@ export function buildGoalAndProps() {
       transparent: true,
       opacity: 0.6,
       depthWrite: false,
+      // pulled toward the camera in the depth test so it never z-fights the floor (mat, ice)
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     }),
   );
   ring.rotation.x = -Math.PI / 2;
   levelGroup.add(ring);
   gauge = new THREE.Mesh(
     new THREE.RingGeometry(pr * 1.6, pr * 2.1, 48, 1, 0, 0),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false }),
+    new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -6,
+      polygonOffsetUnits: -6,
+    }),
   );
   gauge.userData = { r0: pr * 1.6, r1: pr * 2.1, fill: -1 };
   gauge.rotation.x = -Math.PI / 2;
