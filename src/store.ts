@@ -24,7 +24,7 @@ function persisted<T extends string | boolean>(key: string, initial: T): Signal<
 }
 
 export type Hand = 'L' | 'R';
-export type SceneId = 'basement' | 'driveway' | 'rink';
+export type SceneId = 'basement' | 'driveway' | 'rink' | 'locker';
 export type MenuTab = 'welcome' | 'settings' | 'scene';
 
 // Shared state between the 3D engine and the Preact UI.

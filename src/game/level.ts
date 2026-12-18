@@ -5,13 +5,14 @@ import { LEVELS, type Level } from './levels';
 import { loadStats, S } from '../store';
 import { G, type GameBody } from './shared';
 import { buildBasementCorner, buildClutter, buildDino } from './basement';
-import { hasBarrier } from '../router';
+import { hasBarrier, hasTutor } from '../router';
+import { buildLocker, lockerSeat, tapeBall } from './locker';
 import { buildDrivewayClutter, buildGarage, buildBarrier, buildMat } from './driveway';
 import { AD } from './engine';
 import { buildPipeNet, buildStreetNet } from './nets';
 import { M, world, type MaterialName } from './physics';
 import { buildTutor } from './props';
-import { scene } from './renderer';
+import { key, scene } from './renderer';
 import { buildRink, buildSpeedClock } from './rink';
 import { onCollide, placeSpot, spot, spotMax } from './spot';
 import { buildStick } from './stick';
@@ -30,6 +31,10 @@ export let ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>,
   projMesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>,
   levelGroup: THREE.Group,
   statics = [];
+/** Swap the ball's mesh (the locker room's tape ball). */
+export function setProjMesh(m: typeof projMesh) {
+  projMesh = m;
+}
 export type ShotType = 'wrist' | 'curve' | 'slap' | 'saucer';
 /** Session stats plus everything about the shot in progress (reset in resetProj). */
 export interface GameState {
@@ -46,6 +51,8 @@ export interface GameState {
   /** Predicted goal-mouth crossing, or null if the shot is going wide. */
   predict: { x: number; y: number; z: number } | null;
   scored: boolean;
+  /** locker room: what a tape ball scored in */
+  scoredIn?: 'can' | 'bin' | 'bath' | null;
   scoreX: number;
   scoreY: number;
   hitPost: boolean;
@@ -74,6 +81,7 @@ export const state: GameState = {
   phase: 'ready',
   shotT: 0,
   scored: false,
+  scoredIn: null,
   hitPost: false,
   crossed: false,
   hitTargets: 0,
@@ -136,7 +144,11 @@ export function buildLevel(i: number) {
 
   // floor (the rink builds its own sheet of ice, lines and boards)
   if (L.floor === 'ice') buildRink();
+  else if (L.throw) buildLocker();
   else buildFloor();
+  // indoors under ceiling lights: the outdoor sun's long shadows would stripe the room
+  key.castShadow = !L.throw;
+  key.intensity = L.throw ? 0.9 : 2.4;
   groundBody = addStatic(
     new CANNON.Plane(),
     new CANNON.Vec3(0, 0, 0),
@@ -190,105 +202,106 @@ export function buildFloor() {
 }
 // goal frame & net, projectile, stick, props and camera for the current level
 export function buildGoalAndProps() {
-  // goal frame: posts + crossbar (metal), back/bottom tubing
-  const r = L.proj === 'ball' ? 0.018 : 0.03,
-    W = L.goalW,
-    H = L.goalH,
-    D = L.goalD;
-  const frameMat = new THREE.MeshStandardMaterial({
-    color: L.frame,
-    metalness: 0.6,
-    roughness: 0.25,
-  });
-  const tube = (len: number, pos: THREE.Vector3, axis: 'x' | 'y' | 'z', base?: number) => {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 24), frameMat);
-    m.position.copy(pos);
-    if (axis === 'x') m.rotation.z = Math.PI / 2;
-    if (axis === 'z') m.rotation.x = Math.PI / 2;
-    m.castShadow = true;
-    levelGroup.add(m);
-    const q = new CANNON.Quaternion();
-    if (axis === 'x') q.setFromEuler(0, 0, Math.PI / 2);
-    if (axis === 'z') q.setFromEuler(Math.PI / 2, 0, 0);
-    const b = addStatic(
-      new CANNON.Cylinder(r, r, len, 16),
-      new CANNON.Vec3(pos.x, pos.y, pos.z),
-      'metal',
-      q,
-    );
-    if (base) b.isBase = true;
-    else b.isFrame = true; // base tubing sits under the mesh: thunk, not ping
-  };
-  const nt = netTexture();
-  nt.repeat.set(W / 0.06, H / 0.06);
-  const netMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    alphaMap: nt,
-    transparent: true,
-    side: THREE.DoubleSide,
-    roughness: 1,
-    depthWrite: false,
-  });
-  G.netBack = null;
-  if (L.net === 'street') buildStreetNet();
-  else if (L.net === 'nhl')
-    buildPipeNet(); // NHL net saved for a later level
-  else {
-    tube(H, new THREE.Vector3(-W / 2, H / 2, 0), 'y');
-    tube(H, new THREE.Vector3(W / 2, H / 2, 0), 'y');
-    tube(W + 2 * r, new THREE.Vector3(0, H, 0), 'x');
-    tube(W, new THREE.Vector3(0, r, -D), 'x', 1);
-    tube(D, new THREE.Vector3(-W / 2, r, -D / 2), 'z', 1);
-    tube(D, new THREE.Vector3(W / 2, r, -D / 2), 'z', 1);
-    // back upright curve (simplified as angled bars from crossbar to back base)
-    for (const sx of [-1, 1]) {
-      const a = new THREE.Vector3((sx * W) / 2, H, 0),
-        b = new THREE.Vector3((sx * W) / 2, r, -D);
-      const len = a.distanceTo(b),
-        mid = a.clone().add(b).multiplyScalar(0.5);
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.7, r * 0.7, len, 16), frameMat);
-      m.position.copy(mid);
-      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), a.clone().sub(b).normalize());
-      m.castShadow = true;
-      levelGroup.add(m);
-    }
-    const panel = (w: number, h: number, pos: THREE.Vector3, rotY: number, rotX = 0) => {
-      const tx = nt.clone();
-      tx.repeat.set(w / 0.06, h / 0.06);
-      tx.needsUpdate = true;
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), netMat.clone());
-      m.material.alphaMap = tx;
+  if (!L.throw) {
+    // goal frame: posts + crossbar (metal), back/bottom tubing
+    const r = L.proj === 'ball' ? 0.018 : 0.03,
+      W = L.goalW,
+      H = L.goalH,
+      D = L.goalD;
+    const frameMat = new THREE.MeshStandardMaterial({
+      color: L.frame,
+      metalness: 0.6,
+      roughness: 0.25,
+    });
+    const tube = (len: number, pos: THREE.Vector3, axis: 'x' | 'y' | 'z', base?: number) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 24), frameMat);
       m.position.copy(pos);
-      m.rotation.set(rotX, rotY, 0);
+      if (axis === 'x') m.rotation.z = Math.PI / 2;
+      if (axis === 'z') m.rotation.x = Math.PI / 2;
       m.castShadow = true;
       levelGroup.add(m);
+      const q = new CANNON.Quaternion();
+      if (axis === 'x') q.setFromEuler(0, 0, Math.PI / 2);
+      if (axis === 'z') q.setFromEuler(Math.PI / 2, 0, 0);
+      const b = addStatic(
+        new CANNON.Cylinder(r, r, len, 16),
+        new CANNON.Vec3(pos.x, pos.y, pos.z),
+        'metal',
+        q,
+      );
+      if (base) b.isBase = true;
+      else b.isFrame = true; // base tubing sits under the mesh: thunk, not ping
     };
-    const slant = Math.hypot(H, D),
-      ang = Math.atan2(D, H);
-    panel(W, slant, new THREE.Vector3(0, H / 2, -D / 2), 0, ang); // back slanted
-    panel(D, H, new THREE.Vector3(-W / 2, H / 2, -D / 2), Math.PI / 2); // sides (approx)
-    panel(D, H, new THREE.Vector3(W / 2, H / 2, -D / 2), Math.PI / 2);
-    // physics net: thick boxes
-    const t = 0.05;
-    addStatic(
-      new CANNON.Box(new CANNON.Vec3(W / 2, slant / 2, t)),
-      new CANNON.Vec3(0, H / 2 + t * Math.sin(ang), -D / 2 - t * Math.cos(ang)),
-      'net',
-      new CANNON.Quaternion().setFromEuler(ang, 0, 0),
-    ).isNet = true; // top at crossbar, foot at back bar
-    for (const sx of [-1, 1])
+    const nt = netTexture();
+    nt.repeat.set(W / 0.06, H / 0.06);
+    const netMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      alphaMap: nt,
+      transparent: true,
+      side: THREE.DoubleSide,
+      roughness: 1,
+      depthWrite: false,
+    });
+    G.netBack = null;
+    if (L.net === 'street') buildStreetNet();
+    else if (L.net === 'nhl')
+      buildPipeNet(); // NHL net saved for a later level
+    else {
+      tube(H, new THREE.Vector3(-W / 2, H / 2, 0), 'y');
+      tube(H, new THREE.Vector3(W / 2, H / 2, 0), 'y');
+      tube(W + 2 * r, new THREE.Vector3(0, H, 0), 'x');
+      tube(W, new THREE.Vector3(0, r, -D), 'x', 1);
+      tube(D, new THREE.Vector3(-W / 2, r, -D / 2), 'z', 1);
+      tube(D, new THREE.Vector3(W / 2, r, -D / 2), 'z', 1);
+      // back upright curve (simplified as angled bars from crossbar to back base)
+      for (const sx of [-1, 1]) {
+        const a = new THREE.Vector3((sx * W) / 2, H, 0),
+          b = new THREE.Vector3((sx * W) / 2, r, -D);
+        const len = a.distanceTo(b),
+          mid = a.clone().add(b).multiplyScalar(0.5);
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.7, r * 0.7, len, 16), frameMat);
+        m.position.copy(mid);
+        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), a.clone().sub(b).normalize());
+        m.castShadow = true;
+        levelGroup.add(m);
+      }
+      const panel = (w: number, h: number, pos: THREE.Vector3, rotY: number, rotX = 0) => {
+        const tx = nt.clone();
+        tx.repeat.set(w / 0.06, h / 0.06);
+        tx.needsUpdate = true;
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), netMat.clone());
+        m.material.alphaMap = tx;
+        m.position.copy(pos);
+        m.rotation.set(rotX, rotY, 0);
+        m.castShadow = true;
+        levelGroup.add(m);
+      };
+      const slant = Math.hypot(H, D),
+        ang = Math.atan2(D, H);
+      panel(W, slant, new THREE.Vector3(0, H / 2, -D / 2), 0, ang); // back slanted
+      panel(D, H, new THREE.Vector3(-W / 2, H / 2, -D / 2), Math.PI / 2); // sides (approx)
+      panel(D, H, new THREE.Vector3(W / 2, H / 2, -D / 2), Math.PI / 2);
+      // physics net: thick boxes
+      const t = 0.05;
       addStatic(
-        new CANNON.Box(new CANNON.Vec3(t, H / 2, D / 2)),
-        new CANNON.Vec3(sx * (W / 2 + t), H / 2, -D / 2),
+        new CANNON.Box(new CANNON.Vec3(W / 2, slant / 2, t)),
+        new CANNON.Vec3(0, H / 2 + t * Math.sin(ang), -D / 2 - t * Math.cos(ang)),
+        'net',
+        new CANNON.Quaternion().setFromEuler(ang, 0, 0),
+      ).isNet = true; // top at crossbar, foot at back bar
+      for (const sx of [-1, 1])
+        addStatic(
+          new CANNON.Box(new CANNON.Vec3(t, H / 2, D / 2)),
+          new CANNON.Vec3(sx * (W / 2 + t), H / 2, -D / 2),
+          'net',
+        ).isNet = true;
+      addStatic(
+        new CANNON.Box(new CANNON.Vec3(W / 2, t, D / 2)),
+        new CANNON.Vec3(0, H + t + r, -D / 2),
         'net',
       ).isNet = true;
-    addStatic(
-      new CANNON.Box(new CANNON.Vec3(W / 2, t, D / 2)),
-      new CANNON.Vec3(0, H + t + r, -D / 2),
-      'net',
-    ).isNet = true;
+    }
   }
-
   // projectile
   const isBall = L.proj === 'ball';
   const pr = isBall ? 0.032 : 0.038,
@@ -372,8 +385,11 @@ export function buildGoalAndProps() {
     if (S.matOn.value || AD) buildMat();
   }
   if (hasBarrier(L.id) && S.barrierOn.value && !AD) buildBarrier();
-  if (L.id !== 'basement' && S.tutorOn.value && !AD) buildTutor();
-  buildTargets();
+  if (hasTutor(L.id) && S.tutorOn.value && !AD) buildTutor();
+  if (L.throw) {
+    // the locker room: no stick (you throw, stick.ts hides it), no targets; a crumpled tape ball
+    tapeBall();
+  } else buildTargets();
   buildSpeedClock();
 
   // camera
@@ -385,5 +401,10 @@ export function buildGoalAndProps() {
   spot.bag0 = true;
   spot.cy = cy;
   spot.back = cz - L.dist;
+  if (L.throw) {
+    // sat at a stall: eyes at seated height, right behind the ball
+    Object.assign(spot, lockerSeat({ x: 99, z: 99 }));
+    spot.cy = 1.15;
+  }
   placeSpot();
 }

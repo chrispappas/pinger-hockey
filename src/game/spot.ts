@@ -5,6 +5,7 @@ import { G, type CollideEvent } from './shared';
 import { drumThump, dullPing, neighbourhood, noise, ping, sfx } from './audio';
 import { camHome, camTarget, resetDino } from './basement';
 import { floorAt, placeMat } from './driveway';
+import { lockerSeat } from './locker';
 import { flash } from './hud';
 import { L, groundBody, proj, raw, state } from './level';
 import { wake } from './loop';
@@ -19,7 +20,12 @@ import { restockTargets } from './targets';
 // a = angle off straight-on (+ = shooter's right of centre), r = distance; moves every 5 shots
 // distance range per scene, m: no point-blank slappers (they could outrun the net's catch), and
 // room to back right out where the scene allows it
-export const SPOT_RANGE = { basement: [2.2, 4.5], driveway: [4, 10], rink: [4.5, 12] },
+export const SPOT_RANGE = {
+    basement: [2.2, 4.5],
+    driveway: [4, 10],
+    rink: [4.5, 12],
+    locker: [1, 4.5], // unused: you sit at a stall (lockerSeat)
+  },
   spotMin = () => SPOT_RANGE[L.id][0],
   SPOT_ANG = Math.PI / 6,
   SPOT_STEP = Math.PI / 18,
@@ -59,6 +65,12 @@ export function placeSpot() {
   S.spot.value = { deg, r: spot.r };
 }
 export function moveSpot() {
+  if (L.throw) {
+    // the locker room: up and over to another stall
+    Object.assign(spot, lockerSeat(spot));
+    placeSpot();
+    return;
+  }
   // angles (-30°..+30° in 10° steps; fewer in the basement) come from a shuffled bag: each visited once per cycle
   // the basement's right wall runs past the camera: only up to +20° keeps the camera inside it
   const n = Math.round(spot.a / SPOT_STEP),
@@ -92,7 +104,8 @@ export function moveSpot() {
 export function frameCamera() {
   const asp = innerWidth / innerHeight;
   camera.aspect = asp;
-  camera.fov = asp < 1 ? Math.min(70, 42 / Math.max(0.55, asp) ** 0.6) : 42;
+  const fov = L.throw ? 58 : 42; // seated in a small room: a wider view
+  camera.fov = asp < 1 ? Math.min(80, fov / Math.max(0.55, asp) ** 0.6) : fov;
   camera.updateProjectionMatrix();
   const P = spotPt(new THREE.Vector3(), 0, 0, spot.r);
   let lo = -L.goalD,
@@ -105,7 +118,8 @@ export function frameCamera() {
     camera.lookAt(camTarget);
     camera.updateMatrixWorld();
     const y = P.clone().project(camera).y;
-    if (y < -0.45) lo = z;
+    if (y < (L.throw ? -0.72 : -0.45))
+      lo = z; // locker room: ball low, the room's middle in view
     else hi = z;
   }
 }

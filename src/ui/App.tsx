@@ -13,6 +13,7 @@ import {
   hasNetChoice,
   hasProps,
   hasBarrier,
+  hasTargets,
   hasMat,
   hasTargetSize,
   hasTutor,
@@ -104,7 +105,7 @@ function SceneFlyout() {
     ['Clutter', S.propsOn, hasProps(id)],
     ['Mat', S.matOn, hasMat(id)],
     ['Sauce Barrier', S.barrierOn, hasBarrier(id)],
-    ['Targets', S.targetsOn, true],
+    ['Targets', S.targetsOn, hasTargets(id)],
   ];
   return (
     <nav class={'flyout' + (open ? ' open' : '')} aria-label="Scene options">
@@ -171,6 +172,7 @@ const CARD_COLOURS = {
   basement: ['#ff3b1a', '#fff'],
   driveway: ['#ff2a1f', '#fff'],
   rink: ['#0b1630', '#205888', '#d71920'],
+  locker: ['#1f5fbf', '#fff'],
 };
 const GLOW = ['#0b1630', '#205888'];
 function Card() {

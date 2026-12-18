@@ -2,7 +2,7 @@ export type Floor = 'carpet' | 'asphalt' | 'ice';
 export type NetKind = 'street' | 'nhl';
 
 export interface Level {
-  id: 'basement' | 'driveway' | 'rink';
+  id: 'basement' | 'driveway' | 'rink' | 'locker';
   name: string;
   sub: string;
   who: string;
@@ -18,6 +18,8 @@ export interface Level {
   /** multiplies the swipe-to-speed mapping (default 1) */
   speedScale?: number;
   frame: number;
+  /** a throwing scene (locker room): no net, stick or targets; tape balls lobbed into bins */
+  throw?: boolean;
 }
 
 // ---------- Levels ----------
@@ -69,5 +71,21 @@ export const LEVELS: readonly Level[] = [
     maxSpeed: 46,
     speedScale: 1.35,
     frame: 0xd71920,
+  },
+  {
+    id: 'locker',
+    name: 'THE LOCKER ROOM',
+    sub: 'Tape balls · garbage can · blue bin',
+    who: 'Dressing Room Dunker',
+    bg: '#1a1d20', // a closed room
+    floor: 'carpet', // physics only: soft and grippy like the rubber floor (locker.ts draws the room)
+    proj: 'ball',
+    goalW: 0, // no net: nothing crosses a goal mouth (locker.ts scores the bins)
+    goalH: 1,
+    goalD: 0.3,
+    dist: 3,
+    maxSpeed: 12,
+    frame: 0x8a8f94,
+    throw: true,
   },
 ];

@@ -110,22 +110,25 @@ export function resolve() {
           : state.scoreY > L.goalH * 0.7 && Math.random() < 0.6
             ? pick(CARDS.top)
             : null;
+    const locker = state.scoredIn ? pick(CARDS[state.scoredIn]) : null;
     showCard(
-      bar
-        ? pick(CARDS.bar)
-        : state.hitPost
-          ? pick(CARDS.post)
-          : state.dinoDown
-            ? pick(CARDS.dinoGoal)
-            : hole
-              ? hole
-              : ty === 'slap'
-                ? pick(CARDS.slap)
-                : ty === 'curve'
-                  ? pick(proj.kind === 'ball' ? CARDS.banana : CARDS.snipe)
-                  : state.streak >= 3
-                    ? pick(CARDS.fire)
-                    : pick(CARDS.goal),
+      locker
+        ? locker
+        : bar
+          ? pick(CARDS.bar)
+          : state.hitPost
+            ? pick(CARDS.post)
+            : state.dinoDown
+              ? pick(CARDS.dinoGoal)
+              : hole
+                ? hole
+                : ty === 'slap'
+                  ? pick(CARDS.slap)
+                  : ty === 'curve'
+                    ? pick(proj.kind === 'ball' ? CARDS.banana : CARDS.snipe)
+                    : state.streak >= 3
+                      ? pick(CARDS.fire)
+                      : pick(CARDS.goal),
       `${L.who} · ${state.streak} straight`,
     );
   } else {

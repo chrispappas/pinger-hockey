@@ -45,7 +45,8 @@ export type MaterialName =
   | 'plastic'
   | 'boards'
   | 'kick'
-  | 'glass';
+  | 'glass'
+  | 'tape';
 export const M = {} as Record<MaterialName, CANNON.Material>;
 for (const n of <MaterialName[]>[
   'ball',
@@ -60,6 +61,7 @@ for (const n of <MaterialName[]>[
   'boards',
   'kick',
   'glass',
+  'tape',
 ])
   M[n] = new CANNON.Material(n);
 export const cm = (a: MaterialName, b: MaterialName, friction: number, restitution: number) => {
@@ -95,6 +97,9 @@ cm('puck', 'tutor', 0.3, 0.3);
 cm('ball', 'plastic', 0.4, 0.5);
 cm('plastic', 'carpet', 0.7, 0.1);
 cm('ball', 'net', 0.9, 0.04);
+// tape balls: crumpled sock tape, barely bounce
+cm('tape', 'carpet', 0.9, 0.12);
+cm('tape', 'plastic', 0.6, 0.18);
 cm('puck', 'net', 0.9, 0.02);
 // rolling/sliding resistance per surface (cannon has no rolling friction)
 export const ROLL = {

@@ -110,6 +110,7 @@ export function shoot(g: Gesture) {
   const knee = (g.slap ? 80 : 70) / 2.23694,
     cap = (g.slap ? 110 : 90) / 2.23694;
   if (speed > knee) speed = knee + (cap - knee) * Math.tanh((speed - knee) / (cap - knee));
+  if (L.throw) return lob(g);
   if (g.saucer) return saucer(g);
   // aim: left/right is the stroke's direction, extended from the contact point up to the net's
   // mid-height on screen and projected onto the goal plane. Height is how far the finger carried on
@@ -294,6 +295,46 @@ export function saucer(g: Gesture) {
   hintShot();
   updateStats();
 }
+/** LOB: the locker room's throw. */
+export const LOB = { apex: [0.9, 2.35], dist: [0.35, 1.45], yaw: 0.9 };
+/** A tape ball lobbed underhand: aimed along the flick (its angle on screen turns the throw left or
+ *  right of straight at the room's middle), the release point setting how high it goes and the gauge
+ *  how far it carries (a fraction of the way to the middle, where the bins are). */
+export function lob(g: Gesture) {
+  const p = proj.position,
+    c = g.contact,
+    lean = Math.atan2(g.release.x - c.x, Math.max(1, c.y - g.release.y)),
+    // straight ahead is toward the middle of the room; the flick's lean turns it
+    fx = -p.x,
+    fz = -p.z,
+    d = Math.hypot(fx, fz) || 1,
+    yaw = Math.atan2(fx, fz) - lean * LOB.yaw,
+    rel = (c.y - g.release.y) / innerHeight,
+    apex = THREE.MathUtils.lerp(
+      LOB.apex[0],
+      LOB.apex[1],
+      THREE.MathUtils.clamp(rel / FOLLOW.high, 0, 1),
+    ),
+    vy = Math.sqrt(2 * 9.81 * Math.max(0.05, apex - p.y)),
+    t = vy / 9.81 + Math.sqrt((2 * Math.max(0, apex - proj.restY)) / 9.81),
+    vh = (d * THREE.MathUtils.lerp(LOB.dist[0], LOB.dist[1], g.charge)) / t;
+  proj.velocity.set(Math.sin(yaw) * vh, vy, Math.cos(yaw) * vh);
+  proj.angularVelocity.set((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, 0);
+  state.duffed = false;
+  state.scoredIn = null;
+  const speed = Math.hypot(vh, vy);
+  state.shotSpeed = speed;
+  state.predict = null;
+  state.shotType = 'wrist';
+  sfx.shot(proj.kind, speed * 0.5, false);
+  state.phase = 'flying';
+  state.shotT = 0;
+  state.shotAt = performance.now();
+  state.shots++;
+  G.trPts = [];
+  hintShot();
+  updateStats();
+}
 // Magnus force (ball) and gyroscopic flatness (spinning puck), applied every physics substep
 world.addEventListener('preStep', () => {
   if (!proj || state.phase !== 'flying') return;
@@ -391,7 +432,7 @@ world.addEventListener('postStep', () => {
 export const netState = { in: false, z: 0, e: 0.2, k: 0.85 };
 export let outPrev: Vec3 | null = null; // last step's position, for the outside-of-the-net sweep
 world.addEventListener('postStep', () => {
-  if (!proj || state.phase === 'ready') return void (outPrev = null);
+  if (!proj || state.phase === 'ready' || L.throw) return void (outPrev = null);
   const p = proj.position,
     v = proj.velocity,
     W = L.goalW,

@@ -1,0 +1,582 @@
+// Locker room: a throwing scene. Painted cinder-block walls, wooden benches with stall dividers,
+// hooks and shelves all the way round, rubber floor, a pillar for no good reason, the rink door at
+// one end and the bathroom door propped open at the other. Tape balls go in the garbage can, the
+// blue bin, or the bathroom. The player sits at a stall and moves to a random one every 5 throws.
+import * as THREE from 'three';
+import * as CANNON from 'cannon-es';
+import { ctx2d } from './textures';
+import { L, addStatic, levelGroup, proj, projMesh, setProjMesh, state } from './level';
+import { M } from './physics';
+import { world } from './physics';
+import { resolve } from './hud';
+
+/** Room outline (x, z), metres, clockwise from above: an L, the notch cut out of one corner. */
+export const ROOM = {
+  pts: [
+    [-4.2, -3.2],
+    [4.2, -3.2],
+    [4.2, 1.0],
+    [2.4, 1.0],
+    [2.4, 3.2],
+    [-4.2, 3.2],
+  ] as [number, number][],
+  h: 2.7,
+  /** doorways in wall segments (index into pts → next): centre along the wall from its start, width */
+  rinkDoor: { seg: 5, at: 3.2, w: 1.0 },
+  bathDoor: { seg: 1, at: 1.0, w: 1.0 },
+  pillar: { x: -3.1, z: -2.0, s: 0.45 },
+};
+/** Where the bathroom is (beyond the east wall, x > 4.2). */
+export const BATH = { x0: 4.2, x1: 6.6, z0: -3.2, z1: 0.6 };
+/** The garbage can and the recycling bin in the middle of the room. */
+export const CAN = { x: -0.3, z: 0.1, r: 0.32, h: 0.82 },
+  BIN = { x: 0.42, z: 0.05, w: 0.42, d: 0.6, h: 0.62 };
+/** Seat stalls: one every STALL metres along the benches. */
+export const SEAT_REACH = 1.3,
+  STALL = 0.75,
+  BENCH = { d: 0.45, h: 0.45 };
+
+type Seat = { x: number; z: number; nx: number; nz: number };
+export let seats: Seat[] = [];
+
+const wallTex = () => blockTexture('#c9d3dc', '#aeb9c3'),
+  bathTex = () => tileTexture('#e9eef0', '#b9c4c8', 0.15);
+
+/** Build the room. */
+export function buildLocker() {
+  seats = [];
+  const g = levelGroup,
+    H = ROOM.h,
+    P = ROOM.pts;
+  // floor: rubber tiles, speckled
+  const shape = new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x, -z)));
+  const floorMat = new THREE.MeshStandardMaterial({ map: rubberTexture(), roughness: 0.95 });
+  const floor = new THREE.Mesh(new THREE.ShapeGeometry(shape), floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  g.add(floor);
+  const ceil = new THREE.Mesh(
+    new THREE.ShapeGeometry(shape),
+    new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 1, side: THREE.DoubleSide }),
+  );
+  ceil.rotation.x = -Math.PI / 2;
+  ceil.position.y = H;
+  g.add(ceil);
+  addStatic(
+    new CANNON.Box(new CANNON.Vec3(10, 0.2, 10)),
+    new CANNON.Vec3(0, H + 0.2, 0),
+    'plastic',
+  );
+  // fluorescent panels
+  const glow = new THREE.MeshBasicMaterial({ color: 0xfdfdf4 });
+  for (const [x, z] of [
+    [-2.4, -1.6],
+    [0, -1.6],
+    [2.4, -1.6],
+    [-2.4, 1.6],
+    [0, 1.6],
+  ]) {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3), glow);
+    p.rotation.x = Math.PI / 2;
+    p.position.set(x, H - 0.005, z);
+    g.add(p);
+  }
+  const roomLight = new THREE.PointLight(0xfff8ee, 6, 12, 1.4);
+  roomLight.position.set(0, H - 0.3, 0);
+  g.add(roomLight);
+
+  const wallMat = new THREE.MeshStandardMaterial({ map: wallTex(), roughness: 0.9 });
+  for (let i = 0; i < P.length; i++) {
+    const [ax, az] = P[i],
+      [bx, bz] = P[(i + 1) % P.length],
+      len = Math.hypot(bx - ax, bz - az),
+      ux = (bx - ax) / len,
+      uz = (bz - az) / len,
+      // inward normal (clockwise outline seen from above, x right z down: inward is to the right)
+      nx = -uz,
+      nz = ux;
+    const door =
+      i === ROOM.rinkDoor.seg ? ROOM.rinkDoor : i === ROOM.bathDoor.seg ? ROOM.bathDoor : null;
+    // wall pieces either side of a doorway, and the header over it
+    const pieces: [number, number, number, number][] = door
+      ? [
+          [0, door.at - door.w / 2, 0, H],
+          [door.at + door.w / 2, len, 0, H],
+          [door.at - door.w / 2, door.at + door.w / 2, 2.1, H],
+        ]
+      : [[0, len, 0, H]];
+    for (const [s0, s1, y0, y1] of pieces) {
+      const w = s1 - s0,
+        h = y1 - y0,
+        cx = ax + ux * (s0 + w / 2),
+        cz = az + uz * (s0 + w / 2);
+      const tex = wallMat.map!.clone();
+      tex.needsUpdate = true;
+      tex.repeat.set(w / 1.6, h / 1.6);
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, h),
+        new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }),
+      );
+      m.position.set(cx, y0 + h / 2, cz);
+      m.rotation.y = Math.atan2(nx, nz);
+      m.receiveShadow = true;
+      g.add(m);
+      const q = new CANNON.Quaternion().setFromEuler(0, Math.atan2(nx, nz), 0);
+      addStatic(
+        new CANNON.Box(new CANNON.Vec3(w / 2, h / 2, 0.1)),
+        new CANNON.Vec3(cx - nx * 0.1, y0 + h / 2, cz - nz * 0.1),
+        'plastic',
+        q,
+      );
+    }
+    if (i === ROOM.rinkDoor.seg) rinkDoor(ax + ux * door!.at, az + uz * door!.at, nx, nz);
+    // benches with stalls, leaving the doorways and the pillar's corner clear
+    const n = Math.floor((len - 0.3) / STALL);
+    const off = (len - n * STALL) / 2;
+    for (let k = 0; k < n; k++) {
+      const s = off + STALL * (k + 0.5);
+      if (door && Math.abs(s - door.at) < door.w / 2 + STALL * 0.6) continue;
+      const x = ax + ux * s + nx * (BENCH.d / 2),
+        z = az + uz * s + nz * (BENCH.d / 2);
+      if (Math.hypot(x - ROOM.pillar.x, z - ROOM.pillar.z) < 0.7) continue;
+      stall(x, z, ux, uz, nx, nz);
+      const seat = { x: x + nx * 0.25, z: z + nz * 0.25, nx, nz };
+      // no seat whose view of the bins runs past the pillar (you'd stare at cinder block)
+      if (segDist(ROOM.pillar.x, ROOM.pillar.z, seat.x, seat.z, CAN.x, CAN.z) > 0.75)
+        seats.push(seat);
+    }
+  }
+  // the pillar, near a corner
+  {
+    const { x, z, s } = ROOM.pillar;
+    const tex = wallMat.map!.clone();
+    tex.needsUpdate = true;
+    tex.repeat.set(s / 1.6, H / 1.6);
+    const m = new THREE.Mesh(
+      new THREE.BoxGeometry(s, H, s),
+      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }),
+    );
+    m.position.set(x, H / 2, z);
+    m.castShadow = m.receiveShadow = true;
+    g.add(m);
+    addStatic(
+      new CANNON.Box(new CANNON.Vec3(s / 2, H / 2, s / 2)),
+      new CANNON.Vec3(x, H / 2, z),
+      'plastic',
+    );
+  }
+  buildBathroom();
+  buildCan();
+  buildBin();
+}
+
+/** Distance from point (px, pz) to the segment a → b. */
+function segDist(px: number, pz: number, ax: number, az: number, bx: number, bz: number) {
+  const dx = bx - ax,
+    dz = bz - az,
+    t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(px - ax - dx * t, pz - az - dz * t);
+}
+const wood = () => new THREE.MeshStandardMaterial({ color: 0xb98a55, roughness: 0.6 });
+/** One stall: bench seat, a divider on its left, a hook pair and the shelf above. */
+function stall(x: number, z: number, ux: number, uz: number, nx: number, nz: number) {
+  const g = levelGroup,
+    rot = Math.atan2(nx, nz),
+    seatMat = wood();
+  const add = (
+    w: number,
+    h: number,
+    d: number,
+    px: number,
+    py: number,
+    pz: number,
+    mat: THREE.Material,
+    solid = true,
+  ) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(px, py, pz);
+    m.rotation.y = rot;
+    m.castShadow = m.receiveShadow = true;
+    g.add(m);
+    if (solid)
+      addStatic(
+        new CANNON.Box(new CANNON.Vec3(w / 2, h / 2, d / 2)),
+        new CANNON.Vec3(px, py, pz),
+        'plastic',
+        new CANNON.Quaternion().setFromEuler(0, rot, 0),
+      );
+  };
+  // seat (local: x along the wall, z out from it)
+  add(STALL, 0.05, BENCH.d, x, BENCH.h, z, seatMat);
+  const leg = new THREE.MeshStandardMaterial({ color: 0x555b60, metalness: 0.5, roughness: 0.4 });
+  add(0.05, BENCH.h - 0.025, 0.05, x + nx * 0.15, (BENCH.h - 0.025) / 2, z + nz * 0.15, leg, false);
+  // divider on one side, from bench to shelf
+  const dx = x - ux * (STALL / 2),
+    dz = z - uz * (STALL / 2);
+  const div = new THREE.Mesh(new THREE.BoxGeometry(0.03, 1.55, BENCH.d), wood());
+  div.position.set(dx, BENCH.h + 0.775, dz);
+  div.rotation.y = rot;
+  div.castShadow = true;
+  g.add(div);
+  // shelf over the stall
+  const sx = x - nx * (BENCH.d / 2) + nx * 0.18,
+    sz = z - nz * (BENCH.d / 2) + nz * 0.18;
+  add(STALL, 0.03, 0.36, sx, 2.0, sz, seatMat);
+  // hooks
+  const hookMat = new THREE.MeshStandardMaterial({
+    color: 0x9aa0a6,
+    metalness: 0.8,
+    roughness: 0.3,
+  });
+  for (const t of [-0.18, 0.18]) {
+    const h = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.08, 8), hookMat);
+    h.rotation.x = Math.PI / 2.6;
+    h.position.set(
+      x + ux * t - nx * (BENCH.d / 2 - 0.04),
+      1.55,
+      z + uz * t - nz * (BENCH.d / 2 - 0.04),
+    );
+    h.rotation.y = rot;
+    g.add(h);
+  }
+}
+
+/** The rink door, closed: navy with a small window. */
+function rinkDoor(x: number, z: number, nx: number, nz: number) {
+  const g = levelGroup,
+    rot = Math.atan2(nx, nz);
+  const d = new THREE.Mesh(
+    new THREE.BoxGeometry(0.96, 2.08, 0.05),
+    new THREE.MeshStandardMaterial({ color: 0x1b2d55, metalness: 0.3, roughness: 0.5 }),
+  );
+  d.position.set(x - nx * 0.03, 1.04, z - nz * 0.03);
+  d.rotation.y = rot;
+  g.add(d);
+  const win = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.3, 0.4),
+    new THREE.MeshBasicMaterial({ color: 0xcfe8ff }),
+  );
+  win.position.set(x - nx * 0.004, 1.5, z - nz * 0.004); // just proud of the door's room face
+  win.rotation.y = rot;
+  g.add(win);
+  addStatic(
+    new CANNON.Box(new CANNON.Vec3(0.5, 1.05, 0.05)),
+    new CANNON.Vec3(x - nx * 0.05, 1.05, z - nz * 0.05),
+    'plastic',
+    new CANNON.Quaternion().setFromEuler(0, rot, 0),
+  );
+}
+
+/** Through the propped door: tile floor and walls, and a shower stall at the back. */
+function buildBathroom() {
+  const g = levelGroup,
+    { x0, x1, z0, z1 } = BATH,
+    H = ROOM.h,
+    w = x1 - x0,
+    d = z1 - z0;
+  const tile = bathTex();
+  const floorTex = tile.clone();
+  floorTex.needsUpdate = true;
+  floorTex.repeat.set(w / 0.9, d / 0.9);
+  const fl = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, d),
+    new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.35 }),
+  );
+  fl.rotation.x = -Math.PI / 2;
+  fl.position.set((x0 + x1) / 2, 0.001, (z0 + z1) / 2);
+  fl.receiveShadow = true;
+  g.add(fl);
+  const wall = (len: number, cx: number, cz: number, rotY: number) => {
+    const t = tile.clone();
+    t.needsUpdate = true;
+    t.repeat.set(len / 0.9, H / 0.9);
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(len, H),
+      new THREE.MeshStandardMaterial({ map: t, roughness: 0.3 }),
+    );
+    m.position.set(cx, H / 2, cz);
+    m.rotation.y = rotY;
+    g.add(m);
+    addStatic(
+      new CANNON.Box(new CANNON.Vec3(len / 2, H / 2, 0.1)),
+      new CANNON.Vec3(cx - Math.sin(rotY) * 0.1, H / 2, cz - Math.cos(rotY) * 0.1),
+      'plastic',
+      new CANNON.Quaternion().setFromEuler(0, rotY, 0),
+    );
+  };
+  wall(d, x1, (z0 + z1) / 2, -Math.PI / 2); // far wall
+  wall(w, (x0 + x1) / 2, z0, 0); // side walls
+  wall(w, (x0 + x1) / 2, z1, Math.PI);
+  const ceil = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, d),
+    new THREE.MeshStandardMaterial({ color: 0xe8e8e2 }),
+  );
+  ceil.rotation.x = Math.PI / 2;
+  ceil.position.set((x0 + x1) / 2, H, (z0 + z1) / 2);
+  g.add(ceil);
+  const lt = new THREE.PointLight(0xf4fbff, 3, 5, 1.5);
+  lt.position.set((x0 + x1) / 2, H - 0.3, (z0 + z1) / 2);
+  g.add(lt);
+  // the shower: a tiled alcove in the far corner with a curb, a head and a curtain pulled aside
+  const sx = x1 - 0.55,
+    sz = z0 + 0.6;
+  const wallMat = new THREE.MeshStandardMaterial({ map: tile, roughness: 0.3 });
+  const part = new THREE.Mesh(new THREE.BoxGeometry(1.1, H - 0.4, 0.08), wallMat);
+  part.position.set(sx, (H - 0.4) / 2, z0 + 1.2);
+  g.add(part);
+  const curb = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, 0.1, 1.2),
+    new THREE.MeshStandardMaterial({ color: 0xdfe6e8, roughness: 0.4 }),
+  );
+  curb.position.set(x1 - 1.1, 0.05, z0 + 0.6);
+  g.add(curb);
+  const chrome = new THREE.MeshStandardMaterial({
+    color: 0xdddddd,
+    metalness: 0.9,
+    roughness: 0.2,
+  });
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.25, 8), chrome);
+  arm.rotation.z = Math.PI / 2;
+  arm.position.set(x1 - 0.12, 1.95, sz);
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.03, 0.05, 16), chrome);
+  head.position.set(x1 - 0.25, 1.92, sz);
+  g.add(arm, head);
+  const curtain = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, 1.7, 0.35),
+    new THREE.MeshStandardMaterial({ color: 0x3d7fb8, roughness: 0.9 }),
+  );
+  curtain.position.set(x1 - 1.12, 1.1, z0 + 1.0);
+  g.add(curtain);
+  // the door, propped open into the bathroom against a rubber wedge
+  const door = new THREE.Mesh(
+    new THREE.BoxGeometry(0.96, 2.08, 0.04),
+    new THREE.MeshStandardMaterial({ color: 0x8a6b4a, roughness: 0.6 }),
+  );
+  const hz = -3.2 + ROOM.bathDoor.at - ROOM.bathDoor.w / 2; // hinge side
+  door.position.set(x0 + 0.48 * Math.sin(1.3), 1.04, hz + 0.48 * Math.cos(1.3));
+  door.rotation.y = 1.3 + Math.PI / 2;
+  door.castShadow = true;
+  g.add(door);
+}
+
+/** Big round garbage can with a green-black bag folded over the rim. Hollow: balls drop in. */
+function buildCan() {
+  const g = levelGroup,
+    { x, z, r, h } = CAN;
+  const shell = new THREE.Mesh(
+    new THREE.CylinderGeometry(r, r * 0.88, h, 32, 1, true),
+    new THREE.MeshStandardMaterial({ color: 0x3a3f44, roughness: 0.7, side: THREE.DoubleSide }),
+  );
+  shell.position.set(x, h / 2, z);
+  shell.castShadow = shell.receiveShadow = true;
+  const bag = new THREE.Mesh(
+    new THREE.CylinderGeometry(r * 1.03, r * 1.02, 0.14, 32, 1, true),
+    new THREE.MeshStandardMaterial({
+      color: 0x163a24,
+      roughness: 0.35,
+      metalness: 0.1,
+      side: THREE.DoubleSide,
+    }),
+  );
+  bag.position.set(x, h - 0.05, z);
+  const inside = new THREE.Mesh(
+    new THREE.CircleGeometry(r * 0.86, 32),
+    new THREE.MeshStandardMaterial({ color: 0x0e1f15, roughness: 0.4 }),
+  );
+  inside.rotation.x = -Math.PI / 2;
+  inside.position.set(x, 0.06, z);
+  g.add(shell, bag, inside);
+  // collider: a ring of boxes (open in the middle) and a floor
+  const body = new CANNON.Body({ mass: 0 }),
+    N = 16,
+    seg = (r * Math.PI) / N + 0.01;
+  for (let k = 0; k < N; k++) {
+    const a = (k / N) * Math.PI * 2,
+      q = new CANNON.Quaternion().setFromEuler(0, -a, 0);
+    body.addShape(
+      new CANNON.Box(new CANNON.Vec3(0.015, h / 2, seg)),
+      new CANNON.Vec3(Math.cos(a) * r, h / 2, Math.sin(a) * r),
+      q,
+    );
+  }
+  body.position.set(x, 0, z);
+  world.addBody(body);
+}
+
+/** Rectangular blue recycling bin, open at the top. */
+function buildBin() {
+  const g = levelGroup,
+    { x, z, w, d, h } = BIN,
+    t = 0.02;
+  const blue = new THREE.MeshStandardMaterial({
+    color: 0x1f5fbf,
+    roughness: 0.55,
+    side: THREE.DoubleSide,
+  });
+  const body = new CANNON.Body({ mass: 0 });
+  const panel = (pw: number, ph: number, pd: number, px: number, py: number, pz: number) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, pd), blue);
+    m.position.set(x + px, py, z + pz);
+    m.castShadow = m.receiveShadow = true;
+    g.add(m);
+    body.addShape(
+      new CANNON.Box(new CANNON.Vec3(pw / 2, ph / 2, pd / 2)),
+      new CANNON.Vec3(px, py, pz),
+    );
+  };
+  panel(w, h, t, 0, h / 2, -d / 2);
+  panel(w, h, t, 0, h / 2, d / 2);
+  panel(t, h, d, -w / 2, h / 2, 0);
+  panel(t, h, d, w / 2, h / 2, 0);
+  panel(w, t, d, 0, 0.04, 0);
+  body.position.set(0, 0, 0);
+  world.addBody(body);
+}
+
+/** Has the tape ball ended up in the can, the bin or the bathroom? Called every physics step. */
+export function lockerScore() {
+  if (L.id !== 'locker' || state.phase !== 'flying' || state.scored || !proj) return;
+  const p = proj.position,
+    rb = proj.radius;
+  let where: 'can' | 'bin' | 'bath' | null = null;
+  if (Math.hypot(p.x - CAN.x, p.z - CAN.z) < CAN.r * 0.88 - rb && p.y < CAN.h - rb) where = 'can';
+  else if (
+    Math.abs(p.x - BIN.x) < BIN.w / 2 - rb &&
+    Math.abs(p.z - BIN.z) < BIN.d / 2 - rb &&
+    p.y < BIN.h - rb
+  )
+    where = 'bin';
+  else if (p.x > BATH.x0 + 0.15) where = 'bath';
+  if (!where) return;
+  state.scored = state.crossed = true;
+  state.scoreX = p.x;
+  state.scoreY = p.y;
+  state.scoredIn = where;
+  resolve();
+}
+
+/** A random stall that isn't the current one: ball on the floor in front, camera where you sit. */
+export function lockerSeat(cur: { x: number; z: number }) {
+  const opts = seats.filter((s) => Math.hypot(s.x - cur.x, s.z - cur.z) > 1.5);
+  const s = opts[(Math.random() * opts.length) | 0] ?? seats[0];
+  // the ball 1.3 m out in front of the seat, toward the room's middle: far enough out that the
+  // camera framing it still sees the bins
+  const bx = s.x + s.nx * SEAT_REACH,
+    bz = s.z + s.nz * SEAT_REACH;
+  return { a: Math.atan2(bx, bz), r: Math.hypot(bx, bz), back: SEAT_REACH };
+}
+
+/** Make the ball a crumpled tape ball: lumpy, off-white, a little see-through, and barely bouncy. */
+export function tapeBall() {
+  proj.material = M.tape;
+  const r = proj.radius;
+  const geo = new THREE.IcosahedronGeometry(r, 2),
+    pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const v = new THREE.Vector3().fromBufferAttribute(pos, i),
+      k = 0.82 + Math.random() * 0.3;
+    v.multiplyScalar(k);
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(
+    geo,
+    new THREE.MeshStandardMaterial({
+      color: 0xf2efe4,
+      roughness: 0.45,
+      transparent: true,
+      opacity: 0.88,
+      flatShading: true,
+    }),
+  );
+  m.castShadow = true;
+  levelGroup.remove(projMesh);
+  levelGroup.add(m);
+  setProjMesh(m);
+}
+world.addEventListener('postStep', () => lockerScore());
+
+// ---------- Textures ----------
+let blockTex: THREE.CanvasTexture | null = null;
+/** Painted cinder block: 40 × 20 cm blocks in running bond, 1.6 m per texture. */
+export function blockTexture(paint: string, mortar: string) {
+  if (blockTex) return blockTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const g = ctx2d(c);
+  g.fillStyle = paint;
+  g.fillRect(0, 0, 512, 512);
+  const bw = 128,
+    bh = 64;
+  g.strokeStyle = mortar;
+  g.lineWidth = 5;
+  for (let row = 0; row < 8; row++) {
+    const y = row * bh;
+    g.beginPath();
+    g.moveTo(0, y);
+    g.lineTo(512, y);
+    g.stroke();
+    for (let col = 0; col < 5; col++) {
+      const xx = col * bw + (row % 2 ? bw / 2 : 0);
+      g.beginPath();
+      g.moveTo(xx, y);
+      g.lineTo(xx, y + bh);
+      g.stroke();
+    }
+  }
+  for (let i = 0; i < 2500; i++) {
+    g.fillStyle = `rgba(0,0,0,${Math.random() * 0.05})`;
+    g.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+  }
+  blockTex = new THREE.CanvasTexture(c);
+  blockTex.colorSpace = THREE.SRGBColorSpace;
+  blockTex.wrapS = blockTex.wrapT = THREE.RepeatWrapping;
+  return blockTex;
+}
+let tileTex: THREE.CanvasTexture | null = null;
+/** Square tile with grout, 15 cm tiles, 0.9 m per texture. */
+export function tileTexture(face: string, grout: string, _size: number) {
+  if (tileTex) return tileTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 384;
+  const g = ctx2d(c);
+  g.fillStyle = face;
+  g.fillRect(0, 0, 384, 384);
+  g.strokeStyle = grout;
+  g.lineWidth = 3;
+  for (let i = 0; i <= 6; i++) {
+    g.beginPath();
+    g.moveTo(i * 64, 0);
+    g.lineTo(i * 64, 384);
+    g.moveTo(0, i * 64);
+    g.lineTo(384, i * 64);
+    g.stroke();
+  }
+  tileTex = new THREE.CanvasTexture(c);
+  tileTex.colorSpace = THREE.SRGBColorSpace;
+  tileTex.wrapS = tileTex.wrapT = THREE.RepeatWrapping;
+  return tileTex;
+}
+let rubberTex: THREE.CanvasTexture | null = null;
+/** Black rubber floor tiles flecked with colour, 1 m per tile. */
+export function rubberTexture() {
+  if (rubberTex) return rubberTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const g = ctx2d(c);
+  g.fillStyle = '#202224';
+  g.fillRect(0, 0, 512, 512);
+  const flecks = ['#4a4f55', '#2f5a8a', '#7a7f85', '#5a3c2c'];
+  for (let i = 0; i < 9000; i++) {
+    g.fillStyle = flecks[(Math.random() * flecks.length) | 0];
+    g.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+  }
+  g.strokeStyle = '#151617';
+  g.lineWidth = 3;
+  g.strokeRect(0, 0, 512, 512);
+  rubberTex = new THREE.CanvasTexture(c);
+  rubberTex.colorSpace = THREE.SRGBColorSpace;
+  rubberTex.wrapS = rubberTex.wrapT = THREE.RepeatWrapping;
+  rubberTex.repeat.set(1, 1);
+  return rubberTex;
+}
