@@ -104,7 +104,7 @@ export function moveSpot() {
 export function frameCamera() {
   const asp = innerWidth / innerHeight;
   camera.aspect = asp;
-  const fov = L.throw ? 58 : 42; // seated in a small room: a wider view
+  const fov = L.throw ? 72 : 42; // seated in a small room: a wider view
   camera.fov = asp < 1 ? Math.min(80, fov / Math.max(0.55, asp) ** 0.6) : fov;
   camera.updateProjectionMatrix();
   const P = spotPt(new THREE.Vector3(), 0, L.throw ? HOLD_Y : 0, spot.r);

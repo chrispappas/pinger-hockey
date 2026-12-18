@@ -36,7 +36,7 @@ export const CAN = { x: -0.3, z: 0.1, r: 0.32, h: 0.82 },
 /** A tape ball's mass, kg. */
 export const TAPE_MASS = 0.012;
 export const SEAT_REACH = 0.5,
-  HOLD_Y = 0.85,
+  HOLD_Y = 0.72,
   STALL = 0.75,
   BENCH = { d: 0.45, h: 0.45 };
 
