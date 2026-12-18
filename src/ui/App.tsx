@@ -95,6 +95,12 @@ function SceneFlyout() {
           >
             Shot guides <OnOff on={S.guidesOn.value} />
           </button>
+          <button
+            aria-pressed={S.followOn.value}
+            onClick={() => (S.followOn.value = !S.followOn.value)}
+          >
+            Follow puck <OnOff on={S.followOn.value} />
+          </button>
         </div>
       )}
       <button

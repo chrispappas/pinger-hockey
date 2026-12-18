@@ -1,6 +1,7 @@
 // Game loop, scheduling, physics stepping, camera.
 import * as THREE from 'three';
 import type * as CANNON from 'cannon-es';
+import { S } from '../store';
 import { G } from './shared';
 import { camHome, camTarget, syncProps } from './basement';
 import { MAT, clampToGarage, onMat } from './driveway';
@@ -220,14 +221,16 @@ export function tick() {
     return;
   }
   // subtle camera follow
-  const follow = state.phase === 'flying' ? 0.12 : 0;
+  const followOn = S.followOn.value,
+    follow = state.phase === 'flying' && followOn ? 0.12 : 0;
   const base = _cb.set(camHome.x + (p.x - spot.x) * follow, camHome.y, camHome.z),
-    look = _cl.set(camTarget.x + (p.x - spot.x) * 0.15, camTarget.y, camTarget.z);
+    look = _cl.set(camTarget.x + (p.x - spot.x) * (followOn ? 0.15 : 0), camTarget.y, camTarget.z);
   // slapper chase cam: swoop in behind the puck and ride it to the net, then ease back
   // chase only slappers predicted to score; once it's past the line, hold on the spot it crossed
   const pr = state.predict,
     crossed = pr && p.z < 0.05;
   const wantChase =
+    followOn &&
     pr &&
     state.shotType === 'slap' &&
     state.shotSpeed > 25 &&
