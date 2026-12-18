@@ -81,10 +81,17 @@ export function mountTune() {
       `position:absolute;left:6px;width:32px;height:22px;margin-top:-11px;border-radius:11px;` +
       `background:${color};display:flex;align-items:center;justify-content:center;cursor:ns-resize;` +
       'box-shadow:0 1px 4px #0008;font-weight:600;color:#000';
+    const num = document.createElement('span');
+    num.style.cssText =
+      'position:absolute;right:38px;padding:1px 5px;border-radius:6px;background:#000a;' +
+      `color:${color};font:700 12px ui-monospace,monospace;white-space:nowrap`;
     const place = () => {
       // level with the top of the arc; arcs past the top of the screen park the handle at the top
       k.style.top = `${Math.max(11, puckY - FOLLOW[key] * innerHeight)}px`;
       k.textContent = label;
+      // the value as it reads in FOLLOW (shot.ts), to copy into the defaults
+      num.textContent = FOLLOW[key].toFixed(2);
+      k.appendChild(num);
       k.title = `${label === 'H' ? 'High' : 'Low'} at ${Math.round(FOLLOW[key] * 100)}% of screen`;
     };
     k.addEventListener('pointerdown', (e) => {
