@@ -1,17 +1,25 @@
-// @ts-nocheck
 // Procedural canvas textures.
 import * as THREE from 'three';
 
 // ---------- Textures ----------
 // generated once per surface and reused for the rest of the session (cracks/specks stay put)
-export const texCache = {};
-export function floorTexture(kind) {
+export type FloorKind = 'carpet' | 'asphalt' | 'ice';
+export interface FloorTexture {
+  map: THREE.CanvasTexture;
+  alphaMap: THREE.CanvasTexture;
+}
+/** 2D context of a fresh canvas (never null for '2d'). */
+export function ctx2d(c: HTMLCanvasElement): CanvasRenderingContext2D {
+  return c.getContext('2d')!;
+}
+export const texCache: Partial<Record<FloorKind, FloorTexture>> = {};
+export function floorTexture(kind: FloorKind): FloorTexture {
   return (texCache[kind] ||= makeFloorTexture(kind));
 }
-export function makeFloorTexture(kind) {
+export function makeFloorTexture(kind: FloorKind): FloorTexture {
   const c = document.createElement('canvas');
   c.width = c.height = 1024;
-  const g = c.getContext('2d');
+  const g = ctx2d(c);
   const base = kind === 'carpet' ? [70, 58, 92] : [58, 60, 66];
   g.fillStyle = `rgb(${base})`;
   g.fillRect(0, 0, 1024, 1024);
@@ -44,7 +52,7 @@ export function makeFloorTexture(kind) {
   // radial alpha fade so the floor "floats" on the gradient
   const a = document.createElement('canvas');
   a.width = a.height = 1024;
-  const ag = a.getContext('2d');
+  const ag = ctx2d(a);
   const rg = ag.createRadialGradient(512, 512, 120, 512, 512, 512);
   rg.addColorStop(0, '#fff');
   rg.addColorStop(0.55, '#fff');
@@ -59,7 +67,7 @@ export function makeFloorTexture(kind) {
 export function netTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
-  const g = c.getContext('2d');
+  const g = ctx2d(c);
   g.strokeStyle = '#fff';
   g.lineWidth = 3;
   g.beginPath();

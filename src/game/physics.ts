@@ -1,4 +1,3 @@
-// @ts-nocheck
 // cannon-es world, fixed step, broadphase and materials.
 import * as CANNON from 'cannon-es';
 
@@ -10,7 +9,7 @@ world.allowSleep = false;
 // a few props move, so test just the moving bodies against the rest by bounding box. The default
 // tests every pair every substep (~18k pairs x 16 substeps a frame): most of the rink's frame time.
 export class MovingBroadphase extends CANNON.Broadphase {
-  collisionPairs(w, p1, p2) {
+  collisionPairs(w: CANNON.World, p1: CANNON.Body[], p2: CANNON.Body[]) {
     const bodies = w.bodies,
       n = bodies.length;
     for (let i = 0; i < n; i++) {
@@ -34,8 +33,21 @@ export class MovingBroadphase extends CANNON.Broadphase {
 world.broadphase = new MovingBroadphase();
 world.broadphase.setWorld(world);
 world.defaultContactMaterial.contactEquationStiffness = 1e8;
-export const M = {};
-for (const n of [
+export type MaterialName =
+  | 'ball'
+  | 'puck'
+  | 'carpet'
+  | 'asphalt'
+  | 'ice'
+  | 'metal'
+  | 'net'
+  | 'tutor'
+  | 'plastic'
+  | 'boards'
+  | 'kick'
+  | 'glass';
+export const M = {} as Record<MaterialName, CANNON.Material>;
+for (const n of <MaterialName[]>[
   'ball',
   'puck',
   'carpet',
@@ -50,7 +62,7 @@ for (const n of [
   'glass',
 ])
   M[n] = new CANNON.Material(n);
-export const cm = (a, b, friction, restitution) => {
+export const cm = (a: MaterialName, b: MaterialName, friction: number, restitution: number) => {
   const c = new CANNON.ContactMaterial(M[a], M[b], {
     friction,
     restitution,

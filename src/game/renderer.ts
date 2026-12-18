@@ -1,11 +1,10 @@
-// @ts-nocheck
 // Renderer, scene, camera and lights.
 import * as THREE from 'three';
 import glassUrl from '../assets/window-break.mp3?url';
 import catUrl from '../assets/cat-scream.mp3?url';
 
 export const CLIPS = { glass: glassUrl, cat: catUrl };
-export const stage = document.getElementById('stage');
+export const stage = document.getElementById('stage')!;
 
 // ---------- Renderer / scene ----------
 export const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
