@@ -92,7 +92,7 @@ export const charge = {
 };
 // slappers: the gauge shows the wind-up (down-stroke depth), latched once the stroke turns upward
 export const windup = { level: 0, top: 0, done: false };
-export const WINDUP_FULL = 0.18; // down-stroke, as a fraction of screen height, for a full wind-up
+export const WINDUP_FULL = 0.198; // down-stroke, as a fraction of screen height, for a full wind-up
 export const chargeNow = () =>
   charge.on ? Math.min(1, (performance.now() - charge.start) / CHARGE_MS) : charge.level;
 export function beginCharge(p: Pt, start = performance.now()) {

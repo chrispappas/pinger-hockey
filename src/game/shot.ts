@@ -25,7 +25,7 @@ export const FOLLOW = { low: 0.08, high: 0.42 },
 // a tapped (uncharged) wrister still leaves at this fraction of the level's max speed
 export const WRIST_MIN = 0.35;
 // a pull-back slapper's speed: this fraction of max with no wind-up, up to 1.35× at a full one
-export const PULL_MIN = 0.5;
+export const PULL_MIN = 0.33;
 export const MAGNUS = { ball: 2.4e-4, puck: 0 }; // lateral force per (rad/s · m/s)
 // Fly the shot forward (gravity + floor bounces, ignoring spin/iron) to see where it meets the
 // goal mouth. Returns the crossing point if it should go in (through a tutor hole if one is up).
