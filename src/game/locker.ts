@@ -6,8 +6,8 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { ctx2d } from './textures';
 import { L, addStatic, levelGroup, proj, projMesh, setProjMesh, state } from './level';
-import { M, STEP, world } from './physics';
-import { LOB } from './shot';
+import { M, STEP, world, type MaterialName } from './physics';
+import { S, type TossId } from '../store';
 import { resolve } from './hud';
 
 /** Room outline (x, z), metres, clockwise from above: an L, the notch cut out of one corner. */
@@ -477,13 +477,79 @@ export function lockerSeat(cur: { x: number; z: number }) {
   return { ex: s.x, ez: s.z, h: toBins - off, back: SEAT_REACH };
 }
 
-/** Make the ball a crumpled tape ball: lumpy, off-white, a little see-through, and barely bouncy. */
-export function tapeBall() {
-  proj.material = M.tape;
-  // a wad of sock tape: light, so air drag (lockerScore's postStep) slows it
-  proj.mass = TAPE_MASS;
+/** What you can toss, each the same size, weight and model as in the other scenes: radius (m), mass
+ *  (kg), physics material, air drag (per second, what slows it in flight), spin damping (a puck
+ *  stops rolling) and its mesh. A future throwable (the dino) adds an entry here; one that isn't
+ *  round would also need its own collision shape in place of the sphere set in dressToss. */
+export const TOSS: Record<
+  TossId,
+  {
+    r: number;
+    mass: number;
+    mat: MaterialName;
+    drag: number;
+    spinDamp: number;
+    mesh: () => THREE.Mesh;
+  }
+> = {
+  tape: {
+    r: 0.032,
+    mass: TAPE_MASS,
+    mat: 'tape',
+    drag: 0.35,
+    spinDamp: 0.3,
+    mesh: () => tapeMesh(0.032),
+  },
+  // the rink and driveway puck: 3" across, 1" thick, 6 oz of matte black rubber
+  puck: {
+    r: 0.038,
+    mass: 0.17,
+    mat: 'puck',
+    drag: 0.03,
+    spinDamp: 0.95,
+    mesh: () =>
+      new THREE.Mesh(
+        new THREE.CylinderGeometry(0.038, 0.038, 0.025, 40),
+        new THREE.MeshStandardMaterial({ color: 0x0b0b0b, roughness: 0.92 }),
+      ),
+  },
+  // the basement's orange mini-stick ball
+  ball: {
+    r: 0.032,
+    mass: 0.035,
+    mat: 'ball',
+    drag: 0.08,
+    spinDamp: 0.3,
+    mesh: () =>
+      new THREE.Mesh(
+        new THREE.SphereGeometry(0.032, 32, 20),
+        new THREE.MeshStandardMaterial({ color: 0xff7a00, roughness: 0.55 }),
+      ),
+  },
+};
+/** The toss chosen in the scene options (a stale saved value falls back to the tape ball). */
+export const tossId = (): TossId => (S.toss.value in TOSS ? S.toss.value : 'tape');
+/** Turn the level's ball into the chosen toss: its size, weight, material and model. */
+export function dressToss() {
+  const t = TOSS[tossId()];
+  proj.material = M[t.mat];
+  proj.mass = t.mass;
+  proj.angularDamping = t.spinDamp;
+  proj.radius = t.r;
+  proj.restY = t.r;
+  const sh = proj.shapes[0] as CANNON.Sphere;
+  sh.radius = t.r;
+  sh.updateBoundingSphereRadius();
+  proj.updateBoundingRadius();
   proj.updateMassProperties();
-  const r = proj.radius;
+  const m = t.mesh();
+  m.castShadow = true;
+  levelGroup.remove(projMesh);
+  levelGroup.add(m);
+  setProjMesh(m as typeof projMesh);
+}
+/** A crumpled tape ball: lumpy, off-white and a little see-through. */
+function tapeMesh(r: number) {
   const geo = new THREE.IcosahedronGeometry(r, 2),
     pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -493,7 +559,7 @@ export function tapeBall() {
     pos.setXYZ(i, v.x, v.y, v.z);
   }
   geo.computeVertexNormals();
-  const m = new THREE.Mesh(
+  return new THREE.Mesh(
     geo,
     new THREE.MeshStandardMaterial({
       color: 0xf2efe4,
@@ -503,10 +569,6 @@ export function tapeBall() {
       flatShading: true,
     }),
   );
-  m.castShadow = true;
-  levelGroup.remove(projMesh);
-  levelGroup.add(m);
-  setProjMesh(m);
 }
 world.addEventListener('postStep', () => {
   // held: it floats where your hand is until it's thrown
@@ -516,7 +578,7 @@ world.addEventListener('postStep', () => {
     proj.position.y = HOLD_Y;
   }
   if (L.throw && proj && state.phase === 'flying')
-    proj.velocity.scale(1 - LOB.drag * STEP, proj.velocity);
+    proj.velocity.scale(1 - TOSS[tossId()].drag * STEP, proj.velocity);
   lockerScore();
 });
 

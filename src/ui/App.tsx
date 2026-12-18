@@ -4,7 +4,7 @@ import { puckScreen } from '../game/input';
 import { rebuildStick, SCENE_SKIN, stickIcon } from '../game/engine';
 import { install, installable } from '../install';
 import wpgLogo from '../assets/wpg-logo.svg?url';
-import { S, type Hand, type MenuTab } from '../store';
+import { S, TOSSES, type Hand, type MenuTab, type TossId } from '../store';
 import {
   closeMenu,
   currentScene,
@@ -92,6 +92,8 @@ function ScenePicker() {
 
 /** Scene options flyout, bottom right: net type, tutor, dino, clutter, mat, targets and shot
  *  guides behind one button, so they don't take up the screen. */
+/** The locker room's toss choices, as the scene options name them. */
+const TOSS_LABEL: Record<TossId, string> = { tape: 'Tape ball', puck: 'Puck', ball: 'Ball' };
 function SceneFlyout() {
   const id = currentScene();
   const [open, setOpen] = useState(false);
@@ -119,6 +121,22 @@ function SceneFlyout() {
               <button aria-pressed={S.nhlOn.value} onClick={() => set(S.nhlOn, true)}>
                 NHL net
               </button>
+            </div>
+          )}
+          {id === 'locker' && (
+            <div class="seg">
+              {TOSSES.map((t) => (
+                <button
+                  key={t}
+                  aria-pressed={S.toss.value === t}
+                  onClick={() => {
+                    S.toss.value = t;
+                    optionsChanged();
+                  }}
+                >
+                  {TOSS_LABEL[t]}
+                </button>
+              ))}
             </div>
           )}
           {toggles

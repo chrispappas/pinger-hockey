@@ -297,8 +297,8 @@ export function saucer(g: Gesture) {
 }
 /** LOB: the locker room's throw. Speed (m/s) from no charge to full; launch angle (degrees above
  *  level) from releasing at the low guide to the high one; how far the flick's lean turns it; and air
- *  drag (per second) on the light tape ball, which slows a flat throw so a high lob drops in best. */
-export const LOB = { speed: [2.6, 7], angle: [12, 62], yaw: 0.9, drag: 0.35 };
+ *  drag is per toss (locker.ts TOSS): the light tape ball slows most, so a high lob drops in best. */
+export const LOB = { speed: [2.6, 7], angle: [12, 62], yaw: 0.9 };
 /** A tape ball tossed: the gauge sets how hard (so how far), where you let go between the shot
  *  guides how high (a flat toss at the low guide, a lob at the high one), and the flick's lean on
  *  screen turns it left or right of straight at the room's middle. */

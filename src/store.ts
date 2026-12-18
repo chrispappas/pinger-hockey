@@ -24,6 +24,9 @@ function persisted<T extends string | boolean>(key: string, initial: T): Signal<
 }
 
 export type Hand = 'L' | 'R';
+/** Things you can toss in the locker room (locker.ts TOSS has how each one is built). */
+export const TOSSES = ['tape', 'puck', 'ball'] as const;
+export type TossId = (typeof TOSSES)[number];
 export type SceneId = 'basement' | 'driveway' | 'rink' | 'locker';
 export type MenuTab = 'welcome' | 'settings' | 'scene';
 
@@ -49,6 +52,8 @@ export const S = {
   matOn: persisted<boolean>('fs-mat', true),
   /** driveway and rink: a low net barrier across the front of the goal, to saucer over */
   barrierOn: persisted<boolean>('fs-barrier', false),
+  /** what you toss in the locker room */
+  toss: persisted<TossId>('fs-toss', 'tape'),
   /** bullseye foam targets in the net's corners */
   targetsOn: persisted<boolean>('fs-targets', true),
   targetSize: persisted<TargetSize>('fs-target-size', 'M'),
