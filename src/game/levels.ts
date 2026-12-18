@@ -20,7 +20,11 @@ export interface Level {
   frame: number;
   /** a throwing scene (locker room): no net, stick or targets; tape balls lobbed into bins */
   throw?: boolean;
+  /** shots taken from one spot (or seat) before moving to a new one; default SHOTS_PER_SPOT */
+  shotsPerSpot?: number;
 }
+/** Shots from one spot before it moves, where a level doesn't set its own shotsPerSpot. */
+export const SHOTS_PER_SPOT = 5;
 
 // ---------- Levels ----------
 export const LEVELS: readonly Level[] = [
@@ -87,5 +91,6 @@ export const LEVELS: readonly Level[] = [
     maxSpeed: 12,
     frame: 0x8a8f94,
     throw: true,
+    shotsPerSpot: 1, // a new stall every throw
   },
 ];

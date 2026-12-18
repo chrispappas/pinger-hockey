@@ -1,7 +1,7 @@
 // Locker room: a throwing scene. Painted cinder-block walls, wooden benches with stall dividers,
 // hooks and shelves all the way round, rubber floor, a pillar for no good reason, the rink door at
 // one end and the bathroom door propped open at the other. Tape balls go in the garbage can, the
-// blue bin, or the bathroom. The player sits at a stall and moves to a random one every 5 throws.
+// blue bin, or the bathroom. The player sits at a stall and moves to a random one after each throw (shotsPerSpot).
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { ctx2d } from './textures';

@@ -1,3 +1,4 @@
+import { SHOTS_PER_SPOT } from './levels';
 // Hint, result card, stats and shot resolution.
 import { CARDS, pick, softPost } from './cards';
 import { S, saveStats } from '../store';
@@ -172,8 +173,8 @@ export function resolve() {
   updateStats();
   setTimeout(
     () => {
-      // a new spot every 5 shots; in the locker room, a new seat every throw
-      if (L.throw || state.shots % 5 === 0) moveSpot();
+      // a new spot every few shots (the level's shotsPerSpot)
+      if (state.shots % (L.shotsPerSpot ?? SHOTS_PER_SPOT) === 0) moveSpot();
       resetProj();
     },
     state.scored ? 2200 : 1300,

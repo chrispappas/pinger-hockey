@@ -17,7 +17,7 @@ import { stickRest } from './stick';
 import { restockTargets } from './targets';
 
 // ---------- Shooting spot: on an arc around the bottom-middle of the goal mouth (origin) ----------
-// a = angle off straight-on (+ = shooter's right of centre), r = distance; moves every 5 shots
+// a = angle off straight-on (+ = shooter's right of centre), r = distance; moves every shotsPerSpot shots (levels.ts)
 // distance range per scene, m: no point-blank slappers (they could outrun the net's catch), and
 // room to back right out where the scene allows it
 export const SPOT_RANGE = {
