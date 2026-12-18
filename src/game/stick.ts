@@ -340,7 +340,7 @@ export function updateStick() {
   for (const q of stick.bladePts)
     minY = Math.min(minY, _bp.copy(q).applyMatrix4(stick.bladeObj.matrixWorld).y);
   if (minY < Infinity) stick.g.position.y += floorY + 0.001 + Math.max(0, heel.y - rest.y) - minY;
-  // slapper backswing: pulling back swings the whole stick up and back about the bottom hand, on a
+  // slapper backswing: pulling back swings the whole stick up and back about the top hand (which itself draws back, handsBack), on a
   // log curve (the first bit of pull lifts most), up to BACKSWING.max at a full wind-up. It follows
   // the live pull, so coming forward through the puck brings it down
   let want = 0;
@@ -350,7 +350,7 @@ export function updateStick() {
   }
   swing += (want - swing) * (want > swing ? 0.45 : 0.3);
   if (swing > 1e-3) {
-    const pivot = _pv.copy(bottom);
+    const pivot = _pv.copy(h); // the top hand
     // about a tilted axis: up and back, and out to the shooter's forehand side, so the blade stays
     // in view instead of swinging back into the camera
     _ax3
@@ -361,9 +361,16 @@ export function updateStick() {
     _q.setFromAxisAngle(_ax3, -swing);
     stick.g.position.sub(pivot).applyQuaternion(_q).add(pivot);
     stick.g.quaternion.premultiply(_q);
+    // both hands draw back with the wind-up, the top one too
+    _fwd
+      .copy(spotPt(_sp2, 0, 0, spot.r - 1))
+      .sub(spotPt(_sb, 0, 0, spot.r))
+      .setY(0)
+      .normalize();
+    stick.g.position.addScaledVector(_fwd, -BACKSWING.handsBack * s * (swing / BACKSWING.max));
   } else swing = 0;
 }
-export const BACKSWING = { max: (66 * Math.PI) / 180, k: 9, tilt: 0.7 };
+export const BACKSWING = { max: (66 * Math.PI) / 180, k: 9, tilt: 0.7, handsBack: 0.25 };
 export const _ax3 = new THREE.Vector3(),
   _up3 = new THREE.Vector3(0, 1, 0);
 export let swing = 0;
