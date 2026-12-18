@@ -368,9 +368,16 @@ export function updateStick() {
       .setY(0)
       .normalize();
     stick.g.position.addScaledVector(_fwd, -BACKSWING.handsBack * s * (swing / BACKSWING.max));
+    // the blade starts ahead of the top hand, so the first of the arc dips it: lift the whole stick
+    // so its blade never goes through the floor
+    stick.g.updateMatrixWorld(true);
+    let lo = Infinity;
+    for (const q of stick.bladePts)
+      lo = Math.min(lo, _bp.copy(q).applyMatrix4(stick.bladeObj.matrixWorld).y);
+    if (lo < floorY + 0.001) stick.g.position.y += floorY + 0.001 - lo;
   } else swing = 0;
 }
-export const BACKSWING = { max: (66 * Math.PI) / 180, k: 9, tilt: 0.7, handsBack: 0.25 };
+export const BACKSWING = { max: (130 * Math.PI) / 180, k: 9, tilt: 0.25, handsBack: 0.25 };
 export const _ax3 = new THREE.Vector3(),
   _up3 = new THREE.Vector3(0, 1, 0);
 export let swing = 0;
