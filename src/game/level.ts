@@ -6,7 +6,7 @@ import { loadStats, S } from '../store';
 import { G, type GameBody } from './shared';
 import { buildBasementCorner, buildClutter, buildDino } from './basement';
 import { hasBarrier, hasTutor } from '../router';
-import { buildHand, buildLocker, lockerSeat, tapeBall } from './locker';
+import { buildLocker, lockerSeat, tapeBall } from './locker';
 import { buildDrivewayClutter, buildGarage, buildBarrier, buildMat } from './driveway';
 import { AD } from './engine';
 import { buildPipeNet, buildStreetNet } from './nets';
@@ -389,7 +389,7 @@ export function buildGoalAndProps() {
   if (L.throw) {
     // the locker room: no stick (you throw, stick.ts hides it), no targets; a crumpled tape ball
     tapeBall();
-    buildHand(S.hand.value !== 'L');
+    // buildHand(S.hand.value !== 'L'); // the throwing hand: built but off for now
   } else buildTargets();
   buildSpeedClock();
 

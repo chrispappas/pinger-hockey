@@ -295,34 +295,28 @@ export function saucer(g: Gesture) {
   hintShot();
   updateStats();
 }
-/** LOB: the locker room's throw. */
-export const LOB = { apex: [0.9, 2.35], dist: [0.35, 1.45], yaw: 0.9 };
-/** A tape ball lobbed underhand: aimed along the flick (its angle on screen turns the throw left or
- *  right of straight at the room's middle), the release point setting how high it goes and the gauge
- *  how far it carries (a fraction of the way to the middle, where the bins are). */
+/** LOB: the locker room's throw. Speed (m/s) from no charge to full; launch angle (degrees above
+ *  level) from releasing at the low guide to the high one; how far the flick's lean turns it; and air
+ *  drag (per second) on the light tape ball, which slows a flat throw so a high lob drops in best. */
+export const LOB = { speed: [2.6, 7], angle: [12, 62], yaw: 0.9, drag: 0.35 };
+/** A tape ball tossed: the gauge sets how hard (so how far), where you let go between the shot
+ *  guides how high (a flat toss at the low guide, a lob at the high one), and the flick's lean on
+ *  screen turns it left or right of straight at the room's middle. */
 export function lob(g: Gesture) {
   const p = proj.position,
     c = g.contact,
     lean = Math.atan2(g.release.x - c.x, Math.max(1, c.y - g.release.y)),
-    // straight ahead is toward the middle of the room; the flick's lean turns it
-    fx = -p.x,
-    fz = -p.z,
-    d = Math.hypot(fx, fz) || 1,
-    yaw = Math.atan2(fx, fz) - lean * LOB.yaw,
+    yaw = Math.atan2(-p.x, -p.z) - lean * LOB.yaw,
     rel = (c.y - g.release.y) / innerHeight,
-    apex = THREE.MathUtils.lerp(
-      LOB.apex[0],
-      LOB.apex[1],
-      THREE.MathUtils.clamp(rel / FOLLOW.high, 0, 1),
-    ),
-    vy = Math.sqrt(2 * 9.81 * Math.max(0.05, apex - p.y)),
-    t = vy / 9.81 + Math.sqrt((2 * Math.max(0, apex - proj.restY)) / 9.81),
-    vh = (d * THREE.MathUtils.lerp(LOB.dist[0], LOB.dist[1], g.charge)) / t;
+    up = THREE.MathUtils.clamp((rel - FOLLOW.low) / (FOLLOW.high - FOLLOW.low), 0, 1),
+    angle = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(LOB.angle[0], LOB.angle[1], up)),
+    speed = THREE.MathUtils.lerp(LOB.speed[0], LOB.speed[1], g.charge),
+    vh = speed * Math.cos(angle),
+    vy = speed * Math.sin(angle);
   proj.velocity.set(Math.sin(yaw) * vh, vy, Math.cos(yaw) * vh);
   proj.angularVelocity.set((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, 0);
   state.duffed = false;
   state.scoredIn = null;
-  const speed = Math.hypot(vh, vy);
   state.shotSpeed = speed;
   state.predict = null;
   state.shotType = 'wrist';

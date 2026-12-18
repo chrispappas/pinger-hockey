@@ -6,8 +6,8 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { ctx2d } from './textures';
 import { L, addStatic, levelGroup, proj, projMesh, setProjMesh, state } from './level';
-import { M } from './physics';
-import { world } from './physics';
+import { M, STEP, world } from './physics';
+import { LOB } from './shot';
 import { resolve } from './hud';
 
 /** Room outline (x, z), metres, clockwise from above: an L, the notch cut out of one corner. */
@@ -33,6 +33,8 @@ export const CAN = { x: -0.3, z: 0.1, r: 0.32, h: 0.82 },
   BIN = { x: 0.42, z: 0.05, w: 0.42, d: 0.6, h: 0.62 };
 /** Seat stalls: one every STALL metres along the benches. */
 /** The tape ball, held: this far out in front of your eyes and this high, metres. */
+/** A tape ball's mass, kg. */
+export const TAPE_MASS = 0.012;
 export const SEAT_REACH = 0.5,
   HOLD_Y = 0.85,
   STALL = 0.75,
@@ -470,6 +472,9 @@ export function lockerSeat(cur: { x: number; z: number }) {
 /** Make the ball a crumpled tape ball: lumpy, off-white, a little see-through, and barely bouncy. */
 export function tapeBall() {
   proj.material = M.tape;
+  // a wad of sock tape: light, so air drag (lockerScore's postStep) slows it
+  proj.mass = TAPE_MASS;
+  proj.updateMassProperties();
   const r = proj.radius;
   const geo = new THREE.IcosahedronGeometry(r, 2),
     pos = geo.attributes.position;
@@ -502,6 +507,8 @@ world.addEventListener('postStep', () => {
     proj.angularVelocity.setZero();
     proj.position.y = HOLD_Y;
   }
+  if (L.throw && proj && state.phase === 'flying')
+    proj.velocity.scale(1 - LOB.drag * STEP, proj.velocity);
   lockerScore();
 });
 
