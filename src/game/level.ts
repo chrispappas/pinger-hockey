@@ -21,6 +21,8 @@ import { floorTexture, netTexture } from './textures';
 /** The ball or puck: a cannon body with a few game fields. */
 export type Projectile = CANNON.Body & { radius: number; restY: number; kind: 'ball' | 'puck' };
 export let ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>,
+  /** Wrist-shot charge arc drawn over the ring; geometry rebuilt by loop as it fills. */
+  gauge: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>,
   L: Level,
   groundBody: CANNON.Body,
   proj: Projectile,
@@ -323,6 +325,15 @@ export function buildGoalAndProps() {
   );
   ring.rotation.x = -Math.PI / 2;
   levelGroup.add(ring);
+  gauge = new THREE.Mesh(
+    new THREE.RingGeometry(pr * 1.6, pr * 2.1, 48, 1, 0, 0),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false }),
+  );
+  gauge.userData = { r0: pr * 1.6, r1: pr * 2.1, fill: -1 };
+  gauge.rotation.x = -Math.PI / 2;
+  gauge.renderOrder = 1;
+  gauge.visible = false;
+  levelGroup.add(gauge);
   proj.addEventListener('collide', onCollide);
   G.dino = null;
   G.spareStick = null;

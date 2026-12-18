@@ -5,7 +5,7 @@ import { G } from './shared';
 import { drumThump, noise, sfx, warmClips } from './audio';
 import { MAT, onMat } from './driveway';
 import { resolve, updateStats } from './hud';
-import { goalPlane, ray } from './input';
+import { goalPlane, ray, toScreen } from './input';
 import { L, proj, state } from './level';
 import { STEP, puckAsphalt, world } from './physics';
 import { camera } from './renderer';
@@ -17,6 +17,13 @@ import type { Gesture } from './input';
 
 type Vec3 = { x: number; y: number; z: number };
 
+// flick follow-through past contact, as a fraction of screen height: this short or less aims at
+// HIGH_Y × net height, this long or more along the ice
+// (mutable: the dev tuning slider in tune.ts drags them)
+export const FOLLOW = { high: 0.08, low: 0.42 },
+  HIGH_Y = 1.1;
+// a tapped (uncharged) wrister still leaves at this fraction of the level's max speed
+export const WRIST_MIN = 0.35;
 export const MAGNUS = { ball: 2.4e-4, puck: 0 }; // lateral force per (rad/s · m/s)
 // Fly the shot forward (gravity + floor bounces, ignoring spin/iron) to see where it meets the
 // goal mouth. Returns the crossing point if it should go in (through a tutor hole if one is up).
@@ -64,11 +71,13 @@ export function shoot(g: Gesture) {
   // off the slick shooting mat the puck leaves the blade quicker than off grippy asphalt
   const slick = !isBall && onMat(proj.position) ? MAT.speed : 1,
     top = L.maxSpeed * slick;
-  let speed = THREE.MathUtils.clamp(
-    (g.pxs / innerHeight) * 4.5 * (L.speedScale ?? 1) * slick,
-    top * 0.45,
-    top,
-  );
+  let speed = g.wrist
+    ? top * (WRIST_MIN + (1 - WRIST_MIN) * g.charge)
+    : THREE.MathUtils.clamp(
+        (g.pxs / innerHeight) * 4.5 * (L.speedScale ?? 1) * slick,
+        top * 0.45,
+        top,
+      );
   if (g.slap) speed = Math.min(top * 1.35, speed * (1.2 + 0.4 * g.charge) + 2);
   // human limits, not superheroes: the NHL's hardest slapper is ~108 mph and its best wristers
   // ~90. Speed is as swiped up to a knee (80 mph slap, 70 wrist), then tapers toward a hard ceiling
@@ -76,15 +85,25 @@ export function shoot(g: Gesture) {
   const knee = (g.slap ? 80 : 70) / 2.23694,
     cap = (g.slap ? 110 : 90) / 2.23694;
   if (speed > knee) speed = knee + (cap - knee) * Math.tanh((speed - knee) / (cap - knee));
-  // aim: release point on the goal plane (clamped to sensible heights)
+  // aim: left/right is the stroke's direction, extended from the contact point up to the net's
+  // mid-height on screen and projected onto the goal plane. Height is how far the finger carried on
+  // past contact: a short flick goes high, a long follow-through keeps it low
+  const c = g.contact,
+    mid = toScreen(0, L.goalH / 2, 0).y,
+    rise = Math.max(1, c.y - g.release.y),
+    k = Math.max(0, c.y - mid) / rise,
+    ax = c.x + (g.release.x - c.x) * k;
   ray.setFromCamera(
-    new THREE.Vector2((g.release.x / innerWidth) * 2 - 1, -(g.release.y / innerHeight) * 2 + 1),
+    new THREE.Vector2((ax / innerWidth) * 2 - 1, -(mid / innerHeight) * 2 + 1),
     camera,
   );
   const hit = new THREE.Vector3();
-  if (!ray.ray.intersectPlane(goalPlane, hit) || hit.y > L.goalH * 2.2) {
-    hit.set(hit.x || 0, L.goalH * 1.6, 0);
-  }
+  if (!ray.ray.intersectPlane(goalPlane, hit)) hit.set(0, 0, 0);
+  const follow = Math.hypot(g.release.x - c.x, g.release.y - c.y) / innerHeight;
+  hit.y =
+    L.goalH *
+    HIGH_Y *
+    THREE.MathUtils.clamp((FOLLOW.low - follow) / (FOLLOW.low - FOLLOW.high || 1e-3), 0, 1);
   hit.x = THREE.MathUtils.clamp(hit.x, -L.goalW * 2, L.goalW * 2);
   const err =
     (Math.random() < 0.8 ? 0.015 : 0.06) * (speed / L.maxSpeed) * (g.slap ? 2 : 1) * L.goalW; // mostly where the finger ends

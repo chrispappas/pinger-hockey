@@ -6,8 +6,8 @@ import { camHome, camTarget, syncProps } from './basement';
 import { MAT, clampToGarage, onMat } from './driveway';
 import { AD } from './engine';
 import { resolve } from './hud';
-import { drawTrail } from './input';
-import { L, proj, projMesh, ring, state } from './level';
+import { charge, chargeNow, drawTrail } from './input';
+import { L, gauge, proj, projMesh, ring, state } from './level';
 import { ROLL, STEP, world } from './physics';
 import { camera, renderer, scene } from './renderer';
 import { shotSettled, spot } from './spot';
@@ -48,6 +48,7 @@ export function isQuiet() {
   if (
     state.phase !== 'ready' ||
     finger.on ||
+    charge.on ||
     G.trailPts.length ||
     G.trPts.length ||
     chase.w > 0.001
@@ -207,6 +208,7 @@ export function tick() {
   ring.visible = state.phase === 'ready' && !AD?.bare;
   ring.position.set(p.x, 0.002, p.z);
   ring.material.opacity = 0.35 + 0.3 * Math.sin(performance.now() / 250);
+  updateGauge();
   // camera holds still 1.5 s after the shot's first impact
   // (iron, net, tutor, dino), or after crossing the goal-mouth plane untouched; resumes on the next setup
   if (state.phase === 'ready') camT = 0;
@@ -249,4 +251,39 @@ export function tick() {
   if (AD?.tilt) camera.rotateX(AD.tilt); // ?tilt=: pitch the ad camera (negative looks down)
   renderer.render(scene, camera);
   next();
+}
+
+// Wrist-shot charge gauge: an arc over the ring filling clockwise (seen from the shooter) from the
+// bottom; white → orange → red, and from GAUGE_SHAKE on the ring trembles like it can barely hold it
+export const GAUGE_SHAKE = 0.9;
+const _white = new THREE.Color(0xffffff),
+  _hot = new THREE.Color(0xff8a00),
+  _max = new THREE.Color(0xff2a10);
+export function updateGauge() {
+  const lv = charge.wrist ? chargeNow() : 0;
+  gauge.visible = ring.visible && lv > 0;
+  if (!gauge.visible) return;
+  const u = gauge.userData as { r0: number; r1: number; fill: number };
+  const fill = Math.round(lv * 96) / 96;
+  if (fill !== u.fill) {
+    u.fill = fill;
+    // local +y is world -z (away); local angle 3π/2 is the near (bottom) side, decreasing = clockwise
+    const len = fill * Math.PI * 2;
+    gauge.geometry.dispose();
+    gauge.geometry = new THREE.RingGeometry(u.r0, u.r1, 64, 1, (3 * Math.PI) / 2 - len, len);
+  }
+  gauge.material.color.copy(_white).lerp(_hot, Math.min(1, lv / GAUGE_SHAKE));
+  if (lv >= 1) gauge.material.color.copy(_max);
+  gauge.material.opacity = 0.95;
+  gauge.position.copy(ring.position);
+  gauge.position.y += 0.001;
+  if (lv >= GAUGE_SHAKE) {
+    const k = (0.25 + (0.75 * (lv - GAUGE_SHAKE)) / (1 - GAUGE_SHAKE)) * u.r0 * 0.18;
+    const dx = (Math.random() - 0.5) * 2 * k,
+      dz = (Math.random() - 0.5) * 2 * k;
+    gauge.position.x += dx;
+    gauge.position.z += dz;
+    ring.position.x += dx;
+    ring.position.z += dz;
+  }
 }
