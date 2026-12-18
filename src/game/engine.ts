@@ -1,7 +1,7 @@
 // Public API used by the UI, and ?ad auto-play.
 import { S } from '../store';
 import { G } from './shared';
-import { hideHint, updateStats } from './hud';
+import { updateStats } from './hud';
 import { CHARGE_MS, beginCharge, charge, finish, pts, puckScreen, sample, toScreen } from './input';
 import { FOLLOW, HIGH_Y } from './shot';
 import { L, buildLevel, levelGroup, projMesh, state } from './level';
@@ -51,8 +51,7 @@ export function start() {
   }
   buildLevel(S.level.value);
   updateStats();
-  wake();
-  hideHint(1000);
+  wake(); // the hint stays up until the third shot (shoot)
 }
 
 // ?ad=<level>: no UI, no sound, the game plays itself: a swipe every few seconds at a random

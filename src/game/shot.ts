@@ -4,7 +4,7 @@ import * as CANNON from 'cannon-es';
 import { G } from './shared';
 import { drumThump, noise, sfx, warmClips } from './audio';
 import { MAT, floorAt, onMat } from './driveway';
-import { resolve, updateStats } from './hud';
+import { hintShot, resolve, updateStats } from './hud';
 import { goalPlane, ray, toScreen } from './input';
 import { L, proj, state } from './level';
 import { STEP, puckAsphalt, world } from './physics';
@@ -214,7 +214,7 @@ export function shoot(g: Gesture) {
   if (L.id === 'rink') showRotatingAd();
   setClockSpeed(proj.velocity.length());
   G.trPts = [];
-  document.getElementById('hint')!.style.opacity = '0';
+  hintShot();
   updateStats();
 }
 // Magnus force (ball) and gyroscopic flatness (spinning puck), applied every physics substep
