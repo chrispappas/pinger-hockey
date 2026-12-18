@@ -1,21 +1,31 @@
 // Shot guides (a player setting, S.guidesOn): a vertical two-handle slider on the right edge that
 // sets how short a flick's follow-through must be to stay low and how long to go high (FOLLOW,
-// fractions of screen height; persisted), and the two bounds drawn as arcs around the puck. Both
-// fade to GUIDE_FADE while a shot is being swiped.
+// fractions of screen height; persisted), and the two bounds drawn as arcs around the puck. The
+// track runs from the puck's height up to the top of the screen, so each handle sits level with
+// the top of its arc. Both fade to GUIDE_FADE while a shot is being swiped.
 import { effect } from '@preact/signals';
 import { S } from '../store';
 import { wake } from './loop';
 import { stage } from './renderer';
 import { FOLLOW, OVER } from './shot';
 
-export const TUNE_MAX = 0.8; // top of the track, as a fraction of screen height
 export const TUNE_KEY = 'pinger.follow2';
 export const GUIDE_FADE = 0.5;
 let box: HTMLDivElement | null = null;
+// the puck's screen height, px: the bottom of the track (set each frame by drawBounds)
+let puckY = innerHeight * 0.8;
+const places: (() => void)[] = [];
 /** Arcs at the low and high follow-through lengths around the puck (called from drawTrail). */
 export function drawBounds(g: CanvasRenderingContext2D, x: number, y: number, swiping: boolean) {
   const a = swiping ? GUIDE_FADE : 1;
-  if (box) box.style.opacity = String(a);
+  if (box) {
+    box.style.opacity = String(a);
+    if (Math.abs(y - puckY) > 0.5) {
+      puckY = y;
+      box.style.height = `${y}px`;
+      for (const p of places) p();
+    }
+  }
   if (!S.guidesOn.value) return;
   g.save();
   g.globalAlpha = a;
@@ -56,7 +66,7 @@ export function mountTune() {
   box = document.createElement('div');
   const el = box;
   el.style.cssText =
-    'position:fixed;right:14px;top:20%;height:60%;width:44px;z-index:50;touch-action:none;' +
+    `position:fixed;right:14px;top:0;height:${puckY}px;width:44px;z-index:50;touch-action:none;` +
     'font:11px system-ui;color:#fff;user-select:none;transition:opacity .2s';
   el.innerHTML =
     '<div style="position:absolute;left:20px;top:0;bottom:0;width:4px;background:#fff6;border-radius:2px"></div>';
@@ -72,7 +82,8 @@ export function mountTune() {
       `background:${color};display:flex;align-items:center;justify-content:center;cursor:ns-resize;` +
       'box-shadow:0 1px 4px #0008;font-weight:600;color:#000';
     const place = () => {
-      k.style.top = `${(1 - FOLLOW[key] / TUNE_MAX) * 100}%`;
+      // level with the top of the arc; arcs past the top of the screen park the handle at the top
+      k.style.top = `${Math.max(11, puckY - FOLLOW[key] * innerHeight)}px`;
       k.textContent = label;
       k.title = `${label === 'H' ? 'High' : 'Low'} at ${Math.round(FOLLOW[key] * 100)}% of screen`;
     };
@@ -82,17 +93,17 @@ export function mountTune() {
     });
     k.addEventListener('pointermove', (e) => {
       if (!k.hasPointerCapture(e.pointerId)) return;
-      const r = el.getBoundingClientRect();
-      let v = (1 - (e.clientY - r.top) / r.height) * TUNE_MAX;
-      v = Math.max(0, Math.min(TUNE_MAX, v));
+      let v = (puckY - e.clientY) / innerHeight;
+      v = Math.max(0, Math.min(puckY / innerHeight, v));
       // the low handle stays below the high one
       FOLLOW[key] =
         key === 'low' ? Math.min(v, FOLLOW.high - 0.02) : Math.max(v, FOLLOW.low + 0.02);
-      place();
+      for (const p of places) p(); // the other handle may have been pushed along
       localStorage.setItem(TUNE_KEY, JSON.stringify(FOLLOW));
       wake();
     });
     place();
+    places.push(place);
     el.appendChild(k);
   };
   knob('high', 'H', '#7cf');
