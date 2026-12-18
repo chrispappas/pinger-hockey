@@ -34,6 +34,18 @@ export interface TutorHole {
   oL?: number;
   oR?: number;
 }
+/** The speed clock's body: where it stands in the shooter's frame, and its half-width. */
+export type ClockBody = CANNON.Body & { home: CANNON.Vec3; homeRot: number; halfW: number };
+/** The toy T-Rex: stands back up at home after each shot. */
+export type DinoBody = GameBody & { home: CANNON.Vec3 };
+/** The spare stick leaning in the basement corner: home pose, and its topple once knocked loose. */
+export interface SpareStick {
+  mesh: THREE.Object3D;
+  body: GameBody & { home: { p: CANNON.Vec3; q: CANNON.Quaternion } };
+  loose: boolean;
+  fall?: CANNON.Vec3;
+  fallT?: number;
+}
 export interface Shared {
   /** Swipe trail drawn on the 2D overlay canvas. */
   trailPts: TrailPoint[];
@@ -48,14 +60,14 @@ export interface Shared {
   tutor: { Z: number; T: number; holes: TutorHole[] } | null;
   garage: { z: number; wallW: number; wallH: number; doorW: number; doorH: number } | null;
   mat: THREE.Mesh | null;
-  dino: GameBody | null;
+  dino: DinoBody | null;
   dinoMesh: THREE.Object3D | null;
-  spareStick: { mesh: THREE.Object3D; body: CANNON.Body; loose: boolean } | null;
+  spareStick: SpareStick | null;
+  /** The right-hand rink board ad, swapping between maps every BOARD_ROTATE shots. */
   rotatingBoard: {
-    mesh: THREE.Mesh;
+    mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
     maps: THREE.Texture[];
     i: number;
-    [k: string]: unknown;
   } | null;
   /** Rink speed-clock board: canvas it draws on, and the last shot's speed (m/s) or null. */
   speedClock: {
@@ -63,9 +75,10 @@ export interface Shared {
     g: CanvasRenderingContext2D;
     c: HTMLCanvasElement;
     mesh: THREE.Object3D;
-    body: CANNON.Body;
+    body: ClockBody;
     ms: number | null;
     mph: boolean;
+    swapAt?: number;
   } | null;
 }
 export const G = {} as Shared;

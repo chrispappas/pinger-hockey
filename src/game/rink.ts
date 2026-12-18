@@ -1,10 +1,31 @@
-// @ts-nocheck
 // Rink: NHL dimensions, boards, speed clock.
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import logoUrl from '../assets/wpg-logo.svg?url';
 import hawksUrl from '../assets/winterhawks-logo.jpg?url';
-import { G } from './shared';
+import { G, type ClockBody, type CollideEvent } from './shared';
+import { ctx2d } from './textures';
+
+/** A dasher-board ad: a nameplate image with the url under it, or a logo beside a title. */
+export type BoardAd =
+  | {
+      plate: string;
+      /** the plate itself within the png (sx, sy, sw, sh), without its transparent margin */
+      plateCrop: [number, number, number, number];
+      plateAspect: number;
+      url: string;
+      titleColor: string;
+    }
+  | {
+      logo: string;
+      logoAspect: number;
+      /** logo on the right (the board left of the net), text on the left */
+      logoRight?: boolean;
+      title: string;
+      titleColor: string;
+      sub?: string;
+      url?: string;
+    };
 import { noise } from './audio';
 import { camHome, camTarget } from './basement';
 import { AD } from './engine';
@@ -32,7 +53,7 @@ export function buildRink() {
     cx = halfW - cornerR,
     cz = end + cornerR;
   // outline of the ice: far side straight, near end rounded
-  const pts = [];
+  const pts: [number, number][] = [];
   const N = 16;
   pts.push([-halfW, far]);
   for (let k = 0; k <= N; k++) {
@@ -77,7 +98,7 @@ export function buildRink() {
       side: THREE.DoubleSide,
     }),
     T = 0.12;
-  const panel = (ax, az, bx, bz) => {
+  const panel = (ax: number, az: number, bx: number, bz: number) => {
     const len = Math.hypot(bx - ax, bz - az) + 0.02,
       mx = (ax + bx) / 2,
       mz = (az + bz) / 2,
@@ -91,7 +112,7 @@ export function buildRink() {
     const g = new THREE.Group();
     g.position.set(ox, 0, oz);
     g.rotation.y = yaw;
-    const part = (h, y0, mat) => {
+    const part = (h: number, y0: number, mat: THREE.Material) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(len, h, T), mat);
       m.position.y = y0 + h / 2;
       m.receiveShadow = true;
@@ -145,7 +166,7 @@ export function buildRink() {
   // and the Winterhawks take turns, swapping every BOARD_ROTATE shots. The menu pictures and the
   // ad (?ad mode) always show Pinger and WPG HKY.
   const adH = boardH - kickH - 0.12,
-    board = (x, w, ad) => {
+    board = (x: number, w: number, ad: BoardAd) => {
       const m = new THREE.Mesh(
         new THREE.PlaneGeometry(w, adH),
         new THREE.MeshStandardMaterial({ map: adTexture(w / adH, ad), roughness: 0.5 }),
@@ -161,13 +182,13 @@ export function buildRink() {
     right = board(4.43 - 1.5, rw, BOARD_ADS.wpg);
   G.rotatingBoard = {
     mesh: right,
-    maps: [right.material.map, adTexture(rw / adH, BOARD_ADS.hawks)],
+    maps: [right.material.map!, adTexture(rw / adH, BOARD_ADS.hawks)],
     i: 0,
   };
   showRotatingAd();
 }
 export const BOARD_ROTATE = 15,
-  BOARD_ADS = {
+  BOARD_ADS: Record<'pinger' | 'wpg' | 'hawks', BoardAd> = {
     // the full Pinger nameplate, centred, with the address under it
     pinger: {
       plate: '/logo/pinger-nameplate.png',
@@ -193,7 +214,7 @@ G.rotatingBoard = null;
 export const CLOCK_SWAP = 2200;
 G.speedClock = null; // { tex, g, c, ms, mph }
 // segments a..g (a top, b top-right, c bottom-right, d bottom, e bottom-left, f top-left, g middle)
-export const SEGS = {
+export const SEGS: Record<string, string> = {
   0: 'abcdef',
   1: 'bc',
   2: 'abdeg',
@@ -206,11 +227,18 @@ export const SEGS = {
   9: 'abcdfg',
   '-': 'g',
 };
-export function drawDigit(g, ch, x, y, w, h) {
+export function drawDigit(
+  g: CanvasRenderingContext2D,
+  ch: string | null,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+) {
   const t = w * 0.2, // segment thickness
     hh = h / 2,
-    on = SEGS[ch] ?? '',
-    seg = (k, x0, y0, horiz, len) => {
+    on = (ch !== null && SEGS[ch]) || '',
+    seg = (k: string, x0: number, y0: number, horiz: boolean, len: number) => {
       g.fillStyle = on.includes(k) ? '#ff2a1a' : 'rgba(255,40,26,0.07)';
       g.shadowColor = on.includes(k) ? '#ff3020' : 'transparent';
       g.shadowBlur = on.includes(k) ? t * 0.9 : 0;
@@ -269,10 +297,12 @@ export function drawClock() {
     uw = W - ux - H * 0.05;
   g.textBaseline = 'middle';
   g.textAlign = 'left';
-  [
-    ['km/h', !mph, H * 0.3],
-    ['mph', mph, H * 0.72],
-  ].forEach(([label, lit, cy]) => {
+  (
+    [
+      ['km/h', !mph, H * 0.3],
+      ['mph', mph, H * 0.72],
+    ] as [string, boolean, number][]
+  ).forEach(([label, lit, cy]) => {
     let fs = H * 0.38;
     g.font = `800 ${fs}px Archivo, system-ui, sans-serif`;
     const tw = g.measureText(label).width;
@@ -347,7 +377,7 @@ export function buildSpeedClock() {
     grp.add(leg);
   }
   // the body: the display box up top and a wide thin pad where the feet are, so it stands but tips
-  const body = new CANNON.Body({
+  const body = <ClockBody>new CANNON.Body({
     mass: 1.2,
     material: M.plastic,
     angularDamping: 0.2,
@@ -362,7 +392,7 @@ export function buildSpeedClock() {
   body.homeRot = rot;
   body.halfW = w / 2 + bezel;
   world.addBody(body);
-  body.addEventListener('collide', (e) => {
+  body.addEventListener('collide', (e: CollideEvent) => {
     if (e.body !== proj) return;
     const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
     if (v > 0.3) noise(0.06, 700, Math.min(0.7, v * 0.05), 'bandpass');
@@ -371,7 +401,7 @@ export function buildSpeedClock() {
   levelGroup.add(grp);
   G.speedClock = {
     tex,
-    g: c.getContext('2d'),
+    g: ctx2d(c),
     c,
     mesh: grp,
     body,
@@ -394,12 +424,12 @@ export function resetClock() {
   const c = Math.cos(spot.a),
     sn = Math.sin(spot.a),
     h = b.home,
-    at = (x) => _clkV.set(x * c + h.z * sn, h.y, -x * sn + h.z * c);
+    at = (x: number) => _clkV.set(x * c + h.z * sn, h.y, -x * sn + h.z * c);
   _clkCam.copy(camera);
   _clkCam.position.copy(camHome);
   _clkCam.lookAt(camTarget);
   _clkCam.updateMatrixWorld();
-  const edge = (x) => at(x - b.halfW).project(_clkCam).x, // the clock's left edge on screen
+  const edge = (x: number) => at(x - b.halfW).project(_clkCam).x, // the clock's left edge on screen
     xIn = -(L.goalW / 2 + b.halfW + 0.1); // nearest it can come: beside the left post
   let x = h.x;
   if (edge(x) < -0.96) {
@@ -412,7 +442,8 @@ export function resetClock() {
     }
     x = hi;
   }
-  b.position.copy(at(x));
+  const p = at(x);
+  b.position.set(p.x, p.y, p.z);
   b.velocity.setZero();
   b.angularVelocity.setZero();
   b.quaternion.setFromEuler(0, b.homeRot + spot.a, 0);
@@ -424,7 +455,7 @@ export function syncClock() {
   k.mesh.position.copy(k.body.position);
   k.mesh.quaternion.copy(k.body.quaternion);
 }
-export function setClockSpeed(ms) {
+export function setClockSpeed(ms: number) {
   if (!G.speedClock) return;
   G.speedClock.ms = ms;
   G.speedClock.mph = false;
@@ -450,18 +481,19 @@ export function showRotatingAd() {
   wake();
 }
 // A dasher-board ad: logo on the left, a big title and a line of copy beside it, on white
-export function adTexture(aspect, ad) {
+export function adTexture(aspect: number, ad: BoardAd) {
   const H = 256,
     W = Math.round(H * aspect),
     c = document.createElement('canvas');
   c.width = W;
   c.height = H;
-  const g = c.getContext('2d');
+  const g = ctx2d(c);
   // logo on the side nearest the net (ad.logoRight for the board left of it), text on the other
   const lh = H * 0.86,
-    lw = lh * ad.logoAspect,
-    lx = ad.logoRight ? W - H * 0.12 - lw : H * 0.12,
-    tx = ad.logoRight ? H * 0.14 : lx + lw + H * 0.14,
+    logoAd = 'logo' in ad ? ad : null,
+    lw = logoAd ? lh * logoAd.logoAspect : 0,
+    lx = logoAd?.logoRight ? W - H * 0.12 - lw : H * 0.12,
+    tx = logoAd?.logoRight ? H * 0.14 : lx + lw + H * 0.14,
     tw = W - lw - H * 0.48;
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -472,7 +504,7 @@ export function adTexture(aspect, ad) {
   const draw = () => {
     g.fillStyle = '#ffffff';
     g.fillRect(0, 0, W, H);
-    if (ad.plate) {
+    if ('plate' in ad) {
       const pw = Math.min(W * 0.94, H * 0.64 * ad.plateAspect),
         ph = pw / ad.plateAspect,
         top = H * 0.05;
@@ -507,7 +539,7 @@ export function adTexture(aspect, ad) {
     wake();
   };
   logo.onload = draw;
-  logo.src = ad.plate || ad.logo;
+  logo.src = 'plate' in ad ? ad.plate : ad.logo;
   draw();
   Promise.all([
     document.fonts.load(`${H * 0.56}px Anton`),
@@ -521,7 +553,7 @@ export function buildRinkMarkings() {
   const { halfW, end, cornerR } = RINK,
     Y = 0.0015,
     LW = 0.051, // 2 in lines
-    mk = (color) =>
+    mk = (color: number) =>
       new THREE.MeshStandardMaterial({
         color,
         roughness: 0.3,
@@ -532,7 +564,7 @@ export function buildRinkMarkings() {
     red = mk(0xc8102e),
     blue = mk(0x0b3d91),
     creaseFill = mk(0x6fb6e8);
-  const flat = (geo, mat, x = 0, z = 0) => {
+  const flat = (geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, z = 0) => {
     const m = new THREE.Mesh(geo, mat);
     m.rotation.x = -Math.PI / 2;
     m.position.set(x, Y, z);
@@ -540,7 +572,7 @@ export function buildRinkMarkings() {
     levelGroup.add(m);
     return m;
   };
-  const seg = (x0, z0, x1, z1, w = LW, mat = red) => {
+  const seg = (x0: number, z0: number, x1: number, z1: number, w = LW, mat = red) => {
     const len = Math.hypot(x1 - x0, z1 - z0),
       m = flat(new THREE.PlaneGeometry(len, w), mat, (x0 + x1) / 2, (z0 + z1) / 2);
     m.rotation.z = Math.atan2(-(z1 - z0), x1 - x0);
@@ -598,9 +630,9 @@ export function rinkTexture() {
     c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  const g = c.getContext('2d'),
-    X = (x) => (x + halfW) * S,
-    Z = (z) => (z - end) * S;
+  const g = ctx2d(c),
+    X = (x: number) => (x + halfW) * S,
+    Z = (z: number) => (z - end) * S;
   // light ice blue, with faint skate scratches
   g.fillStyle = '#c4e6f8';
   g.fillRect(0, 0, w, h);
