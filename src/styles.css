@@ -713,3 +713,67 @@ body.help-open #hint {
     margin-bottom: 6px;
   }
 }
+
+/* saucer cue over the puck while a push qualifies (loop.ts updateGauge) */
+#saucer-cue {
+  position: fixed;
+  transform: translate(-50%, 6px);
+  pointer-events: none;
+  z-index: 40;
+  font:
+    800 15px Archivo,
+    sans-serif;
+  letter-spacing: 0.06em;
+  color: #fff;
+  background: rgba(20, 150, 70, 0.85);
+  padding: 4px 10px;
+  border-radius: 999px;
+  opacity: 0;
+  transition:
+    opacity 0.12s,
+    transform 0.12s;
+}
+#saucer-cue.on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+body.ad #saucer-cue {
+  display: none;
+}
+
+/* heel-side arrow while a wrister is held: push this way for a saucer (loop.ts updateGauge) */
+#heel-arrow {
+  position: fixed;
+  transform: translate(-50%, -50%) rotate(var(--rot, 0rad));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  z-index: 40;
+  /* the saucer cue's green, outlined dark so it reads on white ice and dark floors alike */
+  color: #2be070;
+  text-shadow:
+    0 0 2px #04210f,
+    0 0 2px #04210f,
+    0 1px 4px rgba(0, 0, 0, 0.7);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+#heel-arrow span {
+  font:
+    800 40px/1 Archivo,
+    sans-serif;
+}
+#heel-arrow small {
+  font:
+    800 12px Archivo,
+    sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+#heel-arrow.on {
+  opacity: 0.9;
+}
+body.ad #heel-arrow {
+  display: none;
+}

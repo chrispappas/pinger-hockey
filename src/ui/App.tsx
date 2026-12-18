@@ -550,9 +550,9 @@ function HelpOverlay() {
             </dd>
             <dt>Saucer</dt>
             <dd>
-              Hold briefly, then push forward and out to your blade's heel side (away from the toe).
-              It floats up flat over anything in the way and drops in low. A longer push lifts it
-              higher.
+              Hold briefly, then push forward and out the way the green arrow points (your blade's
+              heel side). The ring turns green when it's on. It floats up flat over anything in the
+              way and drops in low; a longer push lifts it higher.
             </dd>
             <dt>Aim</dt>
             <dd>The direction of your flick aims left and right.</dd>

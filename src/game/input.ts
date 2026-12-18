@@ -246,6 +246,24 @@ export interface Gesture {
   /** Slapper wind-up, or wrister hold, 0..1. */
   charge: number;
 }
+/** The push's steepest lean out to the blade's heel side so far, degrees: the heel is on the side
+ *  away from its toe, left on screen for a righty. Only points a little way forward of where the
+ *  hold began count, so a jitter on the puck doesn't. */
+export function saucerLean() {
+  const c = charge.at,
+    min = innerHeight * 0.03;
+  let best = -90;
+  for (const p of pts) {
+    const fwd = c.y - p.y;
+    if (fwd < min) continue;
+    best = Math.max(best, (Math.atan2(-HS() * (p.x - c.x), fwd) * 180) / Math.PI);
+  }
+  return best;
+}
+/** A held wrister being pushed out to the heel side: it will go as a saucer (cue in loop.ts). */
+export function saucerArmed() {
+  return charge.wrist && chargeNow() >= SAUCER.hold && saucerLean() >= SAUCER.lean;
+}
 export function readGesture(live: boolean) {
   if (pts.length < 3) return null;
   if (charge.wrist) {
@@ -253,10 +271,8 @@ export function readGesture(live: boolean) {
       end = pts[pts.length - 1];
     if (live) return { slap: false };
     if (c.y - end.y < 20) return null; // a flick forward, not just a hold
-    // the blade's heel is on the side away from its toe: left on screen for a righty
-    const lean = (Math.atan2(-HS() * (end.x - c.x), c.y - end.y) * 180) / Math.PI;
     return {
-      saucer: !charge.snap && charge.level >= SAUCER.hold && lean >= SAUCER.lean,
+      saucer: saucerArmed(),
       contact: c,
       release: end,
       wrist: true,

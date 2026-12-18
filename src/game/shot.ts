@@ -34,9 +34,9 @@ export const ERROR = { knee: 0.6, min: 0.01, max: 0.15, duff: 0.07 }; // duff: a
 // a pull-back slapper's speed: this fraction of max with no wind-up, up to 1.35× at a full one
 export const PULL_MIN = 0.33;
 // saucer: a wrister held at least `hold` of the gauge, pushed at least `lean` degrees out to the
-// blade's heel side. It floats up flat and spinning to an apex (metres, from a short to a long push),
+// blade's heel side at its steepest (saucerArmed, input.ts), even after a snap's little pull-back. It floats up flat and spinning to an apex (metres, from a short to a long push),
 // then drops in `land` × net height, low in the mouth. `aim`: the heel lean that counts as dead ahead
-export const SAUCER = { hold: 0.15, lean: 25, aim: 35, apex: [0.22, 0.75], land: 0.12, spin: 70 };
+export const SAUCER = { hold: 0.15, lean: 15, aim: 25, apex: [0.22, 0.75], land: 0.12, spin: 70 };
 export const MAGNUS = { ball: 2.4e-4, puck: 0 }; // lateral force per (rad/s · m/s)
 // Fly the shot forward (gravity + floor bounces, ignoring spin/iron) to see where it meets the
 // goal mouth. Returns the crossing point if it should go in (through a tutor hole if one is up).

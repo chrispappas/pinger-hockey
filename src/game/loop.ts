@@ -7,11 +7,12 @@ import { camHome, camTarget, syncProps } from './basement';
 import { MAT, clampToGarage, floorAt, onMat } from './driveway';
 import { AD } from './engine';
 import { resolve } from './hud';
-import { charge, chargeNow, drawTrail, toScreen, windup } from './input';
+import { charge, chargeNow, drawTrail, puckScreen, saucerArmed, toScreen, windup } from './input';
 import { L, gauge, proj, projMesh, ring, state } from './level';
 import { ROLL, STEP, world } from './physics';
 import { camera, renderer, scene } from './renderer';
 import { shotSettled, spot } from './spot';
+import { SAUCER } from './shot';
 import {
   HS,
   BACKSWING,
@@ -298,7 +299,12 @@ export const GAUGE_SHAKE = 0.9,
 // blue rising through purple to red (RGB blend), full = a hotter red
 const _cold = new THREE.Color(0x1e78ff),
   _hot = new THREE.Color(0xff2020),
-  _max = new THREE.Color(0xff0a00);
+  _max = new THREE.Color(0xff0a00),
+  _saucer = new THREE.Color(0x22dd66);
+// the saucer cue: the gauge turns green and this label floats over the puck while one is armed
+let sauceEl: HTMLDivElement | null = null,
+  // ...and while a wrister is held, a faint arrow out to the heel side shows which way to push one
+  heelEl: HTMLDivElement | null = null;
 export function updateGauge() {
   // the help overlay shows a demo: a fill that loops, holding full (and shaking) for a beat
   const lv = S.help.value
@@ -319,7 +325,11 @@ export function updateGauge() {
   }
   ring.scale.setScalar(sc);
   gauge.scale.setScalar(sc);
-  if (!gauge.visible) return;
+  if (!gauge.visible) {
+    sauceEl?.classList.remove('on');
+    heelEl?.classList.remove('on');
+    return;
+  }
   const u = gauge.userData as { r0: number; r1: number; fill: number };
   const fill = Math.round(lv * 96) / 96;
   if (fill !== u.fill) {
@@ -331,6 +341,36 @@ export function updateGauge() {
   }
   gauge.material.color.copy(_cold).lerp(_hot, Math.min(1, lv / GAUGE_SHAKE));
   if (lv >= 1) gauge.material.color.copy(_max);
+  const armed = G.activeId !== null && saucerArmed();
+  if (armed) gauge.material.color.copy(_saucer);
+  if (armed || sauceEl) {
+    if (!sauceEl) {
+      sauceEl = document.createElement('div');
+      sauceEl.id = 'saucer-cue';
+      sauceEl.textContent = 'SAUCER';
+      document.body.appendChild(sauceEl);
+    }
+    const ps = puckScreen();
+    sauceEl.style.left = `${ps.x}px`;
+    sauceEl.style.top = `${ps.y - GAUGE_PX - 30}px`;
+    sauceEl.classList.toggle('on', armed);
+  }
+  const holding = G.activeId !== null && charge.on && charge.wrist && lv >= SAUCER.hold;
+  if (holding || heelEl) {
+    if (!heelEl) {
+      heelEl = document.createElement('div');
+      heelEl.id = 'heel-arrow';
+      heelEl.innerHTML = '<span>↑</span><small>saucer</small>';
+      document.body.appendChild(heelEl);
+    }
+    const ps = puckScreen(),
+      a = -HS() * THREE.MathUtils.degToRad(SAUCER.aim),
+      d = GAUGE_PX + 34;
+    heelEl.style.left = `${ps.x + Math.sin(a) * d}px`;
+    heelEl.style.top = `${ps.y - Math.cos(a) * d}px`;
+    heelEl.style.setProperty('--rot', `${a}rad`);
+    heelEl.classList.toggle('on', holding);
+  }
   gauge.material.opacity = 0.95;
   gauge.position.copy(ring.position);
   gauge.position.y += 0.002;
