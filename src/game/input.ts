@@ -1,7 +1,7 @@
-// @ts-nocheck
 // Input: gesture tracking and the swipe trail.
 import * as THREE from 'three';
 import { G } from './shared';
+import { ctx2d } from './textures';
 import { audio } from './audio';
 import { nudgeHint } from './hud';
 import { proj, state } from './level';
@@ -17,7 +17,17 @@ import { finger } from './stick';
 //  • aim      – release point projected onto the goal plane
 //  • spin     – how much the path bows sideways (curved swipe = sidespin)
 //  • slap     – a checkmark: quick down-stroke, sharp turn, fast up-stroke through the puck
-export const pts = [];
+/** A pointer sample in screen px; t in ms. */
+export interface Pt {
+  x: number;
+  y: number;
+  t: number;
+}
+/** What sample() reads off a pointer event (the ?ad auto-swipe passes plain objects). */
+export type PointerSample = Pick<PointerEvent, 'clientX' | 'clientY' | 'timeStamp'> & {
+  getCoalescedEvents?: () => PointerEvent[];
+};
+export const pts: Pt[] = [];
 G.activeId = null;
 export const cvs = renderer.domElement;
 cvs.style.touchAction = 'none';
@@ -28,7 +38,7 @@ export const trail = document.createElement('canvas');
 trail.style.cssText =
   'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:0.8';
 stage.appendChild(trail);
-export const tg = trail.getContext('2d');
+export const tg = ctx2d(trail);
 G.trailPts = [];
 G.trailColor = '#fff';
 export function sizeTrail() {
@@ -48,11 +58,15 @@ export function puckScreen() {
     y = ((1 - v.y) / 2) * innerHeight;
   return { x, y, r: Math.max(44, Math.abs(((e.x - v.x) / 2) * innerWidth) * 3) };
 }
-export const toScreen = (x, y, z) => {
+export const toScreen = (x: number, y: number, z: number) => {
   const v = new THREE.Vector3(x, y, z).project(camera);
   return { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight };
 };
-export function segDist(a, b, p) {
+export function segDist(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+  p: { x: number; y: number },
+) {
   const dx = b.x - a.x,
     dy = b.y - a.y,
     l = dx * dx + dy * dy || 1;
@@ -60,8 +74,8 @@ export function segDist(a, b, p) {
   return Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y);
 }
 
-export let holdTimer;
-export function sample(e) {
+export let holdTimer: ReturnType<typeof setTimeout> | undefined;
+export function sample(e: PointerSample) {
   finger.x = e.clientX;
   finger.y = e.clientY;
   finger.on = true;
@@ -119,7 +133,7 @@ export function finish() {
   else nudgeHint();
 }
 
-export function readGesture(live) {
+export function readGesture(live: boolean) {
   if (pts.length < 3) return null;
   const ps = puckScreen(),
     H = innerHeight;
