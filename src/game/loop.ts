@@ -170,7 +170,7 @@ export function tick() {
   // rolling / sliding resistance when on the floor
   const p = proj.position,
     v = proj.velocity;
-  if (p.y < proj.restY + 0.006) {
+  if (p.y < floorAt(p) + proj.restY + 0.006) {
     const k = proj.kind === 'puck' && onMat(p) ? MAT.roll : ROLL[proj.kind][L.floor],
       hs = Math.hypot(v.x, v.z);
     if (hs > 0) {

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { G } from './shared';
 import { drumThump, noise, sfx, warmClips } from './audio';
-import { MAT, onMat } from './driveway';
+import { MAT, floorAt, onMat } from './driveway';
 import { resolve, updateStats } from './hud';
 import { goalPlane, ray, toScreen } from './input';
 import { L, proj, state } from './level';
@@ -37,6 +37,7 @@ export function predictShot() {
   const r = proj.radius,
     ry = proj.kind === 'puck' ? 0.0125 : r,
     p = { x: proj.position.x, y: proj.position.y, z: proj.position.z },
+    rest = floorAt(p) + proj.restY,
     v = { x: proj.velocity.x, y: proj.velocity.y, z: proj.velocity.z };
   const h = 1 / 960,
     gl = goalLine(),
@@ -48,8 +49,8 @@ export function predictShot() {
     p.y += v.y * h;
     p.z += v.z * h;
     v.y -= 9.81 * h;
-    if (p.y < proj.restY) {
-      p.y = proj.restY;
+    if (p.y < rest) {
+      p.y = rest;
       v.y = v.y < -0.6 ? -v.y * 0.22 : 0;
     }
     if (tz !== null && pz >= tz && p.z < tz) {
@@ -408,9 +409,11 @@ world.addEventListener('postStep', () => {
     p = proj.position,
     v = proj.velocity;
   let onIce = false;
-  if (p.y <= proj.restY + 1e-4) {
+  // the floor under the puck: the mat's top where it lies (raised MAT_H), else the ground
+  const rest = floorAt(p) + proj.restY;
+  if (p.y <= rest + 1e-4) {
     onIce = true;
-    p.y = proj.restY;
+    p.y = rest;
     if (v.y < 0) {
       const iv = -v.y;
       sfx.surface('puck', L.floor, iv);
