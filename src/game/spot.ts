@@ -1,8 +1,7 @@
-// @ts-nocheck
 // Shooting spot around the goal mouth.
 import * as THREE from 'three';
 import { S } from '../store';
-import { G } from './shared';
+import { G, type CollideEvent } from './shared';
 import { drumThump, dullPing, neighbourhood, noise, ping, sfx } from './audio';
 import { camHome, camTarget, resetDino } from './basement';
 import { placeMat } from './driveway';
@@ -21,14 +20,25 @@ import { restockTargets } from './targets';
 // distance range per scene, m: no point-blank slappers (they could outrun the net's catch), and
 // room to back right out where the scene allows it
 export const SPOT_RANGE = { basement: [2.2, 4.5], driveway: [4, 10], rink: [4.5, 12] },
-  spotMin = () => (SPOT_RANGE[L.id] || [4, 10])[0],
+  spotMin = () => SPOT_RANGE[L.id][0],
   SPOT_ANG = Math.PI / 6,
   SPOT_STEP = Math.PI / 18,
-  spotMax = () => (SPOT_RANGE[L.id] || [4, 10])[1],
-  spot = { a: 0, r: 5, x: 0, z: 5, cy: 1.45, back: 2.2 };
+  spotMax = () => SPOT_RANGE[L.id][1],
+  spot: Spot = { a: 0, r: 5, x: 0, z: 5, cy: 1.45, back: 2.2 };
+/** Where the puck sits: angle a and distance r round the goal mouth; bag deals out angles. */
+export interface Spot {
+  a: number;
+  r: number;
+  x: number;
+  z: number;
+  cy: number;
+  back: number;
+  bag?: number[] | null;
+  bag0?: boolean;
+}
 export const _sp2 = new THREE.Vector3(),
   _sR = new THREE.Vector3();
-export function spotPt(v, x, y, z) {
+export function spotPt(v: THREE.Vector3, x: number, y: number, z: number) {
   const c = Math.cos(spot.a),
     s = Math.sin(spot.a);
   return v.set(x * c + z * s, y, -x * s + z * c);
@@ -68,7 +78,7 @@ export function moveSpot() {
       [spot.bag[0], spot.bag[j]] = [spot.bag[j], spot.bag[0]];
     }
   } // never stay put
-  spot.a = spot.bag.shift() * SPOT_STEP;
+  spot.a = spot.bag.shift()! * SPOT_STEP;
   let r,
     hi = spotMax();
   do {
@@ -144,7 +154,7 @@ export const shotSettled = () => {
 export const markImpact = () => {
   if (state.phase !== 'ready' && !state.impactAt) state.impactAt = performance.now();
 };
-export function onCollide(e) {
+export function onCollide(e: CollideEvent) {
   const other = e.body,
     v = Math.abs(e.contact.getImpactVelocityAlongNormal());
   if (other !== groundBody) markImpact();
@@ -184,7 +194,7 @@ export function onCollide(e) {
     }
   } else if (other.prop === 'boards' || other.prop === 'glass') {
     // never leave faster than RINK_KEEP of the speed it came in with (kick plate, glass, boards)
-    const keep = RINK_KEEP[raw.get(other)] ?? RINK_KEEP.boards;
+    const keep = RINK_KEEP[raw.get(other) as keyof typeof RINK_KEEP] ?? RINK_KEEP.boards;
     if (!tutorKill.pending || keep < tutorKill.keep)
       ((tutorKill.pre = proj.velocity.length()),
         (tutorKill.keep = keep),

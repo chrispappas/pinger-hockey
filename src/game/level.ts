@@ -2,14 +2,14 @@
 // Level build: scene setup for basement, driveway and rink.
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
-import { LEVELS } from './levels';
+import { LEVELS, type Level } from './levels';
 import { loadStats, S } from '../store';
-import { G } from './shared';
+import { G, type GameBody } from './shared';
 import { buildBasementCorner, buildClutter, buildDino } from './basement';
 import { buildDrivewayClutter, buildGarage, buildMat } from './driveway';
 import { AD } from './engine';
 import { buildPipeNet, buildStreetNet } from './nets';
-import { M, world } from './physics';
+import { M, world, type MaterialName } from './physics';
 import { buildTutor } from './props';
 import { scene } from './renderer';
 import { buildRink, buildSpeedClock } from './rink';
@@ -19,24 +19,83 @@ import { buildTargets } from './targets';
 import { floorTexture, netTexture } from './textures';
 
 // ---------- Level build ----------
-export let ring,
-  L,
-  groundBody,
-  proj,
-  projMesh,
-  levelGroup,
+/** The ball or puck: a cannon body with a few game fields. */
+export type Projectile = CANNON.Body & { radius: number; restY: number; kind: 'ball' | 'puck' };
+export let ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>,
+  L: Level,
+  groundBody: CANNON.Body,
+  proj: Projectile,
+  projMesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>,
+  levelGroup: THREE.Group,
   statics = [];
-export const state = {
+export type ShotType = 'wrist' | 'curve' | 'slap';
+/** Session stats plus everything about the shot in progress (reset in resetProj). */
+export interface GameState {
+  goals: number;
+  shots: number;
+  streak: number;
+  phase: 'ready' | 'flying' | 'done';
+  shotT: number;
+  shotAt: number;
+  shotSpeed: number;
+  shotType?: ShotType;
+  /** Predicted goal-mouth crossing, or null if the shot is going wide. */
+  predict: { x: number; y: number; z: number } | null;
+  scored: boolean;
+  scoreX: number;
+  scoreY: number;
+  hitPost: boolean;
+  postT: number;
+  postSoft: boolean;
+  ironY: number;
+  crossed: boolean;
+  doneAt: number;
+  impactAt: number;
+  planeAt: number;
+  planeX: number;
+  planeY: number;
+  hitTutor: boolean;
+  hitDino: boolean;
+  hitGarage: boolean;
+  hitTv: boolean;
+  /** Targets popped this shot (only the first can break). */
+  hitTargets: number;
+  noTarget: boolean;
+  dinoDown: boolean;
+  netInside: boolean;
+  lastNet: number;
+}
+export const state: GameState = {
   ...loadStats(),
   phase: 'ready',
   shotT: 0,
   scored: false,
   hitPost: false,
   crossed: false,
-  doneAt: undefined as number | undefined,
-  hitTargets: 0, // targets popped this shot (only the first can break)
+  hitTargets: 0,
+  shotAt: 0,
+  shotSpeed: 0,
+  predict: null,
+  scoreX: 0,
+  scoreY: 0,
+  postT: 0,
+  postSoft: false,
+  ironY: 0,
+  doneAt: 0,
+  impactAt: 0,
+  planeAt: 0,
+  planeX: 0,
+  planeY: 0,
+  hitTutor: false,
+  hitDino: false,
+  hitGarage: false,
+  hitTv: false,
+  noTarget: false,
+  dinoDown: false,
+  netInside: false,
+  lastNet: 0,
 };
-export const raw = new Map(); // per-body material name
+export const raw = new Map<CANNON.Body, string>(); // per-body material name
 
 export function clearLevel() {
   G.rotatingBoard = null;
@@ -45,8 +104,13 @@ export function clearLevel() {
   for (const b of world.bodies.slice()) world.removeBody(b);
   statics = [];
 }
-export function addStatic(shape, pos, mat, quat) {
-  const b = new CANNON.Body({ mass: 0, material: M[mat] });
+export function addStatic(
+  shape: CANNON.Shape,
+  pos: CANNON.Vec3,
+  mat: MaterialName,
+  quat?: CANNON.Quaternion,
+): GameBody {
+  const b: GameBody = new CANNON.Body({ mass: 0, material: M[mat] });
   b.addShape(shape);
   b.position.copy(pos);
   if (quat) b.quaternion.copy(quat);

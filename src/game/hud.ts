@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Hint, result card, stats and shot resolution.
 import { CARDS, pick, softPost } from './cards';
 import { S, saveStats } from '../store';
@@ -6,19 +5,20 @@ import { horn, missReaction, whistleAt } from './audio';
 import { L, proj, state } from './level';
 import { moveSpot, resetProj } from './spot';
 
-export let hintT;
-export function hideHint(ms) {
+export let hintT: ReturnType<typeof setTimeout> | undefined;
+const hintEl = () => document.getElementById('hint')!;
+export function hideHint(ms: number) {
   clearTimeout(hintT);
   hintT = setTimeout(() => {
-    const h = document.getElementById('hint');
-    h.style.opacity = 0;
+    const h = hintEl();
+    h.style.opacity = '0';
     setTimeout(() => (h.style.display = 'none'), 400);
   }, ms);
 }
 export function nudgeHint() {
-  const h = document.getElementById('hint');
+  const h = hintEl();
   h.style.display = '';
-  h.style.opacity = 1;
+  h.style.opacity = '1';
   hideHint(1000);
   h.animate(
     [{ transform: 'translateX(-8px)' }, { transform: 'translateX(8px)' }, { transform: 'none' }],
@@ -27,12 +27,12 @@ export function nudgeHint() {
 }
 
 // ---------- Result card ----------
-export function showCard(big, who) {
+export function showCard(big: string, who: string) {
   S.card.value = { big, who, id: (S.card.value?.id ?? 0) + 1 };
 }
 export function flash() {
   document
-    .getElementById('bg')
+    .getElementById('bg')!
     .animate([{ filter: 'brightness(1.6)' }, { filter: 'brightness(1)' }], { duration: 250 });
 }
 export function updateStats() {

@@ -8,6 +8,32 @@ export interface TrailPoint {
   y: number;
   t: number;
 }
+/** A cannon body tagged by the scene builders: which prop it is, and whether the dino is down. */
+export type GameBody = CANNON.Body & {
+  prop?: string;
+  down?: boolean;
+  isNet?: boolean;
+  isFrame?: boolean;
+  isTutor?: boolean;
+  isSpine?: boolean;
+  isBase?: boolean;
+};
+/** cannon's collide event, as onCollide reads it. */
+export interface CollideEvent {
+  body: GameBody;
+  contact: CANNON.ContactEquation;
+}
+/** A tutor-board hole in goal coords: x centre, y bottom; o* = open on that side (no lip). */
+export interface TutorHole {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  k: 'top' | 'low' | 'five';
+  oT?: number;
+  oL?: number;
+  oR?: number;
+}
 export interface Shared {
   /** Swipe trail drawn on the 2D overlay canvas. */
   trailPts: TrailPoint[];
@@ -19,10 +45,10 @@ export interface Shared {
   /** (x, y) -> z of the net's back mesh, for in-net containment. */
   netBack: ((x: number, y: number) => number) | null;
   /** Driveway shooter-tutor board: z, thickness and its holes. */
-  tutor: { Z: number; T: number; holes: { x: number; y: number; w: number; h: number }[] } | null;
+  tutor: { Z: number; T: number; holes: TutorHole[] } | null;
   garage: { z: number; wallW: number; wallH: number; doorW: number; doorH: number } | null;
   mat: THREE.Mesh | null;
-  dino: CANNON.Body | null;
+  dino: GameBody | null;
   dinoMesh: THREE.Object3D | null;
   spareStick: { mesh: THREE.Object3D; body: CANNON.Body; loose: boolean } | null;
   // Shapes still typed loosely until rink.ts is checked.
