@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Level build: scene setup for basement, driveway and rink.
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
@@ -118,12 +117,12 @@ export function addStatic(
   raw.set(b, mat);
   return b;
 }
-export function buildLevel(i) {
+export function buildLevel(i: number) {
   clearLevel();
   L = LEVELS[i];
   if (L.id === 'driveway' && S.nhlOn.value && !AD)
     L = { ...L, net: 'nhl', goalW: 1.8288, goalH: 1.2192, goalD: 1.016 }; // NHL net option
-  document.getElementById('bg').style.background = L.bg;
+  document.getElementById('bg')!.style.background = L.bg;
   S.level.value = i;
   levelGroup = new THREE.Group();
   scene.add(levelGroup);
@@ -194,7 +193,7 @@ export function buildGoalAndProps() {
     metalness: 0.6,
     roughness: 0.25,
   });
-  const tube = (len, pos, axis, base) => {
+  const tube = (len: number, pos: THREE.Vector3, axis: 'x' | 'y' | 'z', base?: number) => {
     const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 24), frameMat);
     m.position.copy(pos);
     if (axis === 'x') m.rotation.z = Math.PI / 2;
@@ -246,7 +245,7 @@ export function buildGoalAndProps() {
       m.castShadow = true;
       levelGroup.add(m);
     }
-    const panel = (w, h, pos, rotY, rotX = 0) => {
+    const panel = (w: number, h: number, pos: THREE.Vector3, rotY: number, rotX = 0) => {
       const tx = nt.clone();
       tx.repeat.set(w / 0.06, h / 0.06);
       tx.needsUpdate = true;
@@ -287,7 +286,7 @@ export function buildGoalAndProps() {
   const isBall = L.proj === 'ball';
   const pr = isBall ? 0.032 : 0.038,
     ph = 0.025;
-  proj = new CANNON.Body({
+  proj = <Projectile>new CANNON.Body({
     mass: isBall ? 0.035 : 0.17,
     material: M[L.proj],
     linearDamping: isBall ? 0.05 : 0.01,

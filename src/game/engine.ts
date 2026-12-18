@@ -1,4 +1,3 @@
-// @ts-nocheck -- the simulation core is not yet typed; see the sibling modules.
 // Public API used by the UI, and ?ad auto-play.
 import { S } from '../store';
 import { G } from './shared';
@@ -12,7 +11,7 @@ import { buildStick, stick } from './stick';
 export { SCENE_SKIN, stickIcon } from './stick';
 
 // ---------- Public API (used by the UI) ----------
-export function setLevel(i) {
+export function setLevel(i: number) {
   buildLevel(i);
   state.streak = 0;
   updateStats();
@@ -67,7 +66,7 @@ export const AD = (() => {
       };
 })();
 export const frame = () => new Promise((r) => requestAnimationFrame(r));
-export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function adSwipe() {
   const ps = puckScreen(),
     H = innerHeight,
@@ -96,7 +95,12 @@ export async function adSwipe() {
       dt: (len / pxs / n) * 1000,
     });
   let t = performance.now();
-  const ev = (p) => ({ clientX: p.x, clientY: p.y, timeStamp: (t += p.dt), pointerId: 1 });
+  const ev = (p: { x: number; y: number; dt: number }) => ({
+    clientX: p.x,
+    clientY: p.y,
+    timeStamp: (t += p.dt),
+    pointerId: 1,
+  });
   G.activeId = 1;
   pts.length = 0;
   G.trailPts = [];
