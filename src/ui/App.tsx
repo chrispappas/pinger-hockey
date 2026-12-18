@@ -50,6 +50,8 @@ function Header() {
   );
 }
 
+const OnOff = ({ on }: { on: boolean }) => <small class="onoff">{on ? 'ON' : 'OFF'}</small>;
+
 /** Scene options flyout, bottom right: net type, tutor, dino, clutter, mat, targets and shot
  *  guides behind one button, so they don't take up the screen. */
 function SceneFlyout() {
@@ -84,14 +86,14 @@ function SceneFlyout() {
             .filter(([, , shown]) => shown)
             .map(([label, sig]) => (
               <button key={label} aria-pressed={sig.value} onClick={() => set(sig, !sig.value)}>
-                {label}
+                {label} <OnOff on={sig.value} />
               </button>
             ))}
           <button
             aria-pressed={S.guidesOn.value}
             onClick={() => (S.guidesOn.value = !S.guidesOn.value)}
           >
-            Shot guides
+            Shot guides <OnOff on={S.guidesOn.value} />
           </button>
         </div>
       )}
