@@ -81,7 +81,15 @@ export function segDist(
 // and the rest of the stroke is the flick (its direction aims, its length sets height).
 export const CHARGE_MS = 900; // hold this long for a full-power wrister
 export const CHARGE_MOVE = 12; // px of drift that counts as starting the flick
-export const charge = { on: false, wrist: false, start: 0, level: 0, at: { x: 0, y: 0, t: 0 } };
+export const charge = {
+  on: false,
+  wrist: false,
+  /** Touched the puck, then pulled back: a slapper whose wind-up is the pull distance. */
+  pull: false,
+  start: 0,
+  level: 0,
+  at: { x: 0, y: 0, t: 0 },
+};
 // slappers: the gauge shows the wind-up (down-stroke depth), latched once the stroke turns upward
 export const windup = { level: 0, top: 0, done: false };
 export const WINDUP_FULL = 0.18; // down-stroke, as a fraction of screen height, for a full wind-up
@@ -117,8 +125,15 @@ export function sample(e: PointerSample) {
         windup.done = true;
     }
     if (charge.on && Math.hypot(p.x - charge.at.x, p.y - charge.at.y) > CHARGE_MOVE) {
-      charge.level = chargeNow();
-      charge.on = false;
+      if (p.y - charge.at.y > Math.abs(p.x - charge.at.x)) {
+        // pulled back off the puck: a slapper. The hold doesn't count; the pull distance will
+        Object.assign(charge, { on: false, wrist: false, pull: true, level: 0 });
+        Object.assign(windup, { level: 0, top: charge.at.y, done: false });
+        G.trailColor = '#ffd400';
+      } else {
+        charge.level = chargeNow();
+        charge.on = false;
+      }
     }
   }
   if (pts.length > 400) pts.splice(0, pts.length - 400);
@@ -131,7 +146,7 @@ cvs.addEventListener('pointerdown', (e) => {
   pts.length = 0;
   G.trailPts = [];
   G.trailColor = '#fff';
-  charge.wrist = charge.on = false;
+  charge.wrist = charge.on = charge.pull = false;
   charge.level = 0;
   Object.assign(windup, { level: 0, top: e.clientY, done: false });
   const ps = puckScreen();
@@ -170,7 +185,7 @@ export function finish() {
   if (charge.on) charge.level = chargeNow();
   charge.on = false;
   const g = readGesture(false);
-  charge.wrist = false;
+  charge.wrist = charge.pull = false;
   charge.level = windup.level = 0;
   if (g) {
     const full = g as Gesture; // readGesture(false) always returns the full gesture
@@ -192,6 +207,8 @@ export interface Gesture {
   /** Sideways bow of the path (curve), clamped to ±0.45. */
   bow: number;
   slap: boolean;
+  /** A pull-back slapper: power is the wind-up distance (charge), not swipe speed. */
+  pull: boolean;
   /** Slapper wind-up, or wrister hold, 0..1. */
   charge: number;
 }
@@ -209,6 +226,7 @@ export function readGesture(live: boolean) {
       pxs: 0,
       bow: bowOf(0),
       slap: false,
+      pull: false,
       charge: charge.level,
     };
   }
@@ -256,6 +274,10 @@ export function readGesture(live: boolean) {
       wound = Math.max(windup.level, Math.min(1, downLen / (H * WINDUP_FULL)));
     }
   }
+  if (charge.pull && windup.level > 0.05) {
+    slap = true;
+    wound = windup.level;
+  }
   if (live) return { slap };
   // power: peak speed over ~40ms windows around contact
   const t0 = pts[ci].t - 90,
@@ -287,6 +309,7 @@ export function readGesture(live: boolean) {
     pxs: peak,
     bow: bowOf(lo),
     slap,
+    pull: charge.pull,
     charge: wound,
   };
 }

@@ -24,6 +24,8 @@ export const FOLLOW = { low: 0.08, high: 0.42 },
   HIGH_Y = 1.1;
 // a tapped (uncharged) wrister still leaves at this fraction of the level's max speed
 export const WRIST_MIN = 0.35;
+// a pull-back slapper's speed: this fraction of max with no wind-up, up to 1.35× at a full one
+export const PULL_MIN = 0.5;
 export const MAGNUS = { ball: 2.4e-4, puck: 0 }; // lateral force per (rad/s · m/s)
 // Fly the shot forward (gravity + floor bounces, ignoring spin/iron) to see where it meets the
 // goal mouth. Returns the crossing point if it should go in (through a tutor hole if one is up).
@@ -78,7 +80,8 @@ export function shoot(g: Gesture) {
         top * 0.45,
         top,
       );
-  if (g.slap) speed = Math.min(top * 1.35, speed * (1.2 + 0.4 * g.charge) + 2);
+  if (g.pull) speed = top * (PULL_MIN + (1.35 - PULL_MIN) * g.charge);
+  else if (g.slap) speed = Math.min(top * 1.35, speed * (1.2 + 0.4 * g.charge) + 2);
   // human limits, not superheroes: the NHL's hardest slapper is ~108 mph and its best wristers
   // ~90. Speed is as swiped up to a knee (80 mph slap, 70 wrist), then tapers toward a hard ceiling
   // (110 / 90 mph) that only a perfect full-power shot on the rink gets near
