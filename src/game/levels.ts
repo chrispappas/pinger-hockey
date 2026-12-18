@@ -91,6 +91,6 @@ export const LEVELS: readonly Level[] = [
     maxSpeed: 12,
     frame: 0x8a8f94,
     throw: true,
-    shotsPerSpot: 1, // a new stall every throw
+    shotsPerSpot: 3, // a new stall every 3 throws
   },
 ];
