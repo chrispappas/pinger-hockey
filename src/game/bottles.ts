@@ -87,7 +87,7 @@ export function bottleMesh(kind: BottleKind) {
     );
   } else if (kind === 'skinny') {
     // slim blue bottle, clear collar, long tapered black spout
-    const b = h - 0.07;
+    const b = h - 0.045;
     g.add(
       lathe(
         [
@@ -105,8 +105,8 @@ export function bottleMesh(kind: BottleKind) {
         [
           [0, b],
           [r * 0.82, b],
-          [r * 0.82, b + 0.018],
-          [0, b + 0.018],
+          [r * 0.82, b + 0.012],
+          [0, b + 0.012],
         ],
         plastic(0xdde8f0, { transparent: true, opacity: 0.7 }),
       ),
@@ -114,8 +114,8 @@ export function bottleMesh(kind: BottleKind) {
     g.add(
       lathe(
         [
-          [0, b + 0.018],
-          [0.016, b + 0.018],
+          [0, b + 0.012],
+          [0.016, b + 0.012],
           [0.007, h],
           [0, h],
         ],
