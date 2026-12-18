@@ -9,6 +9,7 @@ import { wake } from './loop';
 import { camera, renderer, stage } from './renderer';
 import { shoot } from './shot';
 import { finger, releaseFlex } from './stick';
+import { drawBounds } from './tune';
 
 // ---------- Input: gesture tracking ----------
 // Samples every pointer position (incl. coalesced events), then reads the gesture on release:
@@ -336,6 +337,10 @@ export function drawTrail() {
   const now = performance.now();
   G.trailPts = G.trailPts.filter((p) => now - p.t < 450);
   tg.clearRect(0, 0, innerWidth, innerHeight);
+  if (state.phase === 'ready') {
+    const ps = puckScreen();
+    drawBounds(tg, ps.x, ps.y);
+  }
   if (G.trailPts.length < 2) return;
   // one solid colour, older segments thinner: drawn opaque and faded as a whole by the canvas's
   // CSS opacity. Per-segment alpha stacked up where round caps overlap, which beaded the line into

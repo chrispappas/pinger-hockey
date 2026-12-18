@@ -1,13 +1,43 @@
 // Dev-only tuning: a vertical two-handle slider on the right edge that sets how short a flick's
 // follow-through must be to go low and how long to go high (FOLLOW, fractions of screen height).
-// Shown on the dev server or with ?tune; values persist in localStorage.
+// Shown on the dev server, Cloudflare preview builds or with ?tune; values persist in localStorage.
+// Also draws the two bounds as arcs around the puck: a flick ending inside the inner one stays on
+// the ice, one ending past the outer one goes top shelf.
+import { wake } from './loop';
 import { stage } from './renderer';
 import { FOLLOW } from './shot';
 
 export const TUNE_MAX = 0.8; // top of the track, as a fraction of screen height
 export const TUNE_KEY = 'pinger.follow2';
+export const TUNE =
+  import.meta.env.DEV ||
+  (!!import.meta.env.CF_PAGES_BRANCH && import.meta.env.CF_PAGES_BRANCH !== 'main') ||
+  new URLSearchParams(location.search).has('tune');
+/** Arcs at the low and high follow-through lengths around the puck (called from drawTrail). */
+export function drawBounds(g: CanvasRenderingContext2D, x: number, y: number) {
+  if (!TUNE) return;
+  g.save();
+  g.lineWidth = 3;
+  g.setLineDash([10, 6]);
+  g.shadowColor = '#000a';
+  g.shadowBlur = 3;
+  g.font = '700 13px system-ui';
+  g.textAlign = 'center';
+  for (const [key, color, label] of [
+    ['low', '#f90', 'LOW'],
+    ['high', '#09f', 'HIGH'],
+  ] as const) {
+    const r = FOLLOW[key] * innerHeight;
+    g.strokeStyle = g.fillStyle = color;
+    g.beginPath();
+    g.arc(x, y, r, Math.PI * 1.05, Math.PI * 1.95);
+    g.stroke();
+    g.fillText(label, x, y - r - 6);
+  }
+  g.restore();
+}
 export function mountTune() {
-  if (!import.meta.env.DEV && !new URLSearchParams(location.search).has('tune')) return;
+  if (!TUNE) return;
   try {
     Object.assign(FOLLOW, JSON.parse(localStorage.getItem(TUNE_KEY) ?? '{}'));
   } catch {}
@@ -43,6 +73,7 @@ export function mountTune() {
         key === 'low' ? Math.min(v, FOLLOW.high - 0.02) : Math.max(v, FOLLOW.low + 0.02);
       place();
       localStorage.setItem(TUNE_KEY, JSON.stringify(FOLLOW));
+      wake();
     });
     place();
     box.appendChild(k);
