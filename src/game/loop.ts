@@ -6,7 +6,7 @@ import { camHome, camTarget, syncProps } from './basement';
 import { MAT, clampToGarage, onMat } from './driveway';
 import { AD } from './engine';
 import { resolve } from './hud';
-import { charge, chargeNow, drawTrail } from './input';
+import { charge, chargeNow, drawTrail, toScreen, windup } from './input';
 import { L, gauge, proj, projMesh, ring, state } from './level';
 import { ROLL, STEP, world } from './physics';
 import { camera, renderer, scene } from './renderer';
@@ -255,13 +255,24 @@ export function tick() {
 
 // Wrist-shot charge gauge: an arc over the ring filling clockwise (seen from the shooter) from the
 // bottom; white → orange → red, and from GAUGE_SHAKE on the ring trembles like it can barely hold it
-export const GAUGE_SHAKE = 0.9;
+export const GAUGE_SHAKE = 0.9,
+  GAUGE_PX = 64;
 const _white = new THREE.Color(0xffffff),
   _hot = new THREE.Color(0xff8a00),
   _max = new THREE.Color(0xff2a10);
 export function updateGauge() {
-  const lv = charge.wrist ? chargeNow() : 0;
+  const lv = charge.wrist ? chargeNow() : G.activeId !== null ? windup.level : 0;
   gauge.visible = ring.visible && lv > 0;
+  // while it's in use the ring grows so its rim shows around a thumb (GAUGE_PX outer radius)
+  let sc = 1;
+  if (gauge.visible) {
+    const r1 = (gauge.userData as { r1: number }).r1,
+      a = toScreen(ring.position.x - r1, 0, ring.position.z),
+      b = toScreen(ring.position.x + r1, 0, ring.position.z);
+    sc = Math.max(1, GAUGE_PX / (Math.abs(b.x - a.x) / 2 || 1));
+  }
+  ring.scale.setScalar(sc);
+  gauge.scale.setScalar(sc);
   if (!gauge.visible) return;
   const u = gauge.userData as { r0: number; r1: number; fill: number };
   const fill = Math.round(lv * 96) / 96;
@@ -278,7 +289,7 @@ export function updateGauge() {
   gauge.position.copy(ring.position);
   gauge.position.y += 0.001;
   if (lv >= GAUGE_SHAKE) {
-    const k = (0.25 + (0.75 * (lv - GAUGE_SHAKE)) / (1 - GAUGE_SHAKE)) * u.r0 * 0.18;
+    const k = (0.25 + (0.75 * (lv - GAUGE_SHAKE)) / (1 - GAUGE_SHAKE)) * u.r0 * 0.18 * sc;
     const dx = (Math.random() - 0.5) * 2 * k,
       dz = (Math.random() - 0.5) * 2 * k;
     gauge.position.x += dx;

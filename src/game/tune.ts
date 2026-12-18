@@ -1,11 +1,11 @@
 // Dev-only tuning: a vertical two-handle slider on the right edge that sets how short a flick's
-// follow-through must be to go high and how long to go low (FOLLOW, fractions of screen height).
+// follow-through must be to go low and how long to go high (FOLLOW, fractions of screen height).
 // Shown on the dev server or with ?tune; values persist in localStorage.
 import { stage } from './renderer';
 import { FOLLOW } from './shot';
 
 export const TUNE_MAX = 0.8; // top of the track, as a fraction of screen height
-export const TUNE_KEY = 'pinger.follow';
+export const TUNE_KEY = 'pinger.follow2';
 export function mountTune() {
   if (!import.meta.env.DEV && !new URLSearchParams(location.search).has('tune')) return;
   try {
@@ -38,9 +38,9 @@ export function mountTune() {
       const r = box.getBoundingClientRect();
       let v = (1 - (e.clientY - r.top) / r.height) * TUNE_MAX;
       v = Math.max(0, Math.min(TUNE_MAX, v));
-      // the high handle stays below the low one
+      // the low handle stays below the high one
       FOLLOW[key] =
-        key === 'high' ? Math.min(v, FOLLOW.low - 0.02) : Math.max(v, FOLLOW.high + 0.02);
+        key === 'low' ? Math.min(v, FOLLOW.high - 0.02) : Math.max(v, FOLLOW.low + 0.02);
       place();
       localStorage.setItem(TUNE_KEY, JSON.stringify(FOLLOW));
     });

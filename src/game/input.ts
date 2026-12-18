@@ -82,6 +82,9 @@ export function segDist(
 export const CHARGE_MS = 900; // hold this long for a full-power wrister
 export const CHARGE_MOVE = 12; // px of drift that counts as starting the flick
 export const charge = { on: false, wrist: false, start: 0, level: 0, at: { x: 0, y: 0, t: 0 } };
+// slappers: the gauge shows the wind-up (down-stroke depth), latched once the stroke turns upward
+export const windup = { level: 0, top: 0, done: false };
+export const WINDUP_FULL = 0.18; // down-stroke, as a fraction of screen height, for a full wind-up
 export const chargeNow = () =>
   charge.on ? Math.min(1, (performance.now() - charge.start) / CHARGE_MS) : charge.level;
 export function beginCharge(p: Pt, start = performance.now()) {
@@ -101,6 +104,18 @@ export function sample(e: PointerSample) {
     if (q && p.t <= q.t) p.t = q.t + 0.5;
     pts.push(p);
     G.trailPts.push({ x: p.x, y: p.y, t: performance.now() });
+    if (!charge.wrist && !windup.done) {
+      windup.top = Math.min(windup.top, p.y);
+      const lv = Math.min(1, (p.y - windup.top) / (innerHeight * WINDUP_FULL));
+      if (lv > windup.level) windup.level = lv;
+      else if (
+        windup.level > 0.1 &&
+        q &&
+        p.y < q.y &&
+        (windup.level - lv) * WINDUP_FULL * innerHeight > 24
+      )
+        windup.done = true;
+    }
     if (charge.on && Math.hypot(p.x - charge.at.x, p.y - charge.at.y) > CHARGE_MOVE) {
       charge.level = chargeNow();
       charge.on = false;
@@ -118,6 +133,7 @@ cvs.addEventListener('pointerdown', (e) => {
   G.trailColor = '#fff';
   charge.wrist = charge.on = false;
   charge.level = 0;
+  Object.assign(windup, { level: 0, top: e.clientY, done: false });
   const ps = puckScreen();
   if (Math.hypot(e.clientX - ps.x, e.clientY - ps.y) < ps.r)
     beginCharge({ x: e.clientX, y: e.clientY, t: e.timeStamp });
@@ -155,7 +171,7 @@ export function finish() {
   charge.on = false;
   const g = readGesture(false);
   charge.wrist = false;
-  charge.level = 0;
+  charge.level = windup.level = 0;
   if (g)
     shoot(g as Gesture); // readGesture(false) always returns the full gesture
   else nudgeHint();
@@ -215,7 +231,7 @@ export function readGesture(live: boolean) {
   }
   // slap: a real down-stroke into that low point, quick, then a sharp turn upward
   let slap = false,
-    windup = 0,
+    wound = 0,
     top = lo;
   for (let i = lo; i >= 0; i--) {
     if (pts[i].y < pts[top].y) top = i;
@@ -234,7 +250,8 @@ export function readGesture(live: boolean) {
     const cos = (down.x * up.x + down.y * up.y) / (downLen * upLen || 1);
     if (upLen > downLen * 0.8 && cos < -0.25) {
       slap = true;
-      windup = Math.min(1, downLen / (H * 0.18));
+      // power follows what the gauge showed (live down-stroke depth), falling back to this stroke's
+      wound = Math.max(windup.level, Math.min(1, downLen / (H * WINDUP_FULL)));
     }
   }
   if (live) return { slap };
@@ -268,7 +285,7 @@ export function readGesture(live: boolean) {
     pxs: peak,
     bow: bowOf(lo),
     slap,
-    charge: windup,
+    charge: wound,
   };
 }
 /** Sideways bow of the stroke from sample `lo` to release, relative to its chord (curve). */

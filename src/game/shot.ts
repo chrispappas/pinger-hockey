@@ -17,10 +17,10 @@ import type { Gesture } from './input';
 
 type Vec3 = { x: number; y: number; z: number };
 
-// flick follow-through past contact, as a fraction of screen height: this short or less aims at
-// HIGH_Y × net height, this long or more along the ice
+// flick follow-through past contact, as a fraction of screen height: this short or less keeps it
+// along the ice, this long or more aims at HIGH_Y × net height
 // (mutable: the dev tuning slider in tune.ts drags them)
-export const FOLLOW = { high: 0.08, low: 0.42 },
+export const FOLLOW = { low: 0.08, high: 0.42 },
   HIGH_Y = 1.1;
 // a tapped (uncharged) wrister still leaves at this fraction of the level's max speed
 export const WRIST_MIN = 0.35;
@@ -87,7 +87,7 @@ export function shoot(g: Gesture) {
   if (speed > knee) speed = knee + (cap - knee) * Math.tanh((speed - knee) / (cap - knee));
   // aim: left/right is the stroke's direction, extended from the contact point up to the net's
   // mid-height on screen and projected onto the goal plane. Height is how far the finger carried on
-  // past contact: a short flick goes high, a long follow-through keeps it low
+  // past contact: a short flick stays low, a long follow-through lifts it
   const c = g.contact,
     mid = toScreen(0, L.goalH / 2, 0).y,
     rise = Math.max(1, c.y - g.release.y),
@@ -103,7 +103,7 @@ export function shoot(g: Gesture) {
   hit.y =
     L.goalH *
     HIGH_Y *
-    THREE.MathUtils.clamp((FOLLOW.low - follow) / (FOLLOW.low - FOLLOW.high || 1e-3), 0, 1);
+    THREE.MathUtils.clamp((follow - FOLLOW.low) / (FOLLOW.high - FOLLOW.low || 1e-3), 0, 1);
   hit.x = THREE.MathUtils.clamp(hit.x, -L.goalW * 2, L.goalW * 2);
   const err =
     (Math.random() < 0.8 ? 0.015 : 0.06) * (speed / L.maxSpeed) * (g.slap ? 2 : 1) * L.goalW; // mostly where the finger ends

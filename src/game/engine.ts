@@ -86,7 +86,7 @@ export async function adSwipe() {
     path.push({ x: start.x, y: start.y - H * 0.16, dt: 0 }, { x: start.x, y: start.y, dt: 120 });
   else path.push({ x: start.x, y: start.y, dt: 0 });
   // up through the puck toward the aim point; the follow-through's length picks the height
-  const follow = (FOLLOW.low - (aimY / (L.goalH * HIGH_Y)) * (FOLLOW.low - FOLLOW.high)) * H,
+  const follow = (FOLLOW.low + (aimY / (L.goalH * HIGH_Y)) * (FOLLOW.high - FOLLOW.low)) * H,
     dl = Math.hypot(aim.x - ps.x, aim.y - ps.y) || 1,
     end = { x: ps.x + ((aim.x - ps.x) / dl) * follow, y: ps.y + ((aim.y - ps.y) / dl) * follow },
     len = Math.hypot(end.x - start.x, end.y - start.y),
