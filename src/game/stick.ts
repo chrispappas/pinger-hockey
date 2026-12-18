@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Stick that follows the finger, and stick skins.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -10,20 +9,33 @@ import { L, levelGroup, proj } from './level';
 import { wake } from './loop';
 import { camera } from './renderer';
 import { _sp2, spot, spotPt, spotRight } from './spot';
-import { texCache } from './textures';
+import { ctx2d } from './textures';
+import type { Level } from './levels';
 
 // ---------- Stick: follows the finger, pivoting from the hands like a (left-handed) shooter ----------
-export let stick = null;
+/** The stick in hand: g is placed each frame; cur/hands are the blade and hand points it eases toward. */
+export interface Stick {
+  g: THREE.Group;
+  shaftPivot: THREE.Group | null;
+  s: number;
+  shaft?: number;
+  bl: number;
+  cur: THREE.Vector3;
+  hands: THREE.Vector3;
+}
+export type Skin = 'wood' | 'carbon' | 'composite';
+export let stick: Stick | null = null;
+let woodTex: THREE.CanvasTexture | null = null;
 export const HS = () => (S.hand.value === 'L' ? -1 : 1); // lefty = mirrored stick, hands on the other side
 export const finger = { x: 0, y: 0, on: false };
 export function woodTexture() {
-  return (texCache.wood ||= makeWoodTexture());
+  return (woodTex ||= makeWoodTexture());
 }
 export function makeWoodTexture() {
   const c = document.createElement('canvas');
   c.width = 64;
   c.height = 512;
-  const g = c.getContext('2d');
+  const g = ctx2d(c);
   g.fillStyle = '#c8955a';
   g.fillRect(0, 0, 64, 512);
   for (let i = 0; i < 40; i++) {
@@ -45,22 +57,23 @@ export function makeWoodTexture() {
 }
 // Sketchfab "Hockey Stick" (grimren13, CC BY-NC 4.0): normalised to heel at origin, shaft up +Y,
 // blade along +X (mirrored), 1 unit tall; we reskin it per level.
-export let stickGeo = null,
-  stickLoaded;
-export const stickReady = new Promise((r) => (stickLoaded = r));
+export let stickGeo: THREE.BufferGeometry | null = null,
+  stickLoaded: () => void;
+export const stickReady = new Promise<void>((r) => (stickLoaded = r));
 new GLTFLoader().load(
   stickUrl,
   (gl) => {
-    let mesh = null;
+    let mesh: THREE.Mesh | null = null;
     gl.scene.updateMatrixWorld(true);
     gl.scene.traverse((o) => {
-      if (o.isMesh && !mesh) mesh = o;
+      if ((o as THREE.Mesh).isMesh && !mesh) mesh = o as THREE.Mesh;
     });
-    if (!mesh) return;
-    const geo = mesh.geometry.clone();
-    geo.applyMatrix4(mesh.matrixWorld);
+    const m = mesh as THREE.Mesh | null;
+    if (!m) return;
+    const geo = m.geometry.clone();
+    geo.applyMatrix4(m.matrixWorld);
     geo.computeBoundingBox();
-    const bb = geo.boundingBox,
+    const bb = geo.boundingBox!,
       H = bb.max.y - bb.min.y,
       pos = geo.attributes.position;
     // blade is at the model's +Y end: sample everything but the blade (the shaft is one long box,
@@ -151,9 +164,9 @@ export const _sx = new THREE.Vector3(),
   _sr = new THREE.Raycaster(),
   _st = new THREE.Vector3();
 export function restBlade() {
-  return spotPt(_st, -HS() * stick.bl * 0.55, 0, spot.r + proj.radius + 0.01);
+  return spotPt(_st, -HS() * stick!.bl * 0.55, 0, spot.r + proj.radius + 0.01);
 } // just behind the puck's spot
-export function stickRest(snap) {
+export function stickRest(snap?: boolean) {
   if (stick && snap) stick.cur.copy(restBlade());
 }
 export function updateStick() {
@@ -169,7 +182,7 @@ export function updateStick() {
     );
     const hit = new THREE.Vector3();
     if (_sr.ray.intersectPlane(_gp, hit)) {
-      hit.addScaledVector(spotRight(), -HS() * stick.bl * 0.55); // finger drives the middle of the blade
+      hit.addScaledVector(spotRight(), -HS() * stick!.bl * 0.55); // finger drives the middle of the blade
       // free sweep near the puck; further away the blade lifts (wind-up behind, follow-through ahead)
       const off = hit.sub(rest),
         R = 0.35 * s,
@@ -206,10 +219,10 @@ export function updateStick() {
   if (stick.shaftPivot) stick.shaftPivot.scale.y = len;
 }
 
-export let miniGeo = null;
+export let miniGeo: THREE.BufferGeometry | null = null;
 export function miniStickGeo() {
   if (miniGeo) return miniGeo;
-  miniGeo = stickGeo.clone();
+  miniGeo = stickGeo!.clone();
   const p = miniGeo.attributes.position,
     top = 0.13,
     k = 0.6;
@@ -226,12 +239,16 @@ export function miniStickGeo() {
 // Each scene's stick finish, plus white tape from the toe back to about a fifth of the way from the heel. Everything that draws
 // the model stick (in hand, the basement's spare, the menu icon) goes through stickSkin, so a new
 // skin or tape colour shows up everywhere by changing it here.
-export const SCENE_SKIN = { basement: 'composite', driveway: 'wood', rink: 'carbon' };
+export const SCENE_SKIN: Record<Level['id'], Skin> = {
+  basement: 'composite',
+  driveway: 'wood',
+  rink: 'carbon',
+};
 export const TAPE = { color: 0xf4f4f0, from: 0.2, to: 0.925 }; // along the blade, heel 0 -> toe 1: bare heel, a sliver of toe
 // the blade in the model's own coordinates (see the GLB loader: 1 unit tall, toe along +X): it curves
 // from the heel, where it leaves the shaft, down to the toe; tape position is measured along that chord
 export const BLADE = { heel: [-0.056, 0.105], toe: [0.052, 0.006], top: 0.125 };
-export let carbonTex = null;
+export let carbonTex: THREE.CanvasTexture | null = null;
 export function carbonTexture() {
   if (carbonTex) return carbonTex;
   // 2x2 twill: tows alternate horizontal / vertical in a checkerboard, each with a soft sheen
@@ -239,7 +256,7 @@ export function carbonTexture() {
     C = 32,
     c = document.createElement('canvas');
   c.width = c.height = N * C;
-  const g = c.getContext('2d');
+  const g = ctx2d(c);
   for (let i = 0; i < N; i++)
     for (let j = 0; j < N; j++) {
       const horiz = (i + j) % 2 === 0,
@@ -266,7 +283,7 @@ export function carbonTexture() {
   carbonTex.anisotropy = 8;
   return carbonTex;
 }
-export function stickSkin(kind) {
+export function stickSkin(kind: Skin) {
   const common = { side: THREE.DoubleSide };
   const mat =
     kind === 'wood'
@@ -284,13 +301,13 @@ export function stickSkin(kind) {
   return withTape(mat);
 }
 // Tape, painted in the shader from the model-space position: no extra geometry or UVs needed.
-export function withTape(mat) {
+export function withTape<M extends THREE.Material>(mat: M): M {
   const [hx, hy] = BLADE.heel,
     [tx, ty] = BLADE.toe,
     dx = tx - hx,
     dy = ty - hy,
     l2 = dx * dx + dy * dy;
-  mat.onBeforeCompile = (sh) => {
+  mat.onBeforeCompile = (sh: THREE.WebGLProgramParametersWithUniforms) => {
     sh.uniforms.tapeColor = { value: new THREE.Color(TAPE.color) };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vObj;')
@@ -329,7 +346,7 @@ export function buildModelStick() {
     len = 1.6 * (wood ? 1 : 0.9); // mini: near full-size blade, shaft cut short below
   const mat = stickSkin(SCENE_SKIN[L.id]);
   // mini-stick: same blade & shaft scaled down, then the shaft (above the blade) cut shorter still
-  const geo = wood ? stickGeo : miniStickGeo();
+  const geo = wood ? stickGeo! : miniStickGeo();
   const mesh = new THREE.Mesh(geo, mat);
   mesh.scale.set(len * HS(), len, len);
   mesh.castShadow = true;
@@ -351,8 +368,8 @@ export function buildModelStick() {
 /** A picture of the mini-stick in a skin (SCENE_SKIN) as a righty holds it (shaft leaning left, toe to the right),
  *  rendered once per page load on its own small canvas (a few ms, then the context is freed),
  *  with the same skin as the stick in hand. Resolves to a PNG data URL. */
-export const iconUrls = {};
-export function stickIcon(kind = 'wood') {
+export const iconUrls: Partial<Record<Skin, Promise<string>>> = {};
+export function stickIcon(kind: Skin = 'wood') {
   return (iconUrls[kind] ||= stickReady.then(() => {
     const W = 160,
       r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
