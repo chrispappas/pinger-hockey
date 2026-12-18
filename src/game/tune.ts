@@ -21,8 +21,6 @@ export function drawBounds(g: CanvasRenderingContext2D, x: number, y: number, sw
   g.globalAlpha = a;
   g.lineWidth = 3;
   g.setLineDash([10, 6]);
-  g.shadowColor = '#000a';
-  g.shadowBlur = 3;
   g.font = '700 13px system-ui';
   g.textAlign = 'center';
   for (const [key, color, label] of [
@@ -30,9 +28,14 @@ export function drawBounds(g: CanvasRenderingContext2D, x: number, y: number, sw
     ['high', '#09f', 'HIGH'],
   ] as const) {
     const r = FOLLOW[key] * innerHeight;
-    g.strokeStyle = g.fillStyle = color;
+    // dark under-stroke for contrast (shadowBlur here cost Android Chrome a blur every frame)
     g.beginPath();
     g.arc(x, y, r, Math.PI * 1.05, Math.PI * 1.95);
+    g.strokeStyle = '#0008';
+    g.lineWidth = 5;
+    g.stroke();
+    g.strokeStyle = g.fillStyle = color;
+    g.lineWidth = 3;
     g.stroke();
     g.fillText(label, x, y - r - 6);
   }
