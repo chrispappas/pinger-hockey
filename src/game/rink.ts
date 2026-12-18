@@ -410,7 +410,7 @@ export function buildSpeedClock() {
   };
   resetClock();
   drawClock();
-  document.fonts?.load(`800 40px Archivo`).then(() => drawClock());
+  void document.fonts?.load(`800 40px Archivo`).then(() => drawClock());
 }
 // stood back up where it was (the reading stays: it still shows the last shot)
 export const _clkV = new THREE.Vector3(),
@@ -623,16 +623,14 @@ export function buildRinkMarkings() {
   seg(-halfW, 19.507, halfW, 19.507, 0.305, blue);
 }
 export function rinkTexture() {
-  const { halfW, end, far, cornerR } = RINK,
+  const { halfW, end, far } = RINK,
     S = 48, // px per metre
     w = Math.round(2 * halfW * S),
     h = Math.round((far - end) * S),
     c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  const g = ctx2d(c),
-    X = (x: number) => (x + halfW) * S,
-    Z = (z: number) => (z - end) * S;
+  const g = ctx2d(c);
   // light ice blue, with faint skate scratches
   g.fillStyle = '#c4e6f8';
   g.fillRect(0, 0, w, h);

@@ -79,8 +79,8 @@ export function moveSpot() {
     }
   } // never stay put
   spot.a = spot.bag.shift()! * SPOT_STEP;
-  let r,
-    hi = spotMax();
+  const hi = spotMax();
+  let r;
   do {
     r = spotMin() + Math.random() * (hi - spotMin());
   } while (Math.abs(r - spot.r) < 0.4);

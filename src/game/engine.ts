@@ -43,7 +43,7 @@ export function start() {
       return;
     }
     wake();
-    adLoop();
+    void adLoop();
     return;
   }
   buildLevel(S.level.value);

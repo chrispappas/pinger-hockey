@@ -84,8 +84,8 @@ export let perfShot: {
     worst: number;
     done: boolean;
   } | null = null,
-  perfShots: string[] = [],
   perfHead = '';
+export const perfShots: string[] = [];
 export function perfFrame(raw: number, ms: number, dt: number) {
   if (!perfEl) {
     perfEl = document.createElement('div');

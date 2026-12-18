@@ -15,7 +15,7 @@ export const audio = () => {
       )();
     } catch {}
   }
-  if (ac?.state === 'suspended') ac.resume();
+  if (ac?.state === 'suspended') void ac.resume();
   return ac;
 };
 export function dullPing(vol: number) {
