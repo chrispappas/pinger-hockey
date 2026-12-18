@@ -1,6 +1,7 @@
 // Stick that follows the finger, and stick skins.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 import stickUrl from '../assets/hockey_stick.glb?url';
 import { S } from '../store';
 import { buildSpareStick } from './basement';
@@ -8,6 +9,7 @@ import { AD } from './engine';
 import { L, levelGroup, proj } from './level';
 import { wake } from './loop';
 import { camera } from './renderer';
+import { charge, chargeNow } from './input';
 import { _sp2, spot, spotPt, spotRight } from './spot';
 import { ctx2d } from './textures';
 import type { Level } from './levels';
@@ -22,6 +24,8 @@ export interface Stick {
   bl: number;
   cur: THREE.Vector3;
   hands: THREE.Vector3;
+  /** Bend uniform of the in-hand stick's material (see withBend). */
+  flexU: { value: number };
 }
 export type Skin = 'wood' | 'carbon' | 'composite';
 export let stick: Stick | null = null;
@@ -102,8 +106,9 @@ new GLTFLoader().load(
       uv[i * 2 + 1] = pos.getY(i) * 3;
     }
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    geo.computeBoundingBox();
-    stickGeo = geo;
+    // the shaft has vertices only at its ends: cut it into short pieces so it can bend (withBend)
+    stickGeo = new TessellateModifier(0.04, 8).modify(geo);
+    stickGeo.computeBoundingBox();
     stickLoaded();
     if (L && levelGroup) {
       if (stick) levelGroup.remove(stick.g);
@@ -126,7 +131,9 @@ export function buildStick() {
     roughness: 0.9,
   });
   const g = new THREE.Group(); // origin = blade heel; +Y up the shaft (unit length, scaled), blade along +X
-  const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.032 * s, 1, 0.022 * s), mat);
+  const flexU = { value: 0 };
+  withBend(mat, flexU, -0.5, 0.5);
+  const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.032 * s, 1, 0.022 * s, 1, 24, 1), mat);
   shaft.position.y = 0.5;
   shaft.castShadow = true;
   const shaftPivot = new THREE.Group();
@@ -153,7 +160,7 @@ export function buildStick() {
   hosel.position.set(0, bh * 0.6, 0);
   g.add(heel, toe, hosel);
   levelGroup.add(g);
-  stick = { g, shaftPivot, s, bl, cur: new THREE.Vector3(), hands: new THREE.Vector3() };
+  stick = { g, shaftPivot, s, bl, cur: new THREE.Vector3(), hands: new THREE.Vector3(), flexU };
   stickRest(true);
 }
 export const _sx = new THREE.Vector3(),
@@ -163,6 +170,62 @@ export const _sx = new THREE.Vector3(),
   _gp = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0),
   _sr = new THREE.Raycaster(),
   _st = new THREE.Vector3();
+export const _bh = new THREE.Vector3(),
+  _fwd = new THREE.Vector3(),
+  _sb = new THREE.Vector3();
+// ---------- Stick flex ----------
+// While a wrister charges the shaft bows forward (bottom hand pressing down and ahead, blade held
+// on the ice). On release it's a damped spring: it snaps through straight to an overshoot and
+// settles. Slappers load it in the instant of impact. flex 1 = a full-charge bow.
+export const FLEX = { hz: 7, damp: 0.22, overshoot: 1 };
+export const flex = { x: 0, v: 0, t: 0 };
+export function updateFlex() {
+  const now = performance.now(),
+    dt = Math.min(0.05, flex.t ? (now - flex.t) / 1000 : 0);
+  flex.t = now;
+  if (charge.wrist && finger.on) {
+    flex.x = chargeNow();
+    flex.v = 0;
+  } else if (dt > 0) {
+    // semi-implicit spring, substepped so a 7 Hz snap stays stable at 30 fps
+    const w = 2 * Math.PI * FLEX.hz,
+      n = Math.ceil(dt / 0.004),
+      h = dt / n;
+    for (let i = 0; i < n; i++) {
+      flex.v += (-w * w * flex.x - 2 * FLEX.damp * w * flex.v) * h;
+      flex.x += flex.v * h;
+    }
+    if (Math.abs(flex.x) < 1e-3 && Math.abs(flex.v) < 1e-2) flex.x = flex.v = 0;
+  }
+  return flex.x;
+}
+/** The shot's away: a slapper loads the shaft at impact; either way the spring snaps it from here. */
+export function releaseFlex(slap: boolean, amount: number) {
+  if (slap) flex.x = 0.8 * amount;
+  flex.v = 0;
+  flex.t = performance.now();
+}
+export const stickFlexing = () => flex.x !== 0 || flex.v !== 0;
+// Bend in the shader: object-space points between y0 and y1 (the shaft, heel end to knob) move
+// toward the net (-z) by a sin-shaped bow, most at mid-shaft, scaled by flexU.
+export const BEND_AMP = 0.07; // bow at full flex, in the stick's own units (1 = stick length)
+export function withBend(mat: THREE.Material, flexU: { value: number }, y0: number, y1: number) {
+  const prev = mat.onBeforeCompile.bind(mat);
+  mat.onBeforeCompile = (sh, r) => {
+    prev(sh, r);
+    sh.uniforms.flex = flexU;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float flex;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float bendT = clamp((position.y - (${y0.toFixed(4)})) / ${(y1 - y0).toFixed(4)}, 0.0, 1.0);
+        transformed.z -= flex * ${BEND_AMP.toFixed(3)} * sin(3.14159265 * bendT);`,
+      );
+  };
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.customProgramCacheKey = () => key() + '|bend' + y0.toFixed(3) + y1.toFixed(3);
+}
 export function restBlade() {
   return spotPt(_st, -HS() * stick!.bl * 0.55, 0, spot.r + proj.radius + 0.01);
 } // just behind the puck's spot
@@ -200,13 +263,29 @@ export function updateStick() {
     }
   }
   stick.cur.lerp(target, k);
-  // hands: up, left and toward the camera, following the blade partway like real wrists/arms
+  // two hands: the bottom one about mid-shaft follows the blade partway and is the pivot, so the
+  // top of the stick swings the other way (a lever, not a pendulum hung from the knob)
   const sh = stick.shaft || 1,
-    h = spotPt(stick.hands, -HS() * 0.5 * s * sh, 0.95 * s * sh, spot.r + 0.42 * s * sh)
+    top = spotPt(stick.hands, -HS() * 0.5 * s * sh, 0.95 * s * sh, spot.r + 0.42 * s * sh)
       .sub(spotPt(_sp2, 0, 0, spot.r))
-      .add(rest)
-      .addScaledVector(_st.copy(stick.cur).sub(rest), 0.55);
+      .add(rest),
+    restLen = top.distanceTo(rest),
+    bottom = _bh.copy(rest).lerp(top, 0.5).addScaledVector(_st.copy(stick.cur).sub(rest), 0.35);
+  // loaded: the top hand pushes out toward the net; as the stick snaps it's pulled back past rest
+  const fx = updateFlex();
+  bottom.addScaledVector(
+    _fwd
+      .copy(spotPt(_sp2, 0, 0, spot.r - 1))
+      .sub(spotPt(_sb, 0, 0, spot.r))
+      .setY(0)
+      .normalize(),
+    0.06 * s * fx,
+  );
+  const h = top
+    .copy(stick.cur)
+    .addScaledVector(_sy.copy(bottom).sub(stick.cur).normalize(), restLen);
   h.y = Math.max(h.y, stick.cur.y + 0.5 * s * sh);
+  stick.flexU.value = fx;
   const heel = stick.cur,
     len = h.distanceTo(heel);
   _sy.copy(h).sub(heel).normalize(); // shaft axis
@@ -343,7 +422,9 @@ export function withTape<M extends THREE.Material>(mat: M): M {
 export function buildModelStick() {
   const wood = L.id !== 'basement', // full-size stick (wood or carbon) vs the basement mini-stick
     len = 1.6 * (wood ? 1 : 0.9); // mini: near full-size blade, shaft cut short below
-  const mat = stickSkin(SCENE_SKIN[L.id]);
+  const mat = stickSkin(SCENE_SKIN[L.id]),
+    flexU = { value: 0 };
+  withBend(mat, flexU, BLADE.top, wood ? 1 : 0.13 + 0.87 * 0.6);
   // mini-stick: same blade & shaft scaled down, then the shaft (above the blade) cut shorter still
   const geo = wood ? stickGeo! : miniStickGeo();
   const mesh = new THREE.Mesh(geo, mat);
@@ -361,6 +442,7 @@ export function buildModelStick() {
     bl: 0,
     cur: new THREE.Vector3(),
     hands: new THREE.Vector3(),
+    flexU,
   };
   stickRest(true);
 }

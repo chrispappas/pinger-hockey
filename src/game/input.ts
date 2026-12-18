@@ -8,7 +8,7 @@ import { proj, state } from './level';
 import { wake } from './loop';
 import { camera, renderer, stage } from './renderer';
 import { shoot } from './shot';
-import { finger } from './stick';
+import { finger, releaseFlex } from './stick';
 
 // ---------- Input: gesture tracking ----------
 // Samples every pointer position (incl. coalesced events), then reads the gesture on release:
@@ -172,9 +172,11 @@ export function finish() {
   const g = readGesture(false);
   charge.wrist = false;
   charge.level = windup.level = 0;
-  if (g)
-    shoot(g as Gesture); // readGesture(false) always returns the full gesture
-  else nudgeHint();
+  if (g) {
+    const full = g as Gesture; // readGesture(false) always returns the full gesture
+    releaseFlex(full.slap, full.charge);
+    shoot(full);
+  } else nudgeHint();
 }
 
 /** A finished swipe as shoot() reads it. */
