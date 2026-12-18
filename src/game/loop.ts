@@ -11,7 +11,7 @@ import { charge, chargeNow, drawTrail, puckScreen, saucerArmed, toScreen, windup
 import { L, gauge, proj, projMesh, ring, state } from './level';
 import { ROLL, STEP, world } from './physics';
 import { camera, renderer, scene } from './renderer';
-import { shotSettled, spot } from './spot';
+import { orbit, shotSettled, spot, viewHome } from './spot';
 import { SAUCER } from './shot';
 import { updateHand } from './locker';
 import { syncBottles } from './bottles';
@@ -74,7 +74,7 @@ export function isQuiet() {
   )
     return false;
   if (stick && stick.cur.distanceToSquared(restBlade()) > 1e-8) return false;
-  if (_camErr.copy(camera.position).sub(camHome).lengthSq() > 1e-8) return false;
+  if (_camErr.copy(camera.position).sub(viewHome()).lengthSq() > 1e-8) return false;
   if (dinoMoving()) return false;
   if (bits.length) return false;
   return true;
@@ -244,8 +244,11 @@ export function tick() {
   // subtle camera follow
   const followOn = S.followOn.value,
     follow = state.phase === 'flying' && followOn ? 0.12 : 0;
-  const base = _cb.set(camHome.x + (p.x - spot.x) * follow, camHome.y, camHome.z),
-    look = _cl.set(camTarget.x + (p.x - spot.x) * (followOn ? 0.15 : 0), camTarget.y, camTarget.z);
+  const base = orbit(_cb.set(camHome.x + (p.x - spot.x) * follow, camHome.y, camHome.z), G.viewYaw),
+    look = orbit(
+      _cl.set(camTarget.x + (p.x - spot.x) * (followOn ? 0.15 : 0), camTarget.y, camTarget.z),
+      G.viewYaw,
+    );
   // slapper wind-up: ease the camera back and up with the backswing so the stick stays in shot
   const ws = swing / BACKSWING.max;
   if (ws > 0) {

@@ -3,7 +3,16 @@ import * as THREE from 'three';
 import { S } from '../store';
 import { G, type CollideEvent } from './shared';
 import { drumThump, dullPing, neighbourhood, noise, ping, sfx } from './audio';
-import { camHome, camTarget, resetDino } from './basement';
+import {
+  BASEMENT_FRONT,
+  BASEMENT_NOOK,
+  BASEMENT_OPEN,
+  BASEMENT_RIGHT,
+  BASEMENT_SIDE,
+  camHome,
+  camTarget,
+  resetDino,
+} from './basement';
 import { floorAt, placeMat } from './driveway';
 import { BIN, CAN, HOLD_Y, lockerSeat } from './locker';
 import { resetBottles } from './bottles';
@@ -12,7 +21,7 @@ import { L, groundBody, proj, raw, state } from './level';
 import { wake } from './loop';
 import { RINK_KEEP } from './physics';
 import { camera } from './renderer';
-import { resetClock } from './rink';
+import { RINK, resetClock } from './rink';
 import { netState, puck, tutorKill } from './shot';
 import { stickRest } from './stick';
 import { restockTargets } from './targets';
@@ -72,8 +81,9 @@ export function placeSpot() {
     spotPt(camHome, 0, spot.cy, spot.r + spot.back);
   }
   placeMat();
-  camera.position.copy(camHome);
   frameCamera();
+  setViewYaw(G.viewYaw); // a new spot may be nearer a wall: keep the orbit inside
+  camera.position.copy(viewHome());
   resetProj();
   stickRest(true);
   const deg = Math.round((spot.a * 180) / Math.PI);
@@ -144,6 +154,53 @@ export function keepBinInView(ex: number, ez: number, h: number) {
   }
   return h + best;
 }
+// ---------- Looking around: drag along the top of the scene to orbit the camera round the ball ----------
+G.viewYaw = 0;
+/** The locker room's look-around limit either way, radians; elsewhere the walls set the limit. */
+export const VIEW_YAW_LOCKER = Math.PI / 4,
+  /** elsewhere: never round past the side of the puck to its front, whatever the walls allow */
+  VIEW_YAW_MAX = (75 * Math.PI) / 180;
+/** Rotate a point round the ball (spot) by yaw, in place. A positive yaw turns your heading right. */
+export function orbit(v: THREE.Vector3, yaw: number) {
+  const c = Math.cos(yaw),
+    s = Math.sin(yaw),
+    x = v.x - spot.x,
+    z = v.z - spot.z;
+  return v.set(spot.x + x * c + z * s, v.y, spot.z - x * s + z * c);
+}
+const _vh = new THREE.Vector3();
+/** Where the camera rests after the viewer's orbit. */
+export const viewHome = (out = _vh) => orbit(out.copy(camHome), G.viewYaw);
+/** Whether the camera, orbited by yaw, stays inside the scene: the basement's walls, the width of
+ *  the driveway's garage wall, the rink as far back as it's built; ±VIEW_YAW_LOCKER in the locker
+ *  room. */
+export function viewOk(yaw: number) {
+  if (L.throw) return Math.abs(yaw) <= VIEW_YAW_LOCKER;
+  // the shooting scenes: up to VIEW_YAW_MAX, and the camera kept inside the walls
+  if (Math.abs(yaw) > VIEW_YAW_MAX) return false;
+  const p = orbit(_vh.copy(camHome), yaw);
+  if (L.id === 'basement')
+    return (
+      p.x < BASEMENT_RIGHT - 0.25 &&
+      p.z < BASEMENT_FRONT - 0.25 &&
+      p.x > (p.z < BASEMENT_NOOK ? BASEMENT_SIDE + 0.25 : BASEMENT_OPEN + 0.3)
+    );
+  if (L.id === 'driveway') return !G.garage || Math.abs(p.x) < G.garage.wallW / 2;
+  return Math.abs(p.x) < RINK.halfW - 0.5 && p.z < RINK.far - 0.5 && p.z > RINK.end + 0.5;
+}
+/** Orbit the view toward yaw, as far as the scene allows. */
+export function setViewYaw(yaw: number) {
+  if (viewOk(yaw)) return void (G.viewYaw = yaw);
+  let ok = viewOk(G.viewYaw) ? G.viewYaw : 0,
+    bad = yaw;
+  for (let i = 0; i < 20; i++) {
+    const m = (ok + bad) / 2;
+    if (viewOk(m)) ok = m;
+    else bad = m;
+  }
+  G.viewYaw = ok;
+}
+
 // Aim the camera so the puck sits ~28% above the bottom edge and the goal fits across.
 export function frameCamera() {
   const asp = innerWidth / innerHeight;

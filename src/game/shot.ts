@@ -309,7 +309,8 @@ export function lob(g: Gesture) {
   const p = proj.position,
     c = g.contact,
     lean = Math.atan2(g.release.x - c.x, Math.max(1, c.y - g.release.y)),
-    yaw = (spot.h ?? Math.atan2(-p.x, -p.z)) - lean * LOB.yaw,
+    // straight ahead is where you're looking: your seat's heading turned by the look-around orbit
+    yaw = (spot.h ?? Math.atan2(-p.x, -p.z)) + G.viewYaw - lean * LOB.yaw,
     rel = (c.y - g.release.y) / innerHeight,
     up = THREE.MathUtils.clamp((rel - FOLLOW.low) / (FOLLOW.high - FOLLOW.low), 0, 1),
     // the low guide aims down at the foot of the nearer bin, the high guide lobs

@@ -6,6 +6,7 @@ import { audio } from './audio';
 import { nudgeHint, showShotTag } from './hud';
 import { L, proj, state } from './level';
 import { wake } from './loop';
+import { setViewYaw } from './spot';
 import { camera, renderer, stage } from './renderer';
 import { FOLLOW, OVER, SAUCER, shoot } from './shot';
 import { HS, finger, releaseFlex } from './stick';
@@ -112,6 +113,10 @@ export function beginCharge(p: Pt, start = performance.now()) {
   Object.assign(charge, { on: true, wrist: true, snap: false, start, level: 0, at: p });
 }
 
+/** Look-around: drags starting in the top `band` of the screen orbit the view; a full-width drag
+ *  turns it `rate` radians. */
+export const PAN = { band: 0.22, rate: 2.2 };
+let pan: { id: number; x: number; yaw: number } | null = null;
 export let holdTimer: ReturnType<typeof setTimeout> | undefined;
 export function sample(e: PointerSample) {
   finger.x = e.clientX;
@@ -160,6 +165,14 @@ export function sample(e: PointerSample) {
 cvs.addEventListener('pointerdown', (e) => {
   wake();
   if (state.phase !== 'ready' || G.activeId !== null) return;
+  // a drag along the top of the scene (under the header) orbits the view round the ball
+  if (e.clientY < innerHeight * PAN.band) {
+    pan = { id: e.pointerId, x: e.clientX, yaw: G.viewYaw };
+    try {
+      cvs.setPointerCapture(e.pointerId);
+    } catch {}
+    return;
+  }
   audio();
   G.activeId = e.pointerId;
   pts.length = 0;
@@ -188,6 +201,11 @@ cvs.addEventListener('pointerdown', (e) => {
   holdTimer = setTimeout(() => finish(), charge.wrist ? chargeMs() + 4000 : 1500); // never get stuck
 });
 cvs.addEventListener('pointermove', (e) => {
+  if (pan && e.pointerId === pan.id) {
+    setViewYaw(pan.yaw - ((e.clientX - pan.x) / innerWidth) * PAN.rate);
+    wake();
+    return;
+  }
   if (e.pointerId !== G.activeId) return;
   wake();
   sample(e);
@@ -205,11 +223,13 @@ cvs.addEventListener('pointermove', (e) => {
   }
 });
 cvs.addEventListener('pointerup', (e) => {
+  if (pan && e.pointerId === pan.id) return void (pan = null);
   if (e.pointerId !== G.activeId) return;
   sample(e);
   finish();
 });
 cvs.addEventListener('pointercancel', (e) => {
+  if (pan && e.pointerId === pan.id) pan = null;
   if (e.pointerId === G.activeId) finish();
 });
 cvs.addEventListener('lostpointercapture', (e) => {
