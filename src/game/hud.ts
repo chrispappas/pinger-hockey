@@ -172,7 +172,8 @@ export function resolve() {
   updateStats();
   setTimeout(
     () => {
-      if (state.shots % 5 === 0) moveSpot();
+      // a new spot every 5 shots; in the locker room, a new seat every throw
+      if (L.throw || state.shots % 5 === 0) moveSpot();
       resetProj();
     },
     state.scored ? 2200 : 1300,
