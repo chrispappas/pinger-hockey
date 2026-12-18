@@ -52,6 +52,41 @@ function Header() {
 
 const OnOff = ({ on }: { on: boolean }) => <small class="onoff">{on ? 'ON' : 'OFF'}</small>;
 
+/** Scene picker flyout, bottom left: the button names the current scene. */
+function ScenePicker() {
+  const id = currentScene();
+  const [open, setOpen] = useState(false);
+  const title = (n: string) => n.replace(/^THE /, '');
+  return (
+    <nav class={'flyout left' + (open ? ' open' : '')} aria-label="Scene">
+      {open && (
+        <div class="flyout-panel">
+          {LEVELS.map((l) => (
+            <button
+              key={l.id}
+              aria-pressed={l.id === id}
+              onClick={() => {
+                setOpen(false);
+                if (l.id !== id) goScene(l.id);
+              }}
+            >
+              {title(l.name)}
+            </button>
+          ))}
+        </div>
+      )}
+      <button
+        class="flyout-btn"
+        aria-expanded={open}
+        aria-label={open ? 'Close scene picker' : 'Change scene'}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? '✕' : title(LEVELS.find((l) => l.id === id)?.name ?? '')}
+      </button>
+    </nav>
+  );
+}
+
 /** Scene options flyout, bottom right: net type, tutor, dino, clutter, mat, targets and shot
  *  guides behind one button, so they don't take up the screen. */
 function SceneFlyout() {
@@ -474,6 +509,7 @@ export function App() {
       <Header />
       <Card />
       {!open && <SceneFlyout />}
+      {!open && <ScenePicker />}
       {!open && (
         <button id="burger" aria-label="Menu" onClick={() => (S.menu.value = 'welcome')}>
           <span />

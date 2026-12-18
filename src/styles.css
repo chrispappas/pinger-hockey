@@ -95,6 +95,11 @@ nav.flyout {
   gap: 8px;
   z-index: 60;
 }
+nav.flyout.left {
+  right: auto;
+  left: 12px;
+  align-items: flex-start;
+}
 nav.flyout .flyout-btn,
 nav.flyout .flyout-panel {
   background: rgba(0, 0, 0, 0.45);
