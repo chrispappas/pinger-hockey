@@ -13,6 +13,7 @@ import { ROLL, STEP, world } from './physics';
 import { camera, renderer, scene } from './renderer';
 import { shotSettled, spot } from './spot';
 import {
+  HS,
   BACKSWING,
   finger,
   restBlade,
@@ -64,7 +65,8 @@ export function isQuiet() {
     stickSwinging() ||
     G.trailPts.length ||
     G.trPts.length ||
-    chase.w > 0.001
+    chase.w > 0.001 ||
+    sideCam.w > 0.001
   )
     return false;
   if (stick && stick.cur.distanceToSquared(restBlade()) > 1e-8) return false;
@@ -244,6 +246,19 @@ export function tick() {
     base.addScaledVector(_cw, WINDUP_CAM.back * ws);
     base.y += WINDUP_CAM.up * ws;
   }
+  // saucer cam: step out to the blade's heel side and up, so the arc shows side-on instead of
+  // flattening into a straight line from behind
+  const wantSide =
+    followOn &&
+    state.shotType === 'saucer' &&
+    (state.phase === 'flying' || performance.now() - (state.doneAt || 0) < 900);
+  sideCam.w += ((wantSide ? 1 : 0) - sideCam.w) * (wantSide ? 0.06 : 0.04);
+  if (sideCam.w > 0.001) {
+    base.x += -HS() * SAUCER_CAM.side * sideCam.w;
+    base.y += SAUCER_CAM.up * sideCam.w;
+    look.y += SAUCER_CAM.lookUp * sideCam.w;
+    look.x += -HS() * SAUCER_CAM.side * SAUCER_CAM.lookSide * sideCam.w; // keep the net in frame
+  }
   // slapper chase cam: swoop in behind the puck and ride it to the net, then ease back
   // chase only slappers predicted to score; once it's past the line, hold on the spot it crossed
   const pr = state.predict,
@@ -332,4 +347,8 @@ export function updateGauge() {
 
 /** How far the camera eases back and up at a full slapper wind-up, metres. */
 export const WINDUP_CAM = { back: 0.9, up: 0.45 };
+/** How far the camera moves to the heel side and up for a saucer, metres; how far its gaze lifts
+ *  (metres) and follows it sideways (fraction of `side`). */
+export const SAUCER_CAM = { side: 1.4, up: 0.35, lookUp: 0.15, lookSide: 0.6 };
+export const sideCam = { w: 0 };
 export const _cw = new THREE.Vector3();
