@@ -1,10 +1,16 @@
-// @ts-nocheck
 // NHL pipe net and driveway street-hockey goal.
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { G } from './shared';
 import { L, addStatic, levelGroup } from './level';
 import { netTexture } from './textures';
+
+type V = THREE.Vector3;
+type Curve = THREE.Curve<V>;
+/** A net edge: t in 0..1 along it -> point. */
+type Edge = (t: number) => V;
+/** Collider tags read by onCollide (see GameBody). */
+type BodyFlag = 'isFrame' | 'isBase' | 'isNet' | 'isSpine' | 'isTutor';
 
 // NHL net (kept for a later level), built to regulation proportions (metres): 72"×48" interior mouth, 2⅜" red front
 // pipe; white rear frame: base flares to an 88" rear span 40" deep with 18" corner radii, a D-shaped top
@@ -22,7 +28,7 @@ export const NHL = {
 };
 G.netBack = null; // (x,y) -> z of the back mesh, for the in-net containment
 export function buildPipeNet() {
-  const P = (x, y, z) => new THREE.Vector3(x, y, z),
+  const P = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z),
     r = NHL.pipe,
     rr = 0.02;
   const X = NHL.W / 2 + r,
@@ -38,7 +44,7 @@ export function buildPipeNet() {
     roughness: 0.85,
     side: THREE.DoubleSide,
   });
-  const mouth = new THREE.CurvePath();
+  const mouth = new THREE.CurvePath<V>();
   mouth.add(new THREE.LineCurve3(P(-X, 0, 0), P(-X, Y - rc, 0)));
   mouth.add(new THREE.QuadraticBezierCurve3(P(-X, Y - rc, 0), P(-X, Y, 0), P(-X + rc, Y, 0)));
   mouth.add(new THREE.LineCurve3(P(-X + rc, Y, 0), P(X - rc, Y, 0)));
@@ -46,7 +52,7 @@ export function buildPipeNet() {
   mouth.add(new THREE.LineCurve3(P(X, Y - rc, 0), P(X, 0, 0)));
   // base: flare back and out from each post to the rear span, 18" corners, straight rear rail
   const by = rr,
-    base = new THREE.CurvePath();
+    base = new THREE.CurvePath<V>();
   base.add(new THREE.LineCurve3(P(-X, by, 0), P(-RX, by, -(D - CR))));
   base.add(
     new THREE.QuadraticBezierCurve3(P(-RX, by, -(D - CR)), P(-RX, by, -D), P(-RX + CR, by, -D)),
@@ -69,7 +75,7 @@ export function buildPipeNet() {
     P(0, Y * 0.35, -D * 0.98),
     P(0, by, -D),
   );
-  const pipe = (c, seg, rad, mat) => {
+  const pipe = (c: Curve, seg: number, rad: number, mat: THREE.Material) => {
     const m = new THREE.Mesh(new THREE.TubeGeometry(c, seg, rad, 16, false), mat);
     m.castShadow = true;
     levelGroup.add(m);
@@ -82,7 +88,7 @@ export function buildPipeNet() {
   for (let i = 0; i < 6; i++)
     pipeCyl(spine.getPoint(i / 6), spine.getPoint((i + 1) / 6), 0.045, 'isSpine');
   // physics: red posts + crossbar ring; white base thunks
-  const cyl = (a, b, rad, flag) => {
+  const cyl = (a: V, b: V, rad: number, flag: BodyFlag) => {
     const len = a.distanceTo(b),
       mid = a.clone().add(b).multiplyScalar(0.5);
     const q = new THREE.Quaternion().setFromUnitVectors(P(0, 1, 0), b.clone().sub(a).normalize());
@@ -100,7 +106,15 @@ export function buildPipeNet() {
   for (let i = 0; i < 20; i++)
     cyl(base.getPoint(i / 20), base.getPoint((i + 1) / 20), rr + 0.01, 'isBase');
   // mesh between hoops (+ roof), and a 6" opaque skirt standing on the base rail
-  const surface = (A, B, nu, nv, mat, repU, phys = true) => {
+  const surface = (
+    A: Edge,
+    B: Edge,
+    nu: number,
+    nv: number,
+    mat: THREE.Material,
+    repU: number,
+    phys = true,
+  ) => {
     const pos = [],
       uv = [],
       idx = [];
@@ -180,24 +194,24 @@ export function buildPipeNet() {
   });
   const baseLen = base.getLength();
   surface(
-    (t) => top.getPoint(t),
-    (t) => base.getPoint(t),
+    (t: number) => top.getPoint(t),
+    (t: number) => base.getPoint(t),
     48,
     8,
     netMat,
     baseLen / NHL.mesh,
   );
   surface(
-    (t) => P(-wt + 2 * wt * t, Y, 0),
-    (t) => top.getPoint(t),
+    (t: number) => P(-wt + 2 * wt * t, Y, 0),
+    (t: number) => top.getPoint(t),
     24,
     4,
     netMat,
     (2 * wt) / NHL.mesh,
   );
   surface(
-    (t) => base.getPoint(t).setY(NHL.skirt),
-    (t) => base.getPoint(t).setY(0.002),
+    (t: number) => base.getPoint(t).setY(NHL.skirt),
+    (t: number) => base.getPoint(t).setY(0.002),
     64,
     1,
     canvas,
@@ -205,8 +219,8 @@ export function buildPipeNet() {
     false,
   );
   // back-mesh depth lookup (inside the mouth): rear rail + corners at the floor, shelf at the top
-  const tab = (c, n, keep) => {
-    const a = [];
+  const tab = (c: Curve, n: number, keep: (p: V) => boolean) => {
+    const a: [number, number][] = [];
     for (let i = 0; i <= n; i++) {
       const p = c.getPoint(i / n);
       if (keep(p)) a.push([p.x, p.z]);
@@ -215,7 +229,7 @@ export function buildPipeNet() {
   };
   const tb = tab(base, 200, (p) => p.z < -(D - CR) - 1e-3),
     tt = tab(top, 64, () => true);
-  const zAt = (T, x) => {
+  const zAt = (T: [number, number][], x: number) => {
     if (x <= T[0][0]) return T[0][1];
     if (x >= T[T.length - 1][0]) return T[T.length - 1][1];
     for (let i = 1; i < T.length; i++)
@@ -244,8 +258,17 @@ export const STREET = {
   shelfR: 0.127,
   mesh: 0.0381,
 };
-export function netSurface(A, B, nu, nv, mat, repU, cellV, C) {
-  const P = (x, y, z) => new THREE.Vector3(x, y, z),
+export function netSurface(
+  A: Edge,
+  B: Edge,
+  nu: number,
+  nv: number,
+  mat: THREE.Material,
+  repU: number,
+  cellV: number,
+  C: V,
+) {
+  const P = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z),
     pos = [],
     uv = [],
     idx = [];
@@ -313,14 +336,14 @@ export function netSurface(A, B, nu, nv, mat, repU, cellV, C) {
 }
 // the puck collides as a 3 cm sphere but is only 1.25 cm half-thick: lift the bar's collider by the
 // difference so a puck that visibly clears the crossbar doesn't clip it (posts are unaffected)
-export function puckIron(a, b) {
+export function puckIron(a: V, b: V): [V, V] {
   if (L.proj !== 'puck') return [a, b];
   const d = b.clone().sub(a),
     hf = Math.abs(d.x) / (d.length() || 1),
     lift = 0.0175 * hf;
   return [a.clone().setY(a.y + lift), b.clone().setY(b.y + lift)];
 }
-export function pipeCyl(a, b, rad, flag) {
+export function pipeCyl(a: V, b: V, rad: number, flag: BodyFlag) {
   const len = a.distanceTo(b),
     mid = a.clone().add(b).multiplyScalar(0.5);
   const q = new THREE.Quaternion().setFromUnitVectors(
@@ -335,7 +358,7 @@ export function pipeCyl(a, b, rad, flag) {
   )[flag] = true;
 }
 export function buildStreetNet() {
-  const P = (x, y, z) => new THREE.Vector3(x, y, z),
+  const P = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z),
     S = STREET,
     r = S.pipe,
     X = S.W / 2 + r,
@@ -345,10 +368,10 @@ export function buildStreetNet() {
     sh = S.shelf,
     bend = 0.06;
   const red = new THREE.MeshStandardMaterial({ color: 0xd91e2a, metalness: 0.15, roughness: 0.35 });
-  const L3 = (a, b) => new THREE.LineCurve3(a, b),
-    Q3 = (a, c, b) => new THREE.QuadraticBezierCurve3(a, c, b);
-  const path = (...segs) => {
-    const c = new THREE.CurvePath();
+  const L3 = (a: V, b: V) => new THREE.LineCurve3(a, b),
+    Q3 = (a: V, c: V, b: V) => new THREE.QuadraticBezierCurve3(a, c, b);
+  const path = (...segs: Curve[]) => {
+    const c = new THREE.CurvePath<V>();
     segs.forEach((s) => c.add(s));
     return c;
   };
@@ -375,7 +398,7 @@ export function buildStreetNet() {
       L3(P(X, Y, -(sh - sR)), P(X, Y, 0)),
     );
   const spine = Q3(P(0, Y, -sh), P(0, Y * 0.3, -D * 0.95), P(0, r, -D));
-  const pipe = (c, seg) => {
+  const pipe = (c: Curve, seg: number) => {
     const m = new THREE.Mesh(new THREE.TubeGeometry(c, seg, r, 10, false), red);
     m.castShadow = true;
     levelGroup.add(m);
@@ -403,10 +426,10 @@ export function buildStreetNet() {
     depthWrite: false,
   });
   const C = P(0, Y / 2, -D / 2),
-    lerp = (a, b) => (t) => a.clone().lerp(b, t);
+    lerp = (a: V, b: V) => (t: number) => a.clone().lerp(b, t);
   netSurface(
-    (t) => shelf.getPoint(t),
-    (t) => base.getPoint(t).setY(0),
+    (t: number) => shelf.getPoint(t),
+    (t: number) => base.getPoint(t).setY(0),
     20,
     4,
     mat,
