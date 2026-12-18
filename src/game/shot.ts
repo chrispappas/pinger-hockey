@@ -33,10 +33,19 @@ export const WRIST_MIN = 0.35;
 export const ERROR = { knee: 0.6, min: 0.01, max: 0.15, duff: 0.07 }; // duff: a miss this far off is a duff
 // a pull-back slapper's speed: this fraction of max with no wind-up, up to 1.35× at a full one
 export const PULL_MIN = 0.33;
-// saucer: a wrister held at least `hold` of the gauge, pushed at least `lean` degrees out to the
-// blade's heel side at its steepest (saucerArmed, input.ts), even after a snap's little pull-back. It floats up flat and spinning to an apex (metres, from a short to a long push),
-// then drops in `land` × net height, low in the mouth. `aim`: the heel lean that counts as dead ahead
-export const SAUCER = { hold: 0.15, lean: 15, aim: 25, apex: [0.22, 0.75], land: 0.12, spin: 70 };
+// saucer, the J (saucerJ, input.ts): a wrister held at least `hold` of the gauge, slid `out` × screen
+// height out sideways (left for a righty) (forward no more than `flat` × the slide), then driven `stem` × screen height
+// forward, which aims it like a wrister. It floats up flat and spinning to an apex (metres, from a
+// short to a long drive), then drops in `land` × net height, low in the mouth
+export const SAUCER = {
+  hold: 0.15,
+  out: 0.035,
+  flat: 0.6,
+  stem: 0.03,
+  apex: [0.22, 0.75],
+  land: 0.12,
+  spin: 70,
+};
 export const MAGNUS = { ball: 2.4e-4, puck: 0 }; // lateral force per (rad/s · m/s)
 // Fly the shot forward (gravity + floor bounces, ignoring spin/iron) to see where it meets the
 // goal mouth. Returns the crossing point if it should go in (through a tutor hole if one is up).
@@ -227,10 +236,11 @@ export function shoot(g: Gesture) {
 export function saucer(g: Gesture) {
   const p = proj.position,
     c = g.contact,
+    s0 = g.stem ?? c,
     gl = goalLine();
-  // the push's angle off straight ahead, less the heel lean that a saucer needs anyway
-  const lean =
-    Math.atan2(g.release.x - c.x, c.y - g.release.y) + HS() * THREE.MathUtils.degToRad(SAUCER.aim);
+  // aimed along the J's forward drive (from where it turned forward to release), out from the puck:
+  // the sideways slide moves the finger, not the aim
+  const lean = Math.atan2(g.release.x - s0.x, Math.max(1, s0.y - g.release.y));
   const mid = toScreen(0, L.goalH / 2, 0).y,
     ax = c.x + Math.tan(lean) * Math.max(1, c.y - mid);
   ray.setFromCamera(
@@ -246,7 +256,7 @@ export function saucer(g: Gesture) {
   );
   state.duffed = false;
   // apex from the push's length, landing low at the goal line: up at vy, down from the apex
-  const follow = Math.hypot(g.release.x - c.x, g.release.y - c.y) / innerHeight,
+  const follow = Math.hypot(g.release.x - s0.x, g.release.y - s0.y) / innerHeight,
     apex = THREE.MathUtils.lerp(
       SAUCER.apex[0],
       SAUCER.apex[1],

@@ -303,7 +303,7 @@ const _cold = new THREE.Color(0x1e78ff),
   _saucer = new THREE.Color(0x22dd66);
 // the saucer cue: the gauge turns green and this label floats over the puck while one is armed
 let sauceEl: HTMLDivElement | null = null,
-  // ...and while a wrister is held, a faint arrow out to the heel side shows which way to push one
+  // ...and while a wrister is held, a faint arrow shows which way to slide out for one
   heelEl: HTMLDivElement | null = null;
 export function updateGauge() {
   // the help overlay shows a demo: a fill that loops, holding full (and shaking) for a beat
@@ -364,7 +364,7 @@ export function updateGauge() {
       document.body.appendChild(heelEl);
     }
     const ps = puckScreen(),
-      a = -HS() * THREE.MathUtils.degToRad(SAUCER.aim),
+      a = -HS() * (Math.PI / 2), // slide out this way, then hook forward (saucerJ)
       d = GAUGE_PX + 34;
     heelEl.style.left = `${ps.x + Math.sin(a) * d}px`;
     heelEl.style.top = `${ps.y - Math.cos(a) * d}px`;

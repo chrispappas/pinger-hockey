@@ -241,28 +241,41 @@ export interface Gesture {
   pull: boolean;
   /** A wrister loaded with a short pull-back. */
   snap: boolean;
-  /** A short hold then a push forward and out to the blade's heel side: a lofted saucer. */
+  /** A held puck slid out sideways then driven forward (a J): a lofted saucer. */
   saucer?: boolean;
+  /** Where the saucer's forward drive began: it aims from here to release. */
+  stem?: Pt;
   /** Slapper wind-up, or wrister hold, 0..1. */
   charge: number;
 }
-/** The push's steepest lean out to the blade's heel side so far, degrees: the heel is on the side
- *  away from its toe, left on screen for a righty. Only points a little way forward of where the
- *  hold began count, so a jitter on the puck doesn't. */
-export function saucerLean() {
+/** The saucer's J. After the hold the finger slides out sideways, to the left on screen for a righty
+ *  (mirrored for a lefty), rolling the puck onto the heel, then hooks back and drives forward. `out`:
+ *  the slide happened (index of its outermost point), `stem`: where the forward drive starts (it aims
+ *  the saucer), or -1. */
+export function saucerJ() {
+  const res = { out: -1, stem: -1 };
+  if (!charge.wrist || chargeNow() < SAUCER.hold) return res;
   const c = charge.at,
-    min = innerHeight * 0.03;
-  let best = -90;
-  for (const p of pts) {
-    const fwd = c.y - p.y;
-    if (fwd < min) continue;
-    best = Math.max(best, (Math.atan2(-HS() * (p.x - c.x), fwd) * 180) / Math.PI);
+    H = innerHeight;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i],
+      side = -HS() * (p.x - c.x),
+      fwd = c.y - p.y;
+    if (res.out < 0) {
+      // out to the side, mostly sideways (not a diagonal wrister)
+      if (side >= SAUCER.out * H && fwd < side * SAUCER.flat) res.out = i;
+    } else if (res.stem < 0) {
+      const o = pts[res.out];
+      if (side > -HS() * (o.x - c.x) && o.y - p.y < SAUCER.stem * H)
+        res.out = i; // still sliding out
+      else if (o.y - p.y >= SAUCER.stem * H) res.stem = i;
+    }
   }
-  return best;
+  return res;
 }
-/** A held wrister being pushed out to the heel side: it will go as a saucer (cue in loop.ts). */
+/** A held wrister slid out sideways: it will go as a saucer (cue in loop.ts). */
 export function saucerArmed() {
-  return charge.wrist && chargeNow() >= SAUCER.hold && saucerLean() >= SAUCER.lean;
+  return saucerJ().out >= 0;
 }
 export function readGesture(live: boolean) {
   if (pts.length < 3) return null;
@@ -271,8 +284,10 @@ export function readGesture(live: boolean) {
       end = pts[pts.length - 1];
     if (live) return { slap: false };
     if (c.y - end.y < 20) return null; // a flick forward, not just a hold
+    const j = saucerJ();
     return {
-      saucer: saucerArmed(),
+      saucer: j.stem >= 0,
+      stem: j.stem >= 0 ? pts[j.stem] : undefined,
       contact: c,
       release: end,
       wrist: true,
