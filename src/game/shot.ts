@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { G } from './shared';
 import { drumThump, noise, sfx, warmClips } from './audio';
-import { MAT, onMat } from './driveway';
+import { MAT, floorAt, onMat } from './driveway';
 import { resolve, updateStats } from './hud';
-import { goalPlane, ray } from './input';
+import { goalPlane, ray, toScreen } from './input';
 import { L, proj, state } from './level';
 import { STEP, puckAsphalt, world } from './physics';
 import { camera } from './renderer';
@@ -17,6 +17,22 @@ import type { Gesture } from './input';
 
 type Vec3 = { x: number; y: number; z: number };
 
+// flick follow-through past contact, as a fraction of screen height: this short or less keeps it
+// along the ice, this long or more aims at HIGH_Y × net height
+// (mutable: the dev tuning slider in tune.ts drags them)
+export const FOLLOW = { low: 0.08, high: 0.42 },
+  HIGH_Y = 1.1,
+  // past HIGH the shot keeps rising: a mis-swipe that carries on sails over the net, up to
+  // WILD_Y × net height at HIGH + OVER, where the flick fires on its own (input.ts)
+  OVER = 0.12,
+  WILD_Y = 3;
+// a tapped (uncharged) wrister still leaves at this fraction of the level's max speed
+export const WRIST_MIN = 0.35;
+// aim error as a fraction of the net's width: ERROR.min up to the knee of the gauge, then rising
+// linearly to ERROR.max at full power
+export const ERROR = { knee: 0.6, min: 0.01, max: 0.15, duff: 0.07 }; // duff: a miss this far off is a duff
+// a pull-back slapper's speed: this fraction of max with no wind-up, up to 1.35× at a full one
+export const PULL_MIN = 0.33;
 export const MAGNUS = { ball: 2.4e-4, puck: 0 }; // lateral force per (rad/s · m/s)
 // Fly the shot forward (gravity + floor bounces, ignoring spin/iron) to see where it meets the
 // goal mouth. Returns the crossing point if it should go in (through a tutor hole if one is up).
@@ -24,6 +40,7 @@ export function predictShot() {
   const r = proj.radius,
     ry = proj.kind === 'puck' ? 0.0125 : r,
     p = { x: proj.position.x, y: proj.position.y, z: proj.position.z },
+    rest = floorAt(p) + proj.restY,
     v = { x: proj.velocity.x, y: proj.velocity.y, z: proj.velocity.z };
   const h = 1 / 960,
     gl = goalLine(),
@@ -35,8 +52,8 @@ export function predictShot() {
     p.y += v.y * h;
     p.z += v.z * h;
     v.y -= 9.81 * h;
-    if (p.y < proj.restY) {
-      p.y = proj.restY;
+    if (p.y < rest) {
+      p.y = rest;
       v.y = v.y < -0.6 ? -v.y * 0.22 : 0;
     }
     if (tz !== null && pz >= tz && p.z < tz) {
@@ -64,30 +81,52 @@ export function shoot(g: Gesture) {
   // off the slick shooting mat the puck leaves the blade quicker than off grippy asphalt
   const slick = !isBall && onMat(proj.position) ? MAT.speed : 1,
     top = L.maxSpeed * slick;
-  let speed = THREE.MathUtils.clamp(
-    (g.pxs / innerHeight) * 4.5 * (L.speedScale ?? 1) * slick,
-    top * 0.45,
-    top,
-  );
-  if (g.slap) speed = Math.min(top * 1.35, speed * (1.2 + 0.4 * g.charge) + 2);
+  let speed = g.wrist
+    ? top * (WRIST_MIN + (1 - WRIST_MIN) * g.charge)
+    : THREE.MathUtils.clamp(
+        (g.pxs / innerHeight) * 4.5 * (L.speedScale ?? 1) * slick,
+        top * 0.45,
+        top,
+      );
+  if (g.pull) speed = top * (PULL_MIN + (1.35 - PULL_MIN) * g.charge);
+  else if (g.slap) speed = Math.min(top * 1.35, speed * (1.2 + 0.4 * g.charge) + 2);
   // human limits, not superheroes: the NHL's hardest slapper is ~108 mph and its best wristers
   // ~90. Speed is as swiped up to a knee (80 mph slap, 70 wrist), then tapers toward a hard ceiling
   // (110 / 90 mph) that only a perfect full-power shot on the rink gets near
   const knee = (g.slap ? 80 : 70) / 2.23694,
     cap = (g.slap ? 110 : 90) / 2.23694;
   if (speed > knee) speed = knee + (cap - knee) * Math.tanh((speed - knee) / (cap - knee));
-  // aim: release point on the goal plane (clamped to sensible heights)
+  // aim: left/right is the stroke's direction, extended from the contact point up to the net's
+  // mid-height on screen and projected onto the goal plane. Height is how far the finger carried on
+  // past contact: a short flick stays low, a long follow-through lifts it
+  const c = g.contact,
+    mid = toScreen(0, L.goalH / 2, 0).y,
+    rise = Math.max(1, c.y - g.release.y),
+    k = Math.max(0, c.y - mid) / rise,
+    ax = c.x + (g.release.x - c.x) * k;
   ray.setFromCamera(
-    new THREE.Vector2((g.release.x / innerWidth) * 2 - 1, -(g.release.y / innerHeight) * 2 + 1),
+    new THREE.Vector2((ax / innerWidth) * 2 - 1, -(mid / innerHeight) * 2 + 1),
     camera,
   );
   const hit = new THREE.Vector3();
-  if (!ray.ray.intersectPlane(goalPlane, hit) || hit.y > L.goalH * 2.2) {
-    hit.set(hit.x || 0, L.goalH * 1.6, 0);
-  }
+  if (!ray.ray.intersectPlane(goalPlane, hit)) hit.set(0, 0, 0);
+  const follow = Math.hypot(g.release.x - c.x, g.release.y - c.y) / innerHeight;
+  hit.y =
+    follow > FOLLOW.high
+      ? L.goalH * THREE.MathUtils.lerp(HIGH_Y, WILD_Y, Math.min(1, (follow - FOLLOW.high) / OVER))
+      : L.goalH *
+        HIGH_Y *
+        THREE.MathUtils.clamp((follow - FOLLOW.low) / (FOLLOW.high - FOLLOW.low || 1e-3), 0, 1);
   hit.x = THREE.MathUtils.clamp(hit.x, -L.goalW * 2, L.goalW * 2);
-  const err =
-    (Math.random() < 0.8 ? 0.015 : 0.06) * (speed / L.maxSpeed) * (g.slap ? 2 : 1) * L.goalW; // mostly where the finger ends
+  // harder shots wander: up to ERROR.knee of the gauge they land within ERROR.min of the net's
+  // width of the aim, rising to ERROR.max at full power. Power is the gauge (hold or wind-up), or for
+  // a plain swipe its speed against the level's max
+  const power = g.wrist || g.pull || g.slap ? g.charge : Math.min(1, speed / L.maxSpeed),
+    dev =
+      power <= ERROR.knee
+        ? ERROR.min
+        : ERROR.min + ((ERROR.max - ERROR.min) * (power - ERROR.knee)) / (1 - ERROR.knee),
+    err = dev * L.goalW;
   // lofting: aimed heights are pulled toward the middle of the net (a bell curve around ~half height),
   // so lifted shots rarely die low or sail way over; deliberate ground shots (aimed very low) stay low
   const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5; // ~normal, -1..1
@@ -119,17 +158,16 @@ export function shoot(g: Gesture) {
       if (outY) hit.y = Hn - safe;
       else if (hit.y > 0.06 * Hn) hit.y = Math.max(hit.y, 0.15 * Hn);
     }
-    if (!(onPost || onBar)) {
-      hit.x += gauss() * err * 0.25;
-      hit.y += gauss() * err * 0.15;
-    } else {
+    if (onPost || onBar) {
       hit.x += gauss() * 0.006;
       hit.y += gauss() * 0.006;
     }
-  } else {
-    hit.x += gauss() * err;
-    hit.y += gauss() * err * 0.7;
   }
+  const ex = gauss() * err,
+    ey = gauss() * err * 0.7;
+  hit.x += ex;
+  hit.y += ey;
+  state.duffed = Math.hypot(ex, ey) > ERROR.duff * L.goalW;
   hit.y = Math.max(proj.restY, hit.y);
   const p = proj.position,
     d0 = Math.hypot(hit.x - p.x, hit.z - p.z),
@@ -380,9 +418,11 @@ world.addEventListener('postStep', () => {
     p = proj.position,
     v = proj.velocity;
   let onIce = false;
-  if (p.y <= proj.restY + 1e-4) {
+  // the floor under the puck: the mat's top where it lies (raised MAT_H), else the ground
+  const rest = floorAt(p) + proj.restY;
+  if (p.y <= rest + 1e-4) {
     onIce = true;
-    p.y = proj.restY;
+    p.y = rest;
     if (v.y < 0) {
       const iv = -v.y;
       sfx.surface('puck', L.floor, iv);

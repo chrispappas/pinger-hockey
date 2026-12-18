@@ -3,18 +3,20 @@ import * as THREE from 'three';
 import { G } from './shared';
 import { ctx2d } from './textures';
 import { audio } from './audio';
-import { nudgeHint } from './hud';
+import { nudgeHint, showShotTag } from './hud';
 import { proj, state } from './level';
 import { wake } from './loop';
 import { camera, renderer, stage } from './renderer';
-import { shoot } from './shot';
-import { finger } from './stick';
+import { FOLLOW, OVER, shoot } from './shot';
+import { finger, releaseFlex } from './stick';
+import { drawBounds } from './tune';
 
 // ---------- Input: gesture tracking ----------
 // Samples every pointer position (incl. coalesced events), then reads the gesture on release:
-//  • contact  – an upward stroke must pass through the puck's hit zone
-//  • power    – peak finger speed around contact
-//  • aim      – release point projected onto the goal plane
+//  • wrister  – touch down on the puck and hold: power is the charge (see Hold to charge)
+//  • contact  – otherwise an upward stroke must pass through the puck's hit zone
+//  • power    – peak finger speed around contact (slappers and swept wristers)
+//  • aim      – stroke direction sets left/right; follow-through length past contact sets height
 //  • spin     – how much the path bows sideways (curved swipe = sidespin)
 //  • slap     – a checkmark: quick down-stroke, sharp turn, fast up-stroke through the puck
 /** A pointer sample in screen px; t in ms. */
@@ -74,6 +76,38 @@ export function segDist(
   return Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y);
 }
 
+// ---------- Hold to charge (wrist shots) ----------
+// Touching down on the puck starts a wrister: power builds while the finger holds still, shown
+// as the ring filling clockwise from the bottom. Moving off the touch point locks the charge in
+// and the rest of the stroke is the flick (its direction aims, its length sets height).
+export const CHARGE_MS = 900; // hold this long for a full-power wrister
+// px of drift that counts as starting the flick (or a pull-back): a resting fingertip wobbles
+// more than a mouse, and too small a value turned a phone hold into a tiny slapper wind-up
+export const CHARGE_MOVE = { mouse: 12, touch: 26 };
+export let moveTol = CHARGE_MOVE.mouse;
+// px a held wrister may be pulled back (a snapshot's load) before it turns into a slapper wind-up
+export const PULL_MARGIN = { mouse: 30, touch: 48 };
+export let pullMargin = PULL_MARGIN.mouse;
+export const charge = {
+  on: false,
+  wrist: false,
+  /** Touched the puck, then pulled back: a slapper whose wind-up is the pull distance. */
+  pull: false,
+  /** A held wrister given a short pull-back (within the margin): a snapshot. */
+  snap: false,
+  start: 0,
+  level: 0,
+  at: { x: 0, y: 0, t: 0 },
+};
+// slappers: the gauge shows the wind-up (down-stroke depth), latched once the stroke turns upward
+export const windup = { level: 0, top: 0, done: false };
+export const WINDUP_FULL = 0.198; // down-stroke, as a fraction of screen height, for a full wind-up
+export const chargeNow = () =>
+  charge.on ? Math.min(1, (performance.now() - charge.start) / CHARGE_MS) : charge.level;
+export function beginCharge(p: Pt, start = performance.now()) {
+  Object.assign(charge, { on: true, wrist: true, snap: false, start, level: 0, at: p });
+}
+
 export let holdTimer: ReturnType<typeof setTimeout> | undefined;
 export function sample(e: PointerSample) {
   finger.x = e.clientX;
@@ -87,6 +121,33 @@ export function sample(e: PointerSample) {
     if (q && p.t <= q.t) p.t = q.t + 0.5;
     pts.push(p);
     G.trailPts.push({ x: p.x, y: p.y, t: performance.now() });
+    if (!charge.wrist && !windup.done) {
+      windup.top = Math.min(windup.top, p.y);
+      const lv = Math.min(1, (p.y - windup.top) / (innerHeight * WINDUP_FULL));
+      if (lv > windup.level) windup.level = lv;
+      else if (
+        windup.level > 0.1 &&
+        q &&
+        p.y < q.y &&
+        (windup.level - lv) * WINDUP_FULL * innerHeight > 24
+      )
+        windup.done = true;
+    }
+    if (charge.on && Math.hypot(p.x - charge.at.x, p.y - charge.at.y) > moveTol) {
+      const back = p.y - charge.at.y;
+      if (back > Math.abs(p.x - charge.at.x) && back <= pullMargin) {
+        // a short pull-back is a snapshot's little load: the wrist charge keeps building
+        charge.snap = true;
+      } else if (back > Math.abs(p.x - charge.at.x)) {
+        // pulled well back off the puck: a slapper. The hold doesn't count; the pull distance will
+        Object.assign(charge, { on: false, wrist: false, pull: true, level: 0 });
+        Object.assign(windup, { level: 0, top: charge.at.y, done: false });
+        G.trailColor = '#ffd400';
+      } else {
+        charge.level = chargeNow();
+        charge.on = false;
+      }
+    }
   }
   if (pts.length > 400) pts.splice(0, pts.length - 400);
 }
@@ -98,18 +159,38 @@ cvs.addEventListener('pointerdown', (e) => {
   pts.length = 0;
   G.trailPts = [];
   G.trailColor = '#fff';
+  const mouse = e.pointerType === 'mouse';
+  moveTol = mouse ? CHARGE_MOVE.mouse : CHARGE_MOVE.touch;
+  pullMargin = mouse ? PULL_MARGIN.mouse : PULL_MARGIN.touch;
+  charge.wrist = charge.on = charge.pull = false;
+  charge.level = 0;
+  Object.assign(windup, { level: 0, top: e.clientY, done: false });
+  const ps = puckScreen();
+  if (Math.hypot(e.clientX - ps.x, e.clientY - ps.y) < ps.r)
+    beginCharge({ x: e.clientX, y: e.clientY, t: e.timeStamp });
   sample(e);
   try {
     cvs.setPointerCapture(e.pointerId);
   } catch {}
   clearTimeout(holdTimer);
-  holdTimer = setTimeout(() => finish(), 1500); // never get stuck
+  holdTimer = setTimeout(() => finish(), charge.wrist ? CHARGE_MS + 4000 : 1500); // never get stuck
 });
 cvs.addEventListener('pointermove', (e) => {
   if (e.pointerId !== G.activeId) return;
   wake();
   sample(e);
-  if (G.trailColor === '#fff' && readGesture(true)?.slap) G.trailColor = '#ffd400';
+  if (!charge.wrist && G.trailColor === '#fff' && readGesture(true)?.slap) G.trailColor = '#ffd400';
+  // well past the HIGH mark (HIGH + OVER: already sailing it over the net) shoot now, finger still down
+  if (!charge.on) {
+    const g = readGesture(false);
+    if (
+      g?.contact &&
+      g.release &&
+      Math.hypot(g.release.x - g.contact.x, g.release.y - g.contact.y) >=
+        (FOLLOW.high + OVER) * innerHeight
+    )
+      finish();
+  }
 });
 cvs.addEventListener('pointerup', (e) => {
   if (e.pointerId !== G.activeId) return;
@@ -128,26 +209,59 @@ export function finish() {
   clearTimeout(holdTimer);
   if (G.activeId === null) return;
   G.activeId = null;
+  if (charge.on) charge.level = chargeNow();
+  charge.on = false;
   const g = readGesture(false);
-  if (g)
-    shoot(g as Gesture); // readGesture(false) always returns the full gesture
-  else nudgeHint();
+  charge.wrist = charge.pull = false;
+  charge.level = windup.level = 0;
+  if (g) {
+    const full = g as Gesture; // readGesture(false) always returns the full gesture
+    releaseFlex(full.slap, full.charge);
+    const ps = puckScreen();
+    shoot(full);
+    showShotTag(full, ps.x, ps.y + ps.r * 0.6);
+  } else nudgeHint();
 }
 
 /** A finished swipe as shoot() reads it. */
 export interface Gesture {
+  /** Where the stroke met the puck, px: height comes from the distance on to release. */
+  contact: Pt;
   /** Release point, px. */
   release: Pt;
+  /** Started on the puck: a held, charged wrister (power = charge, not swipe speed). */
+  wrist: boolean;
   /** Peak finger speed around contact, px/s. */
   pxs: number;
   /** Sideways bow of the path (curve), clamped to ±0.45. */
   bow: number;
   slap: boolean;
-  /** Slapper wind-up, 0..1. */
+  /** A pull-back slapper: power is the wind-up distance (charge), not swipe speed. */
+  pull: boolean;
+  /** A wrister loaded with a short pull-back. */
+  snap: boolean;
+  /** Slapper wind-up, or wrister hold, 0..1. */
   charge: number;
 }
 export function readGesture(live: boolean) {
   if (pts.length < 3) return null;
+  if (charge.wrist) {
+    const c = charge.at,
+      end = pts[pts.length - 1];
+    if (live) return { slap: false };
+    if (c.y - end.y < 20) return null; // a flick forward, not just a hold
+    return {
+      contact: c,
+      release: end,
+      wrist: true,
+      pxs: 0,
+      bow: bowOf(0),
+      slap: false,
+      pull: false,
+      snap: charge.snap,
+      charge: charge.level,
+    };
+  }
   const ps = puckScreen(),
     H = innerHeight;
   // contact: first segment moving upward that passes through the hit zone
@@ -169,7 +283,7 @@ export function readGesture(live: boolean) {
   }
   // slap: a real down-stroke into that low point, quick, then a sharp turn upward
   let slap = false,
-    charge = 0,
+    wound = 0,
     top = lo;
   for (let i = lo; i >= 0; i--) {
     if (pts[i].y < pts[top].y) top = i;
@@ -188,8 +302,13 @@ export function readGesture(live: boolean) {
     const cos = (down.x * up.x + down.y * up.y) / (downLen * upLen || 1);
     if (upLen > downLen * 0.8 && cos < -0.25) {
       slap = true;
-      charge = Math.min(1, downLen / (H * 0.18));
+      // power follows what the gauge showed (live down-stroke depth), falling back to this stroke's
+      wound = Math.max(windup.level, Math.min(1, downLen / (H * WINDUP_FULL)));
     }
+  }
+  if (charge.pull && windup.level > 0.05) {
+    slap = true;
+    wound = windup.level;
   }
   if (live) return { slap };
   // power: peak speed over ~40ms windows around contact
@@ -215,7 +334,20 @@ export function readGesture(live: boolean) {
       b = pts[pts.length - 1];
     peak = (Math.hypot(b.x - a.x, b.y - a.y) / Math.max(16, b.t - a.t)) * 1000;
   }
-  // spin: sideways bow of the up-stroke relative to its chord
+  return {
+    contact: pts[ci],
+    release: pts[pts.length - 1],
+    wrist: false,
+    pxs: peak,
+    bow: bowOf(lo),
+    slap,
+    pull: charge.pull,
+    snap: false,
+    charge: wound,
+  };
+}
+/** Sideways bow of the stroke from sample `lo` to release, relative to its chord (curve). */
+export function bowOf(lo: number) {
   const A = pts[lo],
     B = pts[pts.length - 1],
     cx = B.x - A.x,
@@ -228,7 +360,7 @@ export function readGesture(live: boolean) {
   }
   bow = bow / cl;
   if (Math.abs(bow) < 0.05 || cl < 40) bow = 0;
-  return { release: B, pxs: peak, bow: THREE.MathUtils.clamp(bow, -0.45, 0.45), slap, charge };
+  return THREE.MathUtils.clamp(bow, -0.45, 0.45);
 }
 
 export const ray = new THREE.Raycaster(),
@@ -237,6 +369,10 @@ export function drawTrail() {
   const now = performance.now();
   G.trailPts = G.trailPts.filter((p) => now - p.t < 450);
   tg.clearRect(0, 0, innerWidth, innerHeight);
+  if (state.phase === 'ready') {
+    const ps = puckScreen();
+    drawBounds(tg, ps.x, ps.y, G.activeId !== null);
+  }
   if (G.trailPts.length < 2) return;
   // one solid colour, older segments thinner: drawn opaque and faded as a whole by the canvas's
   // CSS opacity. Per-segment alpha stacked up where round caps overlap, which beaded the line into

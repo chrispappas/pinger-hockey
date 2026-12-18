@@ -4,7 +4,7 @@ import { S } from '../store';
 import { G, type CollideEvent } from './shared';
 import { drumThump, dullPing, neighbourhood, noise, ping, sfx } from './audio';
 import { camHome, camTarget, resetDino } from './basement';
-import { placeMat } from './driveway';
+import { floorAt, placeMat } from './driveway';
 import { flash } from './hud';
 import { L, groundBody, proj, raw, state } from './level';
 import { wake } from './loop';
@@ -118,7 +118,7 @@ export function resetProj() {
   Object.assign(puck, { spin: 0, yaw: 0, wobble: 0, phase: 0 });
   netState.in = false;
   netState.z = proj.position.z;
-  proj.position.set(spot.x, proj.restY + 0.001, spot.z);
+  proj.position.set(spot.x, floorAt(spot) + proj.restY + 0.001, spot.z);
   if (G.dino?.down) resetDino();
   resetClock();
   // a knocked-over spare stick stays down; it's stood back up when the level is rebuilt

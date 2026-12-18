@@ -50,51 +50,103 @@ function Header() {
   );
 }
 
-/** Quick toggles: net type stacked bottom-left (driveway); bottom-right
- *  the tutor (driveway, rink), the dino (basement) and clutter (basement, driveway). */
-function QuickToggles() {
+const OnOff = ({ on }: { on: boolean }) => <small class="onoff">{on ? 'ON' : 'OFF'}</small>;
+
+/** Scene picker flyout, bottom left: the button names the current scene. */
+function ScenePicker() {
   const id = currentScene();
+  const [open, setOpen] = useState(false);
+  const title = (n: string) => n.replace(/^THE /, '');
+  return (
+    <nav class={'flyout left' + (open ? ' open' : '')} aria-label="Scene">
+      {open && (
+        <div class="flyout-panel">
+          {LEVELS.map((l) => (
+            <button
+              key={l.id}
+              aria-pressed={l.id === id}
+              onClick={() => {
+                setOpen(false);
+                if (l.id !== id) goScene(l.id);
+              }}
+            >
+              {title(l.name)}
+            </button>
+          ))}
+        </div>
+      )}
+      <button
+        class="flyout-btn"
+        aria-expanded={open}
+        aria-label={open ? 'Close scene picker' : 'Change scene'}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? '✕' : title(LEVELS.find((l) => l.id === id)?.name ?? '')}
+      </button>
+    </nav>
+  );
+}
+
+/** Scene options flyout, bottom right: net type, tutor, dino, clutter, mat, targets and shot
+ *  guides behind one button, so they don't take up the screen. */
+function SceneFlyout() {
+  const id = currentScene();
+  const [open, setOpen] = useState(false);
   const set = (sig: typeof S.tutorOn, v: boolean) => {
     sig.value = v;
     optionsChanged();
   };
+  const toggles: [string, typeof S.tutorOn, boolean][] = [
+    ['Tutor', S.tutorOn, hasTutor(id)],
+    ['Dino', S.dinoOn, hasDino(id)],
+    ['Clutter', S.propsOn, hasProps(id)],
+    ['Mat', S.matOn, hasMat(id)],
+    ['Targets', S.targetsOn, true],
+  ];
   return (
-    <>
-      {hasNetChoice(id) && (
-        <nav class="quick left" aria-label="Net type">
-          <button aria-pressed={!S.nhlOn.value} onClick={() => set(S.nhlOn, false)}>
-            Driveway net
+    <nav class={'flyout' + (open ? ' open' : '')} aria-label="Scene options">
+      {open && (
+        <div class="flyout-panel">
+          {hasNetChoice(id) && (
+            <div class="seg">
+              <button aria-pressed={!S.nhlOn.value} onClick={() => set(S.nhlOn, false)}>
+                Driveway net
+              </button>
+              <button aria-pressed={S.nhlOn.value} onClick={() => set(S.nhlOn, true)}>
+                NHL net
+              </button>
+            </div>
+          )}
+          {toggles
+            .filter(([, , shown]) => shown)
+            .map(([label, sig]) => (
+              <button key={label} aria-pressed={sig.value} onClick={() => set(sig, !sig.value)}>
+                {label} <OnOff on={sig.value} />
+              </button>
+            ))}
+          <button
+            aria-pressed={S.guidesOn.value}
+            onClick={() => (S.guidesOn.value = !S.guidesOn.value)}
+          >
+            Shot guides <OnOff on={S.guidesOn.value} />
           </button>
-          <button aria-pressed={S.nhlOn.value} onClick={() => set(S.nhlOn, true)}>
-            NHL net
+          <button
+            aria-pressed={S.followOn.value}
+            onClick={() => (S.followOn.value = !S.followOn.value)}
+          >
+            Follow puck <OnOff on={S.followOn.value} />
           </button>
-        </nav>
+        </div>
       )}
-      {(hasTutor(id) || hasDino(id) || hasProps(id) || hasMat(id)) && (
-        <nav class="quick right" aria-label="Scene options">
-          {hasTutor(id) && (
-            <button aria-pressed={S.tutorOn.value} onClick={() => set(S.tutorOn, !S.tutorOn.value)}>
-              {S.tutorOn.value ? 'Tutor on' : 'Tutor off'}
-            </button>
-          )}
-          {hasDino(id) && (
-            <button aria-pressed={S.dinoOn.value} onClick={() => set(S.dinoOn, !S.dinoOn.value)}>
-              {S.dinoOn.value ? 'Dino on' : 'Dino off'}
-            </button>
-          )}
-          {hasProps(id) && (
-            <button aria-pressed={S.propsOn.value} onClick={() => set(S.propsOn, !S.propsOn.value)}>
-              {S.propsOn.value ? 'Clutter on' : 'Clutter off'}
-            </button>
-          )}
-          {hasMat(id) && (
-            <button aria-pressed={S.matOn.value} onClick={() => set(S.matOn, !S.matOn.value)}>
-              {S.matOn.value ? 'Mat on' : 'Mat off'}
-            </button>
-          )}
-        </nav>
-      )}
-    </>
+      <button
+        class="flyout-btn"
+        aria-expanded={open}
+        aria-label={open ? 'Close scene options' : 'Scene options'}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? '✕' : 'Options'}
+      </button>
+    </nav>
   );
 }
 
@@ -456,7 +508,8 @@ export function App() {
     <>
       <Header />
       <Card />
-      {!open && <QuickToggles />}
+      {!open && <SceneFlyout />}
+      {!open && <ScenePicker />}
       {!open && (
         <button id="burger" aria-label="Menu" onClick={() => (S.menu.value = 'welcome')}>
           <span />

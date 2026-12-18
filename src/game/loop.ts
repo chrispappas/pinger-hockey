@@ -1,17 +1,27 @@
 // Game loop, scheduling, physics stepping, camera.
 import * as THREE from 'three';
 import type * as CANNON from 'cannon-es';
+import { S } from '../store';
 import { G } from './shared';
 import { camHome, camTarget, syncProps } from './basement';
-import { MAT, clampToGarage, onMat } from './driveway';
+import { MAT, clampToGarage, floorAt, onMat } from './driveway';
 import { AD } from './engine';
 import { resolve } from './hud';
-import { drawTrail } from './input';
-import { L, proj, projMesh, ring, state } from './level';
+import { charge, chargeNow, drawTrail, toScreen, windup } from './input';
+import { L, gauge, proj, projMesh, ring, state } from './level';
 import { ROLL, STEP, world } from './physics';
 import { camera, renderer, scene } from './renderer';
 import { shotSettled, spot } from './spot';
-import { finger, restBlade, stick, updateStick } from './stick';
+import {
+  BACKSWING,
+  finger,
+  restBlade,
+  stick,
+  stickFlexing,
+  stickSwinging,
+  swing,
+  updateStick,
+} from './stick';
 import { bits, updateBits } from './targets';
 import { updateTrail } from './trail';
 
@@ -48,6 +58,9 @@ export function isQuiet() {
   if (
     state.phase !== 'ready' ||
     finger.on ||
+    charge.on ||
+    stickFlexing() ||
+    stickSwinging() ||
     G.trailPts.length ||
     G.trPts.length ||
     chase.w > 0.001
@@ -167,7 +180,7 @@ export function tick() {
   // rolling / sliding resistance when on the floor
   const p = proj.position,
     v = proj.velocity;
-  if (p.y < proj.restY + 0.006) {
+  if (p.y < floorAt(p) + proj.restY + 0.006) {
     const k = proj.kind === 'puck' && onMat(p) ? MAT.roll : ROLL[proj.kind][L.floor],
       hs = Math.hypot(v.x, v.z);
     if (hs > 0) {
@@ -205,8 +218,10 @@ export function tick() {
   projMesh.position.copy(p);
   projMesh.quaternion.copy(proj.quaternion);
   ring.visible = state.phase === 'ready' && !AD?.bare;
-  ring.position.set(p.x, 0.002, p.z);
+  // sit on the visible floor under the puck (the driveway mat is raised), plus a hair
+  ring.position.set(p.x, floorAt(p) + 0.003, p.z);
   ring.material.opacity = 0.35 + 0.3 * Math.sin(performance.now() / 250);
+  updateGauge();
   // camera holds still 1.5 s after the shot's first impact
   // (iron, net, tutor, dino), or after crossing the goal-mouth plane untouched; resumes on the next setup
   if (state.phase === 'ready') camT = 0;
@@ -217,14 +232,23 @@ export function tick() {
     return;
   }
   // subtle camera follow
-  const follow = state.phase === 'flying' ? 0.12 : 0;
+  const followOn = S.followOn.value,
+    follow = state.phase === 'flying' && followOn ? 0.12 : 0;
   const base = _cb.set(camHome.x + (p.x - spot.x) * follow, camHome.y, camHome.z),
-    look = _cl.set(camTarget.x + (p.x - spot.x) * 0.15, camTarget.y, camTarget.z);
+    look = _cl.set(camTarget.x + (p.x - spot.x) * (followOn ? 0.15 : 0), camTarget.y, camTarget.z);
+  // slapper wind-up: ease the camera back and up with the backswing so the stick stays in shot
+  const ws = swing / BACKSWING.max;
+  if (ws > 0) {
+    _cw.copy(camHome).sub(camTarget).setY(0).normalize();
+    base.addScaledVector(_cw, WINDUP_CAM.back * ws);
+    base.y += WINDUP_CAM.up * ws;
+  }
   // slapper chase cam: swoop in behind the puck and ride it to the net, then ease back
   // chase only slappers predicted to score; once it's past the line, hold on the spot it crossed
   const pr = state.predict,
     crossed = pr && p.z < 0.05;
   const wantChase =
+    followOn &&
     pr &&
     state.shotType === 'slap' &&
     state.shotSpeed > 25 &&
@@ -250,3 +274,54 @@ export function tick() {
   renderer.render(scene, camera);
   next();
 }
+
+// Wrist-shot charge gauge: an arc over the ring filling clockwise (seen from the shooter) from the
+// bottom; blue → red, and from GAUGE_SHAKE on the ring trembles like it can barely hold it
+export const GAUGE_SHAKE = 0.9,
+  GAUGE_PX = 64;
+// blue rising through purple to red (RGB blend), full = a hotter red
+const _cold = new THREE.Color(0x1e78ff),
+  _hot = new THREE.Color(0xff2020),
+  _max = new THREE.Color(0xff0a00);
+export function updateGauge() {
+  const lv = charge.wrist ? chargeNow() : G.activeId !== null ? windup.level : 0;
+  gauge.visible = ring.visible && lv > 0;
+  // while it's in use the ring grows so its rim shows around a thumb (GAUGE_PX outer radius)
+  let sc = 1;
+  if (gauge.visible) {
+    const r1 = (gauge.userData as { r1: number }).r1,
+      a = toScreen(ring.position.x - r1, 0, ring.position.z),
+      b = toScreen(ring.position.x + r1, 0, ring.position.z);
+    sc = Math.max(1, GAUGE_PX / (Math.abs(b.x - a.x) / 2 || 1));
+  }
+  ring.scale.setScalar(sc);
+  gauge.scale.setScalar(sc);
+  if (!gauge.visible) return;
+  const u = gauge.userData as { r0: number; r1: number; fill: number };
+  const fill = Math.round(lv * 96) / 96;
+  if (fill !== u.fill) {
+    u.fill = fill;
+    // local +y is world -z (away); local angle 3π/2 is the near (bottom) side, decreasing = clockwise
+    const len = fill * Math.PI * 2;
+    gauge.geometry.dispose();
+    gauge.geometry = new THREE.RingGeometry(u.r0, u.r1, 64, 1, (3 * Math.PI) / 2 - len, len);
+  }
+  gauge.material.color.copy(_cold).lerp(_hot, Math.min(1, lv / GAUGE_SHAKE));
+  if (lv >= 1) gauge.material.color.copy(_max);
+  gauge.material.opacity = 0.95;
+  gauge.position.copy(ring.position);
+  gauge.position.y += 0.002;
+  if (lv >= GAUGE_SHAKE) {
+    const k = (0.25 + (0.75 * (lv - GAUGE_SHAKE)) / (1 - GAUGE_SHAKE)) * u.r0 * 0.18 * sc;
+    const dx = (Math.random() - 0.5) * 2 * k,
+      dz = (Math.random() - 0.5) * 2 * k;
+    gauge.position.x += dx;
+    gauge.position.z += dz;
+    ring.position.x += dx;
+    ring.position.z += dz;
+  }
+}
+
+/** How far the camera eases back and up at a full slapper wind-up, metres. */
+export const WINDUP_CAM = { back: 0.9, up: 0.45 };
+export const _cw = new THREE.Vector3();

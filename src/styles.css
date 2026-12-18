@@ -85,23 +85,62 @@ header {
   font-weight: 800;
   opacity: 0.8;
 }
-nav.quick {
+nav.flyout {
   position: fixed;
+  right: 12px;
   bottom: 12px;
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
-  background: rgba(0, 0, 0, 0.35);
-  backdrop-filter: blur(8px);
-  padding: 6px;
-  border-radius: 26px;
+  align-items: flex-end;
+  gap: 8px;
+  z-index: 60;
 }
-nav.quick.left {
+nav.flyout.left {
+  right: auto;
   left: 12px;
+  align-items: flex-start;
 }
-nav.quick.right {
-  right: 12px;
+nav.flyout .flyout-btn,
+nav.flyout .flyout-panel {
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+}
+nav.flyout .flyout-btn[aria-expanded='true'] {
+  min-width: 44px;
+  padding: 0;
+}
+nav.flyout .flyout-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 24px;
+  animation: flyout-in 0.15s ease-out;
+}
+nav.flyout .flyout-panel button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+nav.flyout .flyout-panel button[aria-pressed='false'] {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.55);
+}
+nav.flyout .onoff {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  opacity: 0.7;
+}
+nav.flyout .seg {
+  display: flex;
+  gap: 2px;
+}
+@keyframes flyout-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
 nav button {
   font:
@@ -507,4 +546,39 @@ header {
 body.ad #app,
 body.ad #hint {
   display: none !important;
+}
+
+/* shot tag under the puck after a shot (showShotTag) */
+#shot-tag {
+  position: fixed;
+  transform: translate(-50%, 6px) scale(0.9);
+  pointer-events: none;
+  z-index: 40;
+  white-space: nowrap;
+  font:
+    800 17px Archivo,
+    sans-serif;
+  letter-spacing: 0.04em;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.62);
+  padding: 5px 11px;
+  border-radius: 999px;
+  opacity: 0;
+  transition:
+    opacity 0.3s,
+    transform 0.3s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+#shot-tag.on {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+#shot-tag span {
+  color: #ffd400;
+  margin-left: 4px;
+}
+#shot-tag.big b {
+  color: #ff4a2a;
+}
+body.ad #shot-tag {
+  display: none;
 }

@@ -21,6 +21,8 @@ import { floorTexture, netTexture } from './textures';
 /** The ball or puck: a cannon body with a few game fields. */
 export type Projectile = CANNON.Body & { radius: number; restY: number; kind: 'ball' | 'puck' };
 export let ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>,
+  /** Wrist-shot charge arc drawn over the ring; geometry rebuilt by loop as it fills. */
+  gauge: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>,
   L: Level,
   groundBody: CANNON.Body,
   proj: Projectile,
@@ -37,6 +39,8 @@ export interface GameState {
   shotT: number;
   shotAt: number;
   shotSpeed: number;
+  /** The power error threw this shot well off where it was aimed (a miss gets a duff card). */
+  duffed: boolean;
   shotType?: ShotType;
   /** Predicted goal-mouth crossing, or null if the shot is going wide. */
   predict: { x: number; y: number; z: number } | null;
@@ -74,6 +78,7 @@ export const state: GameState = {
   hitTargets: 0,
   shotAt: 0,
   shotSpeed: 0,
+  duffed: false,
   predict: null,
   scoreX: 0,
   scoreY: 0,
@@ -315,14 +320,36 @@ export function buildGoalAndProps() {
   ring = new THREE.Mesh(
     new THREE.RingGeometry(pr * 1.6, pr * 2.1, 48),
     new THREE.MeshBasicMaterial({
-      color: L.id === 'rink' ? 0x205888 : 0xffffff, // white vanishes on the ice: Winterhawks navy there
+      // white vanished on the ice and the driveway's white mat: Winterhawks navy on the rink, bright
+      // blue elsewhere
+      color: L.id === 'rink' ? 0x205888 : 0x2f8cff,
       transparent: true,
       opacity: 0.6,
       depthWrite: false,
+      // pulled toward the camera in the depth test so it never z-fights the floor (mat, ice)
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     }),
   );
   ring.rotation.x = -Math.PI / 2;
   levelGroup.add(ring);
+  gauge = new THREE.Mesh(
+    new THREE.RingGeometry(pr * 1.6, pr * 2.1, 48, 1, 0, 0),
+    new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -6,
+      polygonOffsetUnits: -6,
+    }),
+  );
+  gauge.userData = { r0: pr * 1.6, r1: pr * 2.1, fill: -1 };
+  gauge.rotation.x = -Math.PI / 2;
+  gauge.renderOrder = 1;
+  gauge.visible = false;
+  levelGroup.add(gauge);
   proj.addEventListener('collide', onCollide);
   G.dino = null;
   G.spareStick = null;

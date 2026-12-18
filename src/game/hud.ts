@@ -5,6 +5,39 @@ import { horn, missReaction, whistleAt } from './audio';
 import { L, proj, state } from './level';
 import { moveSpot, resetProj } from './spot';
 
+// ---------- Shot tag ----------
+// After a shot, a small label under the puck: what kind of shot and how full the gauge was.
+export const ROCKETS = ['LASER BEAM', 'ABSOLUTE ROCKET', 'OMG'];
+export function shotName(g: { wrist: boolean; snap: boolean; slap: boolean; charge: number }) {
+  if (!g.slap) return g.snap ? 'SNAP SHOT' : 'WRIST SHOT';
+  if (g.charge <= 0.8) return 'SLAP SHOT';
+  if (g.charge <= 0.9) return 'CLAPPER';
+  return ROCKETS[Math.floor(Math.random() * ROCKETS.length)];
+}
+let tagEl: HTMLDivElement | null = null,
+  tagT: ReturnType<typeof setTimeout> | undefined;
+export function showShotTag(
+  g: { wrist: boolean; snap: boolean; slap: boolean; charge: number },
+  x: number,
+  y: number,
+) {
+  if (!tagEl) {
+    tagEl = document.createElement('div');
+    tagEl.id = 'shot-tag';
+    document.body.appendChild(tagEl);
+  }
+  const big = g.slap && g.charge > 0.9;
+  tagEl.innerHTML = `<b>${shotName(g)}</b> <span>${Math.round(g.charge * 100)}%</span>`;
+  tagEl.className = big ? 'big' : '';
+  tagEl.style.left = `${x}px`;
+  tagEl.style.top = `${Math.min(y, innerHeight - 70)}px`;
+  tagEl.classList.remove('on');
+  tagEl.getBoundingClientRect(); // reflow, to restart the pop-in
+  tagEl.classList.add('on');
+  clearTimeout(tagT);
+  tagT = setTimeout(() => tagEl?.classList.remove('on'), 1800);
+}
+
 export let hintT: ReturnType<typeof setTimeout> | undefined;
 const hintEl = () => document.getElementById('hint')!;
 export function hideHint(ms: number) {
@@ -102,7 +135,9 @@ export function resolve() {
                 ? pick(CARDS.dinoHit)
                 : state.hitTutor
                   ? pick(CARDS.tutor)
-                  : pick(MISS),
+                  : state.duffed
+                    ? pick(CARDS.duff)
+                    : pick(MISS),
       state.hitPost
         ? 'Off the iron'
         : state.noTarget
@@ -113,7 +148,9 @@ export function resolve() {
               ? 'T-Rex knocked out'
               : state.hitTutor
                 ? 'The tutor says no'
-                : L.who,
+                : state.duffed
+                  ? 'All power, no aim'
+                  : L.who,
     );
   }
   updateStats();

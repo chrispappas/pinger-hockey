@@ -2,12 +2,14 @@
 import { S } from '../store';
 import { G } from './shared';
 import { hideHint, updateStats } from './hud';
-import { finish, pts, puckScreen, sample, toScreen } from './input';
+import { CHARGE_MS, beginCharge, charge, finish, pts, puckScreen, sample, toScreen } from './input';
+import { FOLLOW, HIGH_Y } from './shot';
 import { L, buildLevel, levelGroup, projMesh, state } from './level';
 import { wake } from './loop';
 import { renderer } from './renderer';
 import { frameCamera, resetProj } from './spot';
 import { buildStick, stick } from './stick';
+import { mountTune } from './tune';
 export { SCENE_SKIN, stickIcon } from './stick';
 
 // ---------- Public API (used by the UI) ----------
@@ -34,6 +36,7 @@ export function start() {
     wake();
     if (L) frameCamera();
   });
+  if (!AD) mountTune();
   if (AD) {
     document.body.classList.add('ad');
     if (AD.hand === 'L' || AD.hand === 'R') S.hand.value = AD.hand;
@@ -71,21 +74,21 @@ export async function adSwipe() {
   const ps = puckScreen(),
     H = innerHeight,
     corner = [-1, 1][Math.floor(Math.random() * 2)],
-    aim = toScreen(
-      corner * L.goalW * (0.3 + Math.random() * 0.12),
-      L.goalH * (0.35 + Math.random() * 0.45),
-      0,
-    ),
+    aimY = L.goalH * (0.35 + Math.random() * 0.45),
+    aim = toScreen(corner * L.goalW * (0.3 + Math.random() * 0.12), L.goalH / 2, 0),
     slap = Math.random() < 0.3,
     // swipe speed for ~70% of the level's max (the engine maps px/s over screen height to m/s)
     pxs = (0.7 * L.maxSpeed * H) / 4.5 / (L.speedScale ?? 1),
     path = [];
-  const start = { x: ps.x - corner * 10, y: ps.y + H * 0.05 };
+  // slappers sweep up through the puck from below; wristers start on it, pre-charged
+  const start = slap ? { x: ps.x - corner * 10, y: ps.y + H * 0.05 } : { x: ps.x, y: ps.y };
   if (slap)
     path.push({ x: start.x, y: start.y - H * 0.16, dt: 0 }, { x: start.x, y: start.y, dt: 120 });
   else path.push({ x: start.x, y: start.y, dt: 0 });
-  // up through the puck toward the aim point, cut off part way like a real flick
-  const end = { x: ps.x + (aim.x - ps.x) * 0.45, y: ps.y + (aim.y - ps.y) * 0.45 },
+  // up through the puck toward the aim point; the follow-through's length picks the height
+  const follow = (FOLLOW.low + (aimY / (L.goalH * HIGH_Y)) * (FOLLOW.high - FOLLOW.low)) * H,
+    dl = Math.hypot(aim.x - ps.x, aim.y - ps.y) || 1,
+    end = { x: ps.x + ((aim.x - ps.x) / dl) * follow, y: ps.y + ((aim.y - ps.y) / dl) * follow },
     len = Math.hypot(end.x - start.x, end.y - start.y),
     n = 8;
   for (let i = 1; i <= n; i++)
@@ -105,6 +108,8 @@ export async function adSwipe() {
   pts.length = 0;
   G.trailPts = [];
   G.trailColor = slap ? '#ffd400' : '#fff';
+  charge.wrist = charge.on = false;
+  if (!slap) beginCharge({ ...start, t }, performance.now() - CHARGE_MS * 0.75);
   for (const p of path) {
     sample(ev(p));
     wake();

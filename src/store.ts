@@ -51,6 +51,10 @@ export const S = {
   targetsOn: persisted<boolean>('fs-targets', true),
   targetSize: persisted<TargetSize>('fs-target-size', 'M'),
   hand: persisted<Hand>('fs-hand', 'R'),
+  /** shot guides: the LOW/HIGH follow-through arcs around the puck and their slider */
+  guidesOn: persisted<boolean>('fs-guides', true),
+  /** camera follows the shot (the subtle pan and the slapper chase cam); off = it never moves */
+  followOn: persisted<boolean>('fs-follow', true),
 };
 
 export type TargetSize = 'S' | 'M' | 'L';

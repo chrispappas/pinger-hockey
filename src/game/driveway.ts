@@ -137,7 +137,7 @@ export function matTexture() {
 }
 export function buildMat() {
   const m = new THREE.Mesh(
-    new THREE.BoxGeometry(MAT.w, 0.006, MAT.d),
+    new THREE.BoxGeometry(MAT.w, MAT_H, MAT.d),
     new THREE.MeshStandardMaterial({ map: matTexture(), roughness: 0.35 }),
   );
   m.receiveShadow = true;
@@ -147,10 +147,13 @@ export function buildMat() {
 }
 export function placeMat() {
   if (!G.mat) return;
-  G.mat.position.set(spot.x, 0.003, spot.z);
+  G.mat.position.set(spot.x, MAT_H / 2, spot.z);
   G.mat.rotation.y = spot.a;
 }
 /** Is a point on the shooting mat? (in the mat's own frame: it follows the spot's angle) */
+export const MAT_H = 0.006; // the mat's thickness: its top surface height
+/** Visible floor height at a point: the mat's top where it lies, else the ground. */
+export const floorAt = (p: { x: number; z: number }) => (onMat(p) ? MAT_H : 0);
 export function onMat(p: { x: number; z: number }) {
   if (!G.mat) return false;
   const dx = p.x - G.mat.position.x,
