@@ -28,6 +28,9 @@ export const FOLLOW = { low: 0.08, high: 0.42 },
   WILD_Y = 3;
 // a tapped (uncharged) wrister still leaves at this fraction of the level's max speed
 export const WRIST_MIN = 0.35;
+// aim error as a fraction of the net's width: ERROR.min up to the knee of the gauge, then rising
+// linearly to ERROR.max at full power
+export const ERROR = { knee: 0.6, min: 0.01, max: 0.15 };
 // a pull-back slapper's speed: this fraction of max with no wind-up, up to 1.35× at a full one
 export const PULL_MIN = 0.33;
 export const MAGNUS = { ball: 2.4e-4, puck: 0 }; // lateral force per (rad/s · m/s)
@@ -115,8 +118,15 @@ export function shoot(g: Gesture) {
         HIGH_Y *
         THREE.MathUtils.clamp((follow - FOLLOW.low) / (FOLLOW.high - FOLLOW.low || 1e-3), 0, 1);
   hit.x = THREE.MathUtils.clamp(hit.x, -L.goalW * 2, L.goalW * 2);
-  const err =
-    (Math.random() < 0.8 ? 0.015 : 0.06) * (speed / L.maxSpeed) * (g.slap ? 2 : 1) * L.goalW; // mostly where the finger ends
+  // harder shots wander: up to ERROR.knee of the gauge they land within ERROR.min of the net's
+  // width of the aim, rising to ERROR.max at full power. Power is the gauge (hold or wind-up), or for
+  // a plain swipe its speed against the level's max
+  const power = g.wrist || g.pull || g.slap ? g.charge : Math.min(1, speed / L.maxSpeed),
+    dev =
+      power <= ERROR.knee
+        ? ERROR.min
+        : ERROR.min + ((ERROR.max - ERROR.min) * (power - ERROR.knee)) / (1 - ERROR.knee),
+    err = dev * L.goalW;
   // lofting: aimed heights are pulled toward the middle of the net (a bell curve around ~half height),
   // so lifted shots rarely die low or sail way over; deliberate ground shots (aimed very low) stay low
   const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5; // ~normal, -1..1
@@ -148,17 +158,13 @@ export function shoot(g: Gesture) {
       if (outY) hit.y = Hn - safe;
       else if (hit.y > 0.06 * Hn) hit.y = Math.max(hit.y, 0.15 * Hn);
     }
-    if (!(onPost || onBar)) {
-      hit.x += gauss() * err * 0.25;
-      hit.y += gauss() * err * 0.15;
-    } else {
+    if (onPost || onBar) {
       hit.x += gauss() * 0.006;
       hit.y += gauss() * 0.006;
     }
-  } else {
-    hit.x += gauss() * err;
-    hit.y += gauss() * err * 0.7;
   }
+  hit.x += gauss() * err;
+  hit.y += gauss() * err * 0.7;
   hit.y = Math.max(proj.restY, hit.y);
   const p = proj.position,
     d0 = Math.hypot(hit.x - p.x, hit.z - p.z),
