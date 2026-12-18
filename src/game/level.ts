@@ -125,6 +125,7 @@ export function addStatic(
 export function buildLevel(i: number) {
   clearLevel();
   L = LEVELS[i];
+  document.body.dataset.scene = L.id; // lets CSS pick text colours that read on this floor
   if (L.id === 'driveway' && S.nhlOn.value && !AD)
     L = { ...L, net: 'nhl', goalW: 1.8288, goalH: 1.2192, goalD: 1.016 }; // NHL net option
   document.getElementById('bg')!.style.background = L.bg;

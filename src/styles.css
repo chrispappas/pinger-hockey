@@ -213,9 +213,20 @@ nav button:focus-visible {
   line-height: 1.4;
   /* clear of the scene and Options flyout buttons in the bottom corners */
   padding: 0 120px;
-  opacity: 0.85;
+  opacity: 0.95;
   pointer-events: none;
   transition: opacity 0.4s;
+  /* white on the dark carpet and asphalt, lifted by a dark halo */
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.9),
+    0 0 8px rgba(0, 0, 0, 0.6);
+}
+/* the rink's white ice: Winterhawks navy, lifted by a white halo */
+body[data-scene='rink'] #hint {
+  color: #0b1630;
+  text-shadow:
+    0 0 3px rgba(255, 255, 255, 0.95),
+    0 0 8px rgba(255, 255, 255, 0.8);
 }
 #burger {
   position: fixed;
