@@ -10,7 +10,7 @@ import { floorAt } from './driveway';
 import { L, levelGroup, proj, state } from './level';
 import { wake } from './loop';
 import { camera } from './renderer';
-import { charge, chargeNow } from './input';
+import { WINDUP_FULL, charge, chargeNow } from './input';
 import { _sp2, spot, spotPt, spotRight } from './spot';
 import { ctx2d } from './textures';
 import type { Level } from './levels';
@@ -264,7 +264,7 @@ export function updateStick() {
     rest = restBlade().clone();
   let target = rest,
     k = 0.1;
-  if (finger.on) {
+  if (finger.on && !(charge.pull && state.phase === 'ready')) {
     _sr.setFromCamera(
       new THREE.Vector2((finger.x / innerWidth) * 2 - 1, -(finger.y / innerHeight) * 2 + 1),
       camera,
@@ -340,7 +340,36 @@ export function updateStick() {
   for (const q of stick.bladePts)
     minY = Math.min(minY, _bp.copy(q).applyMatrix4(stick.bladeObj.matrixWorld).y);
   if (minY < Infinity) stick.g.position.y += floorY + 0.001 + Math.max(0, heel.y - rest.y) - minY;
+  // slapper backswing: pulling back swings the whole stick up and back about the bottom hand, on a
+  // log curve (the first bit of pull lifts most), up to BACKSWING.max at a full wind-up. It follows
+  // the live pull, so coming forward through the puck brings it down
+  let want = 0;
+  if (charge.pull && finger.on && state.phase === 'ready') {
+    const w = Math.max(0, Math.min(1, (finger.y - charge.at.y) / (innerHeight * WINDUP_FULL)));
+    want = BACKSWING.max * (Math.log1p(BACKSWING.k * w) / Math.log1p(BACKSWING.k));
+  }
+  swing += (want - swing) * (want > swing ? 0.45 : 0.3);
+  if (swing > 1e-3) {
+    const pivot = _pv.copy(bottom);
+    // about a tilted axis: up and back, and out to the shooter's forehand side, so the blade stays
+    // in view instead of swinging back into the camera
+    _ax3
+      .copy(spotRight())
+      .multiplyScalar(Math.cos(BACKSWING.tilt))
+      .addScaledVector(_up3, -HS() * Math.sin(BACKSWING.tilt))
+      .normalize();
+    _q.setFromAxisAngle(_ax3, -swing);
+    stick.g.position.sub(pivot).applyQuaternion(_q).add(pivot);
+    stick.g.quaternion.premultiply(_q);
+  } else swing = 0;
 }
+export const BACKSWING = { max: (66 * Math.PI) / 180, k: 9, tilt: 0.7 };
+export const _ax3 = new THREE.Vector3(),
+  _up3 = new THREE.Vector3(0, 1, 0);
+export let swing = 0;
+export const _pv = new THREE.Vector3(),
+  _q = new THREE.Quaternion();
+export const stickSwinging = () => swing > 0;
 
 export let miniGeo: THREE.BufferGeometry | null = null;
 export function miniStickGeo() {

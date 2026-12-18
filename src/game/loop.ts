@@ -12,7 +12,7 @@ import { L, gauge, proj, projMesh, ring, state } from './level';
 import { ROLL, STEP, world } from './physics';
 import { camera, renderer, scene } from './renderer';
 import { shotSettled, spot } from './spot';
-import { finger, restBlade, stick, stickFlexing, updateStick } from './stick';
+import { finger, restBlade, stick, stickFlexing, stickSwinging, updateStick } from './stick';
 import { bits, updateBits } from './targets';
 import { updateTrail } from './trail';
 
@@ -51,6 +51,7 @@ export function isQuiet() {
     finger.on ||
     charge.on ||
     stickFlexing() ||
+    stickSwinging() ||
     G.trailPts.length ||
     G.trPts.length ||
     chase.w > 0.001
