@@ -1,9 +1,9 @@
-// @ts-nocheck
 // Bullseye targets.
 import * as THREE from 'three';
 import { S } from '../store';
 import { noise, sfx } from './audio';
 import { AD } from './engine';
+import { ctx2d } from './textures';
 import { L, levelGroup, proj, state } from './level';
 import { wake } from './loop';
 import { world } from './physics';
@@ -19,25 +19,37 @@ import { markImpact } from './spot';
 export const TARGET_SIZES = { S: 0.25, M: 0.4, L: 0.55 }, // diameters, m
   TARGET_RINGS = ['#ffffff', '#111111', '#1f5fd1', '#d71920', '#ffd400'], // outside in
   TARGET_T = 0.025; // foam thickness
-export let targets = [],
-  targetTex = null,
-  bits = []; // foam chunks from popped targets
+export interface Target {
+  mesh: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshStandardMaterial[]>;
+  r: number;
+  popped: boolean;
+}
+/** A foam chunk from a popped target: velocity, spin and age. */
+export interface Bit {
+  m: THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
+  v: THREE.Vector3;
+  w: THREE.Vector3;
+  t: number;
+}
+export let targets: Target[] = [],
+  targetTex: THREE.CanvasTexture | null = null,
+  bits: Bit[] = []; // foam chunks from popped targets
 export function targetTexture() {
   if (targetTex) return targetTex;
   const N = 256,
     c = document.createElement('canvas');
   c.width = c.height = N;
-  const g = c.getContext('2d');
+  const g = ctx2d(c);
   TARGET_RINGS.forEach((col, i) => {
     g.fillStyle = col;
     g.beginPath();
     g.arc(N / 2, N / 2, (N / 2) * (1 - i / TARGET_RINGS.length), 0, Math.PI * 2);
     g.fill();
   });
-  targetTex = new THREE.CanvasTexture(c);
-  targetTex.colorSpace = THREE.SRGBColorSpace;
-  targetTex.anisotropy = 8;
-  return targetTex;
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return (targetTex = t);
 }
 export function targetSpots() {
   const D = TARGET_SIZES[S.targetSize.value] || TARGET_SIZES.M,
@@ -78,7 +90,7 @@ export function buildTargets() {
     targets.push({ mesh: m, r, popped: false });
   }
 }
-export function popTarget(t) {
+export function popTarget(t: Target) {
   t.popped = true;
   state.hitTargets = 1;
   levelGroup.remove(t.mesh);
@@ -112,7 +124,7 @@ export function popTarget(t) {
   sfx.pop(t.r);
   wake();
 }
-export function updateBits(dt) {
+export function updateBits(dt: number) {
   if (!bits.length) return;
   bits = bits.filter((b) => {
     b.t += dt;
@@ -143,7 +155,7 @@ export function updateBits(dt) {
 // face): about a third of the scene's hardest shot, so a soft shot just thuds off. Only the first
 // target a shot hits can break; any other it meets on the same shot is solid foam.
 export const TARGET_BREAK = { basement: 5, driveway: 12, rink: 16 };
-export let tgPrevZ = null;
+export let tgPrevZ: number | null = null;
 world.addEventListener('postStep', () => {
   if (!targets.length || !proj || state.phase === 'ready') return void (tgPrevZ = null);
   const p = proj.position,
@@ -159,7 +171,7 @@ world.addEventListener('postStep', () => {
     if (prev < front || p.z >= front) continue; // didn't reach its face
     if ((p.x - q.x) ** 2 + (p.y - q.y) ** 2 > (t.r + r * 0.5) ** 2) continue;
     const speed = -v.z;
-    if (!state.hitTargets && speed >= (TARGET_BREAK[L.id] || 12)) {
+    if (!state.hitTargets && speed >= (TARGET_BREAK[L.id as keyof typeof TARGET_BREAK] || 12)) {
       popTarget(t);
       v.scale(0.85, v); // punching through foam costs a little
     } else {

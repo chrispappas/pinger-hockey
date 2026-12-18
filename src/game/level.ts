@@ -33,6 +33,8 @@ export const state = {
   scored: false,
   hitPost: false,
   crossed: false,
+  doneAt: undefined as number | undefined,
+  hitTargets: 0, // targets popped this shot (only the first can break)
 };
 export const raw = new Map(); // per-body material name
 
