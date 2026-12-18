@@ -505,6 +505,102 @@ world.addEventListener('postStep', () => {
   lockerScore();
 });
 
+// ---------- The throwing hand ----------
+// A simple hand built from capsules: palm cupped under the ball, four fingers curled up round its far
+// side, thumb up its outside, forearm running back toward you. It squeezes as the gauge charges, then
+// on the throw swings forward and up as the fingers open; it's back holding the next ball after.
+/** Release: how long it takes (s), how far the hand travels forward and up (m), and finger curl
+ *  (radians per joint) held, fully charged and let go. */
+export const HAND = {
+  release: 0.22,
+  reach: 0.28,
+  lift: 0.14,
+  curl: 0.55,
+  squeeze: 0.12,
+  open: 0.05,
+};
+type Hand = { g: THREE.Group; fingers: THREE.Group[][]; thumb: THREE.Group[] };
+export let hand: Hand | null = null;
+const skin = () => new THREE.MeshStandardMaterial({ color: 0xdca684, roughness: 0.7 });
+/** A jointed digit pointing forward (-z): each joint a group, curled about its x axis. */
+function digit(mat: THREE.Material, lens: number[], r: number) {
+  const joints: THREE.Group[] = [];
+  let parent: THREE.Object3D | null = null;
+  for (const len of lens) {
+    const j = new THREE.Group();
+    const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 10), mat);
+    m.rotation.x = Math.PI / 2;
+    m.position.z = -len / 2;
+    m.castShadow = true;
+    j.add(m);
+    if (parent) j.position.z = -(parent.userData.len as number);
+    j.userData.len = len;
+    parent?.add(j);
+    joints.push(j);
+    parent = j;
+    r *= 0.92;
+  }
+  return joints;
+}
+export function buildHand(right: boolean) {
+  const mat = skin(),
+    g = new THREE.Group(),
+    br = proj.radius,
+    py = -br - 0.016;
+  const palm = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.035, 4, 12), mat);
+  palm.rotation.z = Math.PI / 2;
+  palm.scale.set(0.55, 1.35, 1.5); // a flat, broad palm
+  palm.position.set(0, py, 0.012);
+  palm.castShadow = true;
+  g.add(palm);
+  const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.26, 4, 12), mat);
+  arm.rotation.x = Math.PI / 2 - 0.35;
+  arm.position.set(0, py - 0.05, 0.17);
+  g.add(arm);
+  const fingers: THREE.Group[][] = [];
+  [-0.03, -0.01, 0.01, 0.03].forEach((x, i) => {
+    const f = digit(
+      mat,
+      [0.04, 0.026, 0.022].map((l) => l * (i === 0 ? 0.85 : i === 2 ? 1.05 : 1)),
+      0.0085,
+    );
+    f[0].position.set(x, py + 0.004, -0.03);
+    g.add(f[0]);
+    fingers.push(f);
+  });
+  const thumb = digit(mat, [0.035, 0.028], 0.0105);
+  thumb.forEach((j) => (j.rotation.order = 'YXZ'));
+  thumb[0].position.set(0.042, py + 0.004, 0.006);
+  thumb[0].rotation.y = -0.95; // out to the side and forward
+  g.add(thumb[0]);
+  g.scale.x = right ? 1 : -1; // a lefty's left hand
+  levelGroup.add(g);
+  hand = { g, fingers, thumb };
+}
+/** Pose the hand each frame: holding (squeezing with the charge) or letting go after a throw. */
+export function updateHand(holdX: number, holdZ: number, yaw: number, charging: number) {
+  if (!hand) return;
+  const k =
+    state.phase === 'ready'
+      ? 0
+      : THREE.MathUtils.smootherstep(
+          (performance.now() - state.shotAt) / 1000 / HAND.release,
+          0,
+          1,
+        );
+  const g = hand.g;
+  g.rotation.set(0, yaw, 0);
+  g.position.set(holdX, HOLD_Y, holdZ);
+  // forward (-z in the hand's frame) and up as it lets go, the wrist tipping up
+  g.translateZ(-HAND.reach * k);
+  g.position.y += HAND.lift * k;
+  g.rotateX(0.35 * k); // fingertips lift, forearm drops out of view
+  const curl = THREE.MathUtils.lerp(HAND.curl + HAND.squeeze * charging, HAND.open, k);
+  for (const f of hand.fingers) for (const j of f) j.rotation.x = curl;
+  hand.thumb[0].rotation.x = curl * 0.6;
+  hand.thumb[1].rotation.x = curl * 0.9;
+}
+
 // ---------- Textures ----------
 let blockTex: THREE.CanvasTexture | null = null;
 /** Painted cinder block: 40 × 20 cm blocks in running bond, 1.6 m per texture. */

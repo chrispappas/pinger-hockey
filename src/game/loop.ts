@@ -13,6 +13,7 @@ import { ROLL, STEP, world } from './physics';
 import { camera, renderer, scene } from './renderer';
 import { shotSettled, spot } from './spot';
 import { SAUCER } from './shot';
+import { updateHand } from './locker';
 import {
   HS,
   BACKSWING,
@@ -219,6 +220,7 @@ export function tick() {
   updateBits(dt);
   syncProps();
   updateStick();
+  if (L.throw) updateHand(spot.x, spot.z, spot.a, charge.wrist ? chargeNow() : 0);
   projMesh.position.copy(p);
   projMesh.quaternion.copy(proj.quaternion);
   ring.visible = state.phase === 'ready' && !AD?.bare;
