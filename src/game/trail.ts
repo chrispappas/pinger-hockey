@@ -1,4 +1,3 @@
-// @ts-nocheck
 // 3D shot trail ribbon.
 import * as THREE from 'three';
 import { G } from './shared';
@@ -38,7 +37,8 @@ scene.add(trMesh);
 world.addEventListener('postStep', () => {
   if (!proj) return;
   const now = performance.now();
-  if (!(state.phase === 'flying' || (state.phase === 'done' && now - state.doneAt < 400))) return;
+  if (!(state.phase === 'flying' || (state.phase === 'done' && now - (state.doneAt ?? 0) < 400)))
+    return;
   const p = proj.position,
     last = G.trPts[G.trPts.length - 1];
   if (!last || Math.hypot(p.x - last.x, p.y - last.y, p.z - last.z) > 0.02) {
