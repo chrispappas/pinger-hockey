@@ -1,21 +1,24 @@
-// @ts-nocheck
 // Synthesized and recorded sound effects.
 import { S } from '../store';
 import { L, state } from './level';
+import type { Floor } from './levels';
 import { CLIPS } from './renderer';
 
 // ---------- Audio (synthesized) ----------
-export let ac = null;
+export let ac: AudioContext | null = null;
 export const audio = () => {
   if (!ac) {
     try {
-      ac = new (window.AudioContext || window.webkitAudioContext)();
+      ac = new (
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+      )();
     } catch {}
   }
   if (ac?.state === 'suspended') ac.resume();
   return ac;
 };
-export function dullPing(vol) {
+export function dullPing(vol: number) {
   // back centre bar: lower, shorter, damped ring
   const a = audio();
   if (!a || S.muted.value) return;
@@ -27,7 +30,7 @@ export function dullPing(vol) {
     [720, 1, 0.35],
     [2.3 * 720, 0.4, 0.18],
     [4.1 * 720, 0.15, 0.08],
-  ].forEach(([f, amp, dur]) => {
+  ].forEach(([f, amp, dur]: number[]) => {
     const o = a.createOscillator(),
       g = a.createGain();
     o.type = 'sine';
@@ -42,7 +45,15 @@ export function dullPing(vol) {
   noise(0.05, 900, vol * 0.5);
 }
 // driveway misses: the puck sails off into the neighbourhood
-export function osc(type, f0, pts, dur, vol, filt) {
+/** Glide pts: [t, freq] pairs. filt: [freq, Q] bandpass stages. */
+export function osc(
+  type: OscillatorType,
+  f0: number,
+  pts: [number, number][],
+  dur: number,
+  vol: number,
+  filt?: [number, number][],
+) {
   // pts: [[t,freq],...] glide; vibrato via LFO
   const a = audio();
   if (!a || S.muted.value) return;
@@ -61,7 +72,7 @@ export function osc(type, f0, pts, dur, vol, filt) {
   g.gain.linearRampToValueAtTime(vol, t + 0.06);
   g.gain.setValueAtTime(vol, t + dur * 0.7);
   g.gain.exponentialRampToValueAtTime(1e-4, t + dur);
-  let node = o;
+  let node: AudioNode = o;
   (filt || []).forEach(([fq, q]) => {
     const b = a.createBiquadFilter();
     b.type = 'bandpass';
@@ -77,8 +88,9 @@ export function osc(type, f0, pts, dur, vol, filt) {
   lfo.stop(t + dur + 0.05);
 }
 // recorded clips (Pixabay, free use), decoded on first use; synth falls back until ready
-export const clipBuf = {};
-export function playClip(name, vol = 0.8) {
+export type ClipName = keyof typeof CLIPS;
+export const clipBuf: Partial<Record<ClipName, AudioBuffer | 'loading'>> = {};
+export function playClip(name: ClipName, vol = 0.8) {
   const a = audio();
   if (!a || S.muted.value) return false;
   if (!clipBuf[name]) {
@@ -95,14 +107,14 @@ export function playClip(name, vol = 0.8) {
   if (clipBuf[name] === 'loading') return false;
   const s = a.createBufferSource(),
     g = a.createGain();
-  s.buffer = clipBuf[name];
+  s.buffer = clipBuf[name] as AudioBuffer;
   g.gain.value = vol;
   s.connect(g).connect(a.destination);
   s.start();
   return true;
 }
 export function warmClips() {
-  for (const k of Object.keys(CLIPS)) if (!clipBuf[k]) playClip(k, 0);
+  for (const k of Object.keys(CLIPS) as ClipName[]) if (!clipBuf[k]) playClip(k, 0);
 }
 export const neighbourhood = {
   glass() {
@@ -168,7 +180,7 @@ export const neighbourhood = {
       [97, 0.6, 1.6],
       [151, 0.4, 1.2],
       [233, 0.25, 0.8],
-    ].forEach(([f, amp, dur]) => osc('sine', f, [], dur, amp * 0.6));
+    ].forEach(([f, amp, dur]: number[]) => osc('sine', f, [], dur, amp * 0.6));
     noise(1.2, 300, 0.35);
   },
   can() {
@@ -187,10 +199,10 @@ export function missReaction() {
     neighbourhood.glass();
     return;
   }
-  const pick = ['scream', 'cat', 'garage', 'can', null][Math.floor(Math.random() * 5)];
+  const pick = (['scream', 'cat', 'garage', 'can', null] as const)[Math.floor(Math.random() * 5)];
   if (pick) neighbourhood[pick]();
 }
-export function swish(vol) {
+export function swish(vol: number) {
   // soft airy brush: slow swell, gentle fade, highs only (no transient)
   const a = audio();
   if (!a || S.muted.value) return;
@@ -216,7 +228,7 @@ export function swish(vol) {
   s.start(t);
   s.stop(t + dur);
 }
-export function ping(vol, heavy = false) {
+export function ping(vol: number, heavy = false) {
   // metal post: inharmonic partials, long ring. heavy: the NHL net's thick steel pipe rings lower,
   // longer and fuller, with less of the bright top end
   const a = audio();
@@ -237,7 +249,7 @@ export function ping(vol, heavy = false) {
     [8.93 * f0, heavy ? 0.06 : 0.15, 0.25],
     [f0 * 1.004, 0.6, 1.5],
     ...(heavy ? [[0.5 * f0, 0.45, 1.2]] : []), // body of the heavier tube
-  ].forEach(([f, amp, dur]) => {
+  ].forEach(([f, amp, dur]: number[]) => {
     dur *= ring;
     const o = a.createOscillator(),
       g = a.createGain();
@@ -252,7 +264,7 @@ export function ping(vol, heavy = false) {
   });
   noise(0.03, heavy ? 3500 : 6000, vol * 0.6, 'highpass');
 }
-export function noise(dur, freq, vol, type = 'lowpass') {
+export function noise(dur: number, freq: number, vol: number, type: BiquadFilterType = 'lowpass') {
   const a = audio();
   if (!a || S.muted.value) return;
   const t = a.currentTime;
@@ -270,7 +282,7 @@ export function noise(dur, freq, vol, type = 'lowpass') {
   s.start(t);
 }
 // tarp stretched on a frame: a deep, hollow drum THUMP (pitch-dropping sine + body tone + muffled slap)
-export function drumThump(vol) {
+export function drumThump(vol: number) {
   const a = audio();
   if (!a || S.muted.value) return;
   const t = a.currentTime;
@@ -348,12 +360,12 @@ export function horn() {
 }
 export const sfx = {
   // a foam target bursting: a dull pop and a spray of crumbs (bigger target, deeper pop)
-  pop(r) {
+  pop(r: number) {
     drumThump(0.35 + r * 1.2);
     noise(0.09, 1800, 0.45, 'bandpass');
     noise(0.25, 5000, 0.12, 'highpass');
   },
-  shot(kind, v, slap) {
+  shot(kind: 'ball' | 'puck', v: number, slap: boolean) {
     noise(0.06, kind === 'puck' ? 2500 : 1200, 0.25 + v * 0.02);
     if (kind === 'puck') noise(0.02, 800, 0.5);
     if (slap) {
@@ -361,7 +373,7 @@ export const sfx = {
       noise(0.12, 220, 0.9);
     }
   },
-  surface(kind, floor, v) {
+  surface(kind: 'ball' | 'puck', floor: Floor, v: number) {
     if (v < 0.4) return;
     noise(
       kind === 'puck' ? 0.025 : 0.05,
@@ -369,12 +381,12 @@ export const sfx = {
       Math.min(0.6, v * 0.08),
     );
   },
-  thunk(v) {
+  thunk(v: number) {
     if (v < 0.3) return;
     noise(0.12, 180, Math.min(0.8, v * 0.09));
     noise(0.03, 900, Math.min(0.3, v * 0.03));
   },
-  net(v) {
+  net(v: number) {
     if (v < 0.3) return;
     swish(0.025 + 0.07 * Math.min(1, v / 20));
   }, // basketball swish
