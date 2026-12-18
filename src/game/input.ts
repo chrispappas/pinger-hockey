@@ -85,6 +85,9 @@ export const CHARGE_MS = 900; // hold this long for a full-power wrister
 // more than a mouse, and too small a value turned a phone hold into a tiny slapper wind-up
 export const CHARGE_MOVE = { mouse: 12, touch: 26 };
 export let moveTol = CHARGE_MOVE.mouse;
+// px a held wrister may be pulled back (a snapshot's load) before it turns into a slapper wind-up
+export const PULL_MARGIN = { mouse: 30, touch: 48 };
+export let pullMargin = PULL_MARGIN.mouse;
 export const charge = {
   on: false,
   wrist: false,
@@ -129,8 +132,11 @@ export function sample(e: PointerSample) {
         windup.done = true;
     }
     if (charge.on && Math.hypot(p.x - charge.at.x, p.y - charge.at.y) > moveTol) {
-      if (p.y - charge.at.y > Math.abs(p.x - charge.at.x)) {
-        // pulled back off the puck: a slapper. The hold doesn't count; the pull distance will
+      const back = p.y - charge.at.y;
+      if (back > Math.abs(p.x - charge.at.x) && back <= pullMargin) {
+        // a short pull-back is a snapshot's little load: the wrist charge keeps building
+      } else if (back > Math.abs(p.x - charge.at.x)) {
+        // pulled well back off the puck: a slapper. The hold doesn't count; the pull distance will
         Object.assign(charge, { on: false, wrist: false, pull: true, level: 0 });
         Object.assign(windup, { level: 0, top: charge.at.y, done: false });
         G.trailColor = '#ffd400';
@@ -150,7 +156,9 @@ cvs.addEventListener('pointerdown', (e) => {
   pts.length = 0;
   G.trailPts = [];
   G.trailColor = '#fff';
-  moveTol = e.pointerType === 'mouse' ? CHARGE_MOVE.mouse : CHARGE_MOVE.touch;
+  const mouse = e.pointerType === 'mouse';
+  moveTol = mouse ? CHARGE_MOVE.mouse : CHARGE_MOVE.touch;
+  pullMargin = mouse ? PULL_MARGIN.mouse : PULL_MARGIN.touch;
   charge.wrist = charge.on = charge.pull = false;
   charge.level = 0;
   Object.assign(windup, { level: 0, top: e.clientY, done: false });
