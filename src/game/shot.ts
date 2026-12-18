@@ -33,6 +33,20 @@ export const WRIST_MIN = 0.35;
 export const ERROR = { knee: 0.6, min: 0.01, max: 0.15, duff: 0.07 }; // duff: a miss this far off is a duff
 // a pull-back slapper's speed: this fraction of max with no wind-up, up to 1.35× at a full one
 export const PULL_MIN = 0.33;
+// saucer, the J (saucerJ, input.ts): a wrister held at least `hold` of the gauge, slid `out` × screen
+// height out sideways (right for a righty; forward no more than `flat` × the slide), then driven `stem`
+// × screen height forward, which aims it like a wrister. It floats up flat and spinning: the release
+// point sets the apex (metres, from the bottom of the shot guides to HIGH), the gauge where it comes
+// down (`dist`: a fraction of the way to the goal line, from no charge to full)
+export const SAUCER = {
+  hold: 0.15,
+  out: 0.035,
+  flat: 0.6,
+  stem: 0.03,
+  apex: [0.15, 0.9],
+  dist: [0.35, 1.45],
+  spin: 70,
+};
 export const MAGNUS = { ball: 2.4e-4, puck: 0 }; // lateral force per (rad/s · m/s)
 // Fly the shot forward (gravity + floor bounces, ignoring spin/iron) to see where it meets the
 // goal mouth. Returns the crossing point if it should go in (through a tutor hole if one is up).
@@ -96,6 +110,7 @@ export function shoot(g: Gesture) {
   const knee = (g.slap ? 80 : 70) / 2.23694,
     cap = (g.slap ? 110 : 90) / 2.23694;
   if (speed > knee) speed = knee + (cap - knee) * Math.tanh((speed - knee) / (cap - knee));
+  if (g.saucer) return saucer(g);
   // aim: left/right is the stroke's direction, extended from the contact point up to the net's
   // mid-height on screen and projected onto the goal plane. Height is how far the finger carried on
   // past contact: a short flick stays low, a long follow-through lifts it
@@ -213,6 +228,68 @@ export function shoot(g: Gesture) {
   state.shots++;
   if (L.id === 'rink') showRotatingAd();
   setClockSpeed(proj.velocity.length());
+  G.trPts = [];
+  hintShot();
+  updateStats();
+}
+/** A saucer: aimed along the push with its heel-side lean taken off, lofted over the clutter on an
+ *  arc whose apex grows with the push's length, landing low in the net. Slow, flat and spinning. */
+export function saucer(g: Gesture) {
+  const p = proj.position,
+    c = g.contact,
+    s0 = g.stem ?? c,
+    gl = goalLine();
+  // aimed along the J's forward drive (from where it turned forward to release), out from the puck:
+  // the sideways slide moves the finger, not the aim
+  const lean = Math.atan2(g.release.x - s0.x, Math.max(1, s0.y - g.release.y));
+  const mid = toScreen(0, L.goalH / 2, 0).y,
+    ax = c.x + Math.tan(lean) * Math.max(1, c.y - mid);
+  ray.setFromCamera(
+    new THREE.Vector2((ax / innerWidth) * 2 - 1, -(mid / innerHeight) * 2 + 1),
+    camera,
+  );
+  const hit = new THREE.Vector3();
+  if (!ray.ray.intersectPlane(goalPlane, hit)) hit.set(0, 0, 0);
+  hit.x = THREE.MathUtils.clamp(
+    hit.x + (Math.random() - 0.5) * 2 * ERROR.min * L.goalW,
+    -L.goalW * 2,
+    L.goalW * 2,
+  );
+  state.duffed = false;
+  // the arc: its apex from the release point (how far up the screen past the puck you let go, on
+  // the shot guides' scale), where it lands from the gauge (a fraction of the way to the goal line).
+  // Too little charge drops it short to slide in; too much carries it over
+  const rel = (c.y - g.release.y) / innerHeight,
+    apex = THREE.MathUtils.lerp(
+      SAUCER.apex[0],
+      SAUCER.apex[1],
+      THREE.MathUtils.clamp(rel / FOLLOW.high, 0, 1),
+    ),
+    rest = floorAt(p) + proj.restY,
+    vy = Math.sqrt(2 * 9.81 * Math.max(0.02, apex - p.y)),
+    t = vy / 9.81 + Math.sqrt((2 * Math.max(0, apex - rest)) / 9.81);
+  const dx = hit.x - p.x,
+    dz = gl - p.z,
+    d = Math.hypot(dx, dz),
+    vh = (d * THREE.MathUtils.lerp(SAUCER.dist[0], SAUCER.dist[1], g.charge)) / t;
+  proj.velocity.set((dx / d) * vh, vy, (dz / d) * vh);
+  proj.angularVelocity.set(0, 0, 0);
+  // flat and fast-spinning, the way a saucer holds its line
+  puck.spin = -HS() * SAUCER.spin;
+  puck.yaw = 0;
+  puck.phase = Math.random() * 6.28;
+  puck.wobble = 0.015;
+  const speed = Math.hypot(vh, vy);
+  state.shotSpeed = speed;
+  state.predict = predictShot();
+  state.shotType = 'saucer';
+  sfx.shot(proj.kind, speed, false);
+  state.phase = 'flying';
+  state.shotT = 0;
+  state.shotAt = performance.now();
+  state.shots++;
+  if (L.id === 'rink') showRotatingAd();
+  setClockSpeed(speed);
   G.trPts = [];
   hintShot();
   updateStats();

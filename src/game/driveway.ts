@@ -1,9 +1,9 @@
-// Driveway: clutter, shooting mat, garage.
+// Driveway: clutter, shooting mat, garage; and the sauce barrier (driveway and rink).
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { ctx2d } from './textures';
 import { G, type GameBody } from './shared';
-import { L, levelGroup, proj } from './level';
+import { L, addStatic, levelGroup, proj } from './level';
 import { M, world } from './physics';
 import { propBox } from './props';
 import { GARAGE_DOOR_W } from './rink';
@@ -89,6 +89,88 @@ export function buildDrivewayClutter() {
     body.prop = 'rubber';
     world.addBody(body);
   }
+}
+// ---------- Sauce barrier (driveway and rink option) ----------
+// A low net barrier across the front of the goal, a little wider than it: a long, skinny D lying on its
+// flat side, framed in the net's pipe with thick white netting. A puck along the ground dies in the
+// mesh, so you have to saucer over it.
+/** Peak height, how far it runs past each post, its distance in front of the goal line (metres), and
+ *  how squared-off the D's curve is (2 = an ellipse, higher = flatter top and tighter ends). */
+export const BARRIER = { h: 0.35, over: 0.3, z: 3.4, square: 4 };
+/** The D's curve: height at x, out to its half-width a. */
+export function barrierY(x: number, a: number) {
+  const n = BARRIER.square;
+  return BARRIER.h * Math.max(0, 1 - Math.abs(x / a) ** n) ** (1 / n);
+}
+export function buildBarrier() {
+  const r = 0.03, // the driveway net's pipe
+    a = L.goalW / 2 + BARRIER.over,
+    z = BARRIER.z,
+    pipe = new THREE.MeshStandardMaterial({ color: L.frame, metalness: 0.6, roughness: 0.25 });
+  // frame: the flat side along the ground, and the curve over the top from end to end
+  const N = 48,
+    top: THREE.Vector3[] = [];
+  for (let i = 0; i <= N; i++) {
+    const x = -a + (2 * a * i) / N;
+    top.push(new THREE.Vector3(x, Math.max(r, barrierY(x, a)), z));
+  }
+  const curve = new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(top), 96, r, 12),
+    pipe,
+  );
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 2 * a, 16), pipe);
+  base.rotation.z = Math.PI / 2;
+  base.position.set(0, r, z);
+  curve.castShadow = base.castShadow = true;
+  levelGroup.add(curve, base);
+  // netting: the D's outline filled with a coarse, thick mesh (UVs are metres: one cell per CELL)
+  // (the curve's ends sit on the base: the outline closes itself, no repeated corner points)
+  const shape = new THREE.Shape(top.map((p) => new THREE.Vector2(p.x, p.y)));
+  const tex = barrierNetTexture();
+  const net = new THREE.Mesh(
+    new THREE.ShapeGeometry(shape, 1),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      alphaMap: tex,
+      transparent: true,
+      side: THREE.DoubleSide,
+      roughness: 1,
+      depthWrite: false,
+    }),
+  );
+  net.position.z = z;
+  net.castShadow = true;
+  net.renderOrder = 2; // after the see-through asphalt, which would otherwise paint over it
+  levelGroup.add(net);
+  // collider: slabs following the curve, soft like the goal's net
+  const cols = 18,
+    w = a / cols,
+    t = 0.03;
+  for (let i = 0; i < cols; i++) {
+    const x = -a + w * (2 * i + 1),
+      h = Math.max(r * 2, barrierY(Math.abs(x) - w * 0.5, a)) + r;
+    addStatic(new CANNON.Box(new CANNON.Vec3(w, h / 2, t)), new CANNON.Vec3(x, h / 2, z), 'net');
+  }
+}
+let barrierTex: THREE.CanvasTexture | null = null;
+/** Thick white diamond mesh, one 6 cm cell per texture repeat (the netting's UVs are in metres). */
+export function barrierNetTexture() {
+  if (barrierTex) return barrierTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = ctx2d(c);
+  g.strokeStyle = '#fff';
+  g.lineWidth = 7;
+  g.beginPath();
+  g.moveTo(0, 0);
+  g.lineTo(64, 64);
+  g.moveTo(64, 0);
+  g.lineTo(0, 64);
+  g.stroke();
+  barrierTex = new THREE.CanvasTexture(c);
+  barrierTex.wrapS = barrierTex.wrapT = THREE.RepeatWrapping;
+  barrierTex.repeat.set(1 / 0.06, 1 / 0.06);
+  return barrierTex;
 }
 // ---------- Shooting mat (driveway) ----------
 // A slick plastic shooting pad under the puck, like the ones you lay on the driveway: it moves with

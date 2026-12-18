@@ -12,6 +12,7 @@ import {
   hasDino,
   hasNetChoice,
   hasProps,
+  hasBarrier,
   hasMat,
   hasTargetSize,
   hasTutor,
@@ -102,6 +103,7 @@ function SceneFlyout() {
     ['Dino', S.dinoOn, hasDino(id)],
     ['Clutter', S.propsOn, hasProps(id)],
     ['Mat', S.matOn, hasMat(id)],
+    ['Sauce Barrier', S.barrierOn, hasBarrier(id)],
     ['Targets', S.targetsOn, true],
   ];
   return (
@@ -547,6 +549,12 @@ function HelpOverlay() {
             <dd>
               Touch the puck and pull back to wind up: the further, the harder. Then swing forward
               through the puck.
+            </dd>
+            <dt>Saucer</dt>
+            <dd>
+              Hold, slide out sideways the way the green arrow points, then hook forward like a J.
+              The ring turns green once it's on. Your forward push aims it; a longer push lifts it
+              higher. It floats up flat over anything in the way and drops in low.
             </dd>
             <dt>Aim</dt>
             <dd>The direction of your flick aims left and right.</dd>

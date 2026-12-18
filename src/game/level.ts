@@ -5,7 +5,8 @@ import { LEVELS, type Level } from './levels';
 import { loadStats, S } from '../store';
 import { G, type GameBody } from './shared';
 import { buildBasementCorner, buildClutter, buildDino } from './basement';
-import { buildDrivewayClutter, buildGarage, buildMat } from './driveway';
+import { hasBarrier } from '../router';
+import { buildDrivewayClutter, buildGarage, buildBarrier, buildMat } from './driveway';
 import { AD } from './engine';
 import { buildPipeNet, buildStreetNet } from './nets';
 import { M, world, type MaterialName } from './physics';
@@ -29,7 +30,7 @@ export let ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>,
   projMesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>,
   levelGroup: THREE.Group,
   statics = [];
-export type ShotType = 'wrist' | 'curve' | 'slap';
+export type ShotType = 'wrist' | 'curve' | 'slap' | 'saucer';
 /** Session stats plus everything about the shot in progress (reset in resetProj). */
 export interface GameState {
   goals: number;
@@ -370,6 +371,7 @@ export function buildGoalAndProps() {
     if (propsOn) buildDrivewayClutter();
     if (S.matOn.value || AD) buildMat();
   }
+  if (hasBarrier(L.id) && S.barrierOn.value && !AD) buildBarrier();
   if (L.id !== 'basement' && S.tutorOn.value && !AD) buildTutor();
   buildTargets();
   buildSpeedClock();

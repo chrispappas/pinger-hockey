@@ -7,12 +7,14 @@ import { camHome, camTarget, syncProps } from './basement';
 import { MAT, clampToGarage, floorAt, onMat } from './driveway';
 import { AD } from './engine';
 import { resolve } from './hud';
-import { charge, chargeNow, drawTrail, toScreen, windup } from './input';
+import { charge, chargeNow, drawTrail, puckScreen, saucerArmed, toScreen, windup } from './input';
 import { L, gauge, proj, projMesh, ring, state } from './level';
 import { ROLL, STEP, world } from './physics';
 import { camera, renderer, scene } from './renderer';
 import { shotSettled, spot } from './spot';
+import { SAUCER } from './shot';
 import {
+  HS,
   BACKSWING,
   finger,
   restBlade,
@@ -64,7 +66,8 @@ export function isQuiet() {
     stickSwinging() ||
     G.trailPts.length ||
     G.trPts.length ||
-    chase.w > 0.001
+    chase.w > 0.001 ||
+    sideCam.w > 0.001
   )
     return false;
   if (stick && stick.cur.distanceToSquared(restBlade()) > 1e-8) return false;
@@ -244,6 +247,19 @@ export function tick() {
     base.addScaledVector(_cw, WINDUP_CAM.back * ws);
     base.y += WINDUP_CAM.up * ws;
   }
+  // saucer cam: step out to the blade's heel side and up, so the arc shows side-on instead of
+  // flattening into a straight line from behind
+  const wantSide =
+    followOn &&
+    state.shotType === 'saucer' &&
+    (state.phase === 'flying' || performance.now() - (state.doneAt || 0) < 900);
+  sideCam.w += ((wantSide ? 1 : 0) - sideCam.w) * (wantSide ? 0.06 : 0.04);
+  if (sideCam.w > 0.001) {
+    base.x += -HS() * SAUCER_CAM.side * sideCam.w;
+    base.y += SAUCER_CAM.up * sideCam.w;
+    look.y += SAUCER_CAM.lookUp * sideCam.w;
+    look.x += -HS() * SAUCER_CAM.side * SAUCER_CAM.lookSide * sideCam.w; // keep the net in frame
+  }
   // slapper chase cam: swoop in behind the puck and ride it to the net, then ease back
   // chase only slappers predicted to score; once it's past the line, hold on the spot it crossed
   const pr = state.predict,
@@ -283,7 +299,12 @@ export const GAUGE_SHAKE = 0.9,
 // blue rising through purple to red (RGB blend), full = a hotter red
 const _cold = new THREE.Color(0x1e78ff),
   _hot = new THREE.Color(0xff2020),
-  _max = new THREE.Color(0xff0a00);
+  _max = new THREE.Color(0xff0a00),
+  _saucer = new THREE.Color(0x22dd66);
+// the saucer cue: the gauge turns green and this label floats over the puck while one is armed
+let sauceEl: HTMLDivElement | null = null,
+  // ...and while a wrister is held, a faint arrow shows which way to slide out for one
+  heelEl: HTMLDivElement | null = null;
 export function updateGauge() {
   // the help overlay shows a demo: a fill that loops, holding full (and shaking) for a beat
   const lv = S.help.value
@@ -304,7 +325,11 @@ export function updateGauge() {
   }
   ring.scale.setScalar(sc);
   gauge.scale.setScalar(sc);
-  if (!gauge.visible) return;
+  if (!gauge.visible) {
+    sauceEl?.classList.remove('on');
+    heelEl?.classList.remove('on');
+    return;
+  }
   const u = gauge.userData as { r0: number; r1: number; fill: number };
   const fill = Math.round(lv * 96) / 96;
   if (fill !== u.fill) {
@@ -316,6 +341,36 @@ export function updateGauge() {
   }
   gauge.material.color.copy(_cold).lerp(_hot, Math.min(1, lv / GAUGE_SHAKE));
   if (lv >= 1) gauge.material.color.copy(_max);
+  const armed = G.activeId !== null && saucerArmed();
+  if (armed) gauge.material.color.copy(_saucer);
+  if (armed || sauceEl) {
+    if (!sauceEl) {
+      sauceEl = document.createElement('div');
+      sauceEl.id = 'saucer-cue';
+      sauceEl.textContent = 'SAUCER';
+      document.body.appendChild(sauceEl);
+    }
+    const ps = puckScreen();
+    sauceEl.style.left = `${ps.x}px`;
+    sauceEl.style.top = `${ps.y - GAUGE_PX - 30}px`;
+    sauceEl.classList.toggle('on', armed);
+  }
+  const holding = G.activeId !== null && charge.on && charge.wrist && lv >= SAUCER.hold;
+  if (holding || heelEl) {
+    if (!heelEl) {
+      heelEl = document.createElement('div');
+      heelEl.id = 'heel-arrow';
+      heelEl.innerHTML = '<span>↑</span><small>saucer</small>';
+      document.body.appendChild(heelEl);
+    }
+    const ps = puckScreen(),
+      a = HS() * (Math.PI / 2), // slide out this way, then hook forward (saucerJ)
+      d = GAUGE_PX + 34;
+    heelEl.style.left = `${ps.x + Math.sin(a) * d}px`;
+    heelEl.style.top = `${ps.y - Math.cos(a) * d}px`;
+    heelEl.style.setProperty('--rot', `${a}rad`);
+    heelEl.classList.toggle('on', holding);
+  }
   gauge.material.opacity = 0.95;
   gauge.position.copy(ring.position);
   gauge.position.y += 0.002;
@@ -332,4 +387,8 @@ export function updateGauge() {
 
 /** How far the camera eases back and up at a full slapper wind-up, metres. */
 export const WINDUP_CAM = { back: 0.9, up: 0.45 };
+/** How far the camera moves to the heel side and up for a saucer, metres; how far its gaze lifts
+ *  (metres) and follows it sideways (fraction of `side`). */
+export const SAUCER_CAM = { side: 1.4, up: 0.35, lookUp: 0.15, lookSide: 0.6 };
+export const sideCam = { w: 0 };
 export const _cw = new THREE.Vector3();
