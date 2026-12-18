@@ -1,5 +1,6 @@
 // Input: gesture tracking and the swipe trail.
 import * as THREE from 'three';
+import { S } from '../store';
 import { G } from './shared';
 import { ctx2d } from './textures';
 import { audio } from './audio';
@@ -369,6 +370,7 @@ export function drawTrail() {
   const now = performance.now();
   G.trailPts = G.trailPts.filter((p) => now - p.t < 450);
   tg.clearRect(0, 0, innerWidth, innerHeight);
+  trail.style.zIndex = S.help.value ? '56' : ''; // guide arcs above the help overlay
   if (state.phase === 'ready') {
     const ps = puckScreen();
     drawBounds(tg, ps.x, ps.y, G.activeId !== null);
