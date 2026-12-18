@@ -1,0 +1,294 @@
+// @ts-nocheck
+// Level build: scene setup for basement, driveway and rink.
+import * as THREE from 'three';
+import * as CANNON from 'cannon-es';
+import { LEVELS } from './levels';
+import { loadStats, S } from '../store';
+import { G } from './shared';
+import { buildBasementCorner, buildClutter, buildDino } from './basement';
+import { buildDrivewayClutter, buildGarage, buildMat } from './driveway';
+import { AD } from './engine';
+import { buildPipeNet, buildStreetNet } from './nets';
+import { M, world } from './physics';
+import { buildTutor } from './props';
+import { scene } from './renderer';
+import { buildRink, buildSpeedClock } from './rink';
+import { onCollide, placeSpot, spot, spotMax } from './spot';
+import { buildStick } from './stick';
+import { buildTargets } from './targets';
+import { floorTexture, netTexture } from './textures';
+
+// ---------- Level build ----------
+export let ring,
+  L,
+  groundBody,
+  proj,
+  projMesh,
+  levelGroup,
+  statics = [];
+export const state = {
+  ...loadStats(),
+  phase: 'ready',
+  shotT: 0,
+  scored: false,
+  hitPost: false,
+  crossed: false,
+};
+export const raw = new Map(); // per-body material name
+
+export function clearLevel() {
+  G.rotatingBoard = null;
+  G.speedClock = null;
+  if (levelGroup) scene.remove(levelGroup);
+  for (const b of world.bodies.slice()) world.removeBody(b);
+  statics = [];
+}
+export function addStatic(shape, pos, mat, quat) {
+  const b = new CANNON.Body({ mass: 0, material: M[mat] });
+  b.addShape(shape);
+  b.position.copy(pos);
+  if (quat) b.quaternion.copy(quat);
+  world.addBody(b);
+  raw.set(b, mat);
+  return b;
+}
+export function buildLevel(i) {
+  clearLevel();
+  L = LEVELS[i];
+  if (L.id === 'driveway' && S.nhlOn.value && !AD)
+    L = { ...L, net: 'nhl', goalW: 1.8288, goalH: 1.2192, goalD: 1.016 }; // NHL net option
+  document.getElementById('bg').style.background = L.bg;
+  S.level.value = i;
+  levelGroup = new THREE.Group();
+  scene.add(levelGroup);
+
+  // floor (the rink builds its own sheet of ice, lines and boards)
+  if (L.floor === 'ice') buildRink();
+  else buildFloor();
+  groundBody = addStatic(
+    new CANNON.Plane(),
+    new CANNON.Vec3(0, 0, 0),
+    L.floor,
+    new CANNON.Quaternion().setFromEuler(-Math.PI / 2, 0, 0),
+  );
+  buildGoalAndProps();
+}
+export function buildFloor() {
+  const tex = floorTexture(L.floor),
+    // basement: reaches the open side; elsewhere past the camera at the farthest spot, before it fades
+    size = L.id === 'basement' ? 22 : 2 * (spotMax() * 0.55 + 7);
+  tex.map.repeat.set(size / 3, size / 3);
+  tex.map.wrapS = tex.map.wrapT = THREE.RepeatWrapping;
+  const floor = new THREE.Mesh(
+    new THREE.CircleGeometry(size / 2, 96),
+    new THREE.MeshStandardMaterial({
+      map: tex.map,
+      // the round floor fades into the backdrop, except in the basement's closed room
+      ...(L.id === 'basement' ? {} : { alphaMap: tex.alphaMap, transparent: true }),
+      roughness: L.floor === 'carpet' ? 1 : 0.85,
+    }),
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.z = L.id === 'basement' ? L.dist * 0.45 : spotMax() * 0.45;
+  floor.receiveShadow = true;
+  levelGroup.add(floor);
+  if (L.floor === 'asphalt') {
+    // painted crease-ish line
+    const line = new THREE.Mesh(
+      new THREE.PlaneGeometry(L.goalW + 0.4, 0.05),
+      new THREE.MeshBasicMaterial({ color: 0xffd400 }),
+    );
+    line.rotation.x = -Math.PI / 2;
+    line.position.y = 0.001;
+    levelGroup.add(line);
+    // the round floor fades out at its edge, which let the backdrop glow through under the garage:
+    // solid asphalt under the back of the driveway, from the garage wall forward
+    const apron = tex.map.clone();
+    apron.needsUpdate = true;
+    apron.repeat.set(20 / 3, 6 / 3);
+    const back = new THREE.Mesh(
+      new THREE.PlaneGeometry(20, 6),
+      new THREE.MeshStandardMaterial({ map: apron, roughness: 0.85 }),
+    );
+    back.rotation.x = -Math.PI / 2;
+    back.position.set(0, -0.002, -L.goalD - 2.6 + 3 - 0.2);
+    back.receiveShadow = true;
+    levelGroup.add(back);
+  }
+}
+// goal frame & net, projectile, stick, props and camera for the current level
+export function buildGoalAndProps() {
+  // goal frame: posts + crossbar (metal), back/bottom tubing
+  const r = L.proj === 'ball' ? 0.018 : 0.03,
+    W = L.goalW,
+    H = L.goalH,
+    D = L.goalD;
+  const frameMat = new THREE.MeshStandardMaterial({
+    color: L.frame,
+    metalness: 0.6,
+    roughness: 0.25,
+  });
+  const tube = (len, pos, axis, base) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 24), frameMat);
+    m.position.copy(pos);
+    if (axis === 'x') m.rotation.z = Math.PI / 2;
+    if (axis === 'z') m.rotation.x = Math.PI / 2;
+    m.castShadow = true;
+    levelGroup.add(m);
+    const q = new CANNON.Quaternion();
+    if (axis === 'x') q.setFromEuler(0, 0, Math.PI / 2);
+    if (axis === 'z') q.setFromEuler(Math.PI / 2, 0, 0);
+    const b = addStatic(
+      new CANNON.Cylinder(r, r, len, 16),
+      new CANNON.Vec3(pos.x, pos.y, pos.z),
+      'metal',
+      q,
+    );
+    if (base) b.isBase = true;
+    else b.isFrame = true; // base tubing sits under the mesh: thunk, not ping
+  };
+  const nt = netTexture();
+  nt.repeat.set(W / 0.06, H / 0.06);
+  const netMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    alphaMap: nt,
+    transparent: true,
+    side: THREE.DoubleSide,
+    roughness: 1,
+    depthWrite: false,
+  });
+  G.netBack = null;
+  if (L.net === 'street') buildStreetNet();
+  else if (L.net === 'nhl')
+    buildPipeNet(); // NHL net saved for a later level
+  else {
+    tube(H, new THREE.Vector3(-W / 2, H / 2, 0), 'y');
+    tube(H, new THREE.Vector3(W / 2, H / 2, 0), 'y');
+    tube(W + 2 * r, new THREE.Vector3(0, H, 0), 'x');
+    tube(W, new THREE.Vector3(0, r, -D), 'x', 1);
+    tube(D, new THREE.Vector3(-W / 2, r, -D / 2), 'z', 1);
+    tube(D, new THREE.Vector3(W / 2, r, -D / 2), 'z', 1);
+    // back upright curve (simplified as angled bars from crossbar to back base)
+    for (const sx of [-1, 1]) {
+      const a = new THREE.Vector3((sx * W) / 2, H, 0),
+        b = new THREE.Vector3((sx * W) / 2, r, -D);
+      const len = a.distanceTo(b),
+        mid = a.clone().add(b).multiplyScalar(0.5);
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.7, r * 0.7, len, 16), frameMat);
+      m.position.copy(mid);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), a.clone().sub(b).normalize());
+      m.castShadow = true;
+      levelGroup.add(m);
+    }
+    const panel = (w, h, pos, rotY, rotX = 0) => {
+      const tx = nt.clone();
+      tx.repeat.set(w / 0.06, h / 0.06);
+      tx.needsUpdate = true;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), netMat.clone());
+      m.material.alphaMap = tx;
+      m.position.copy(pos);
+      m.rotation.set(rotX, rotY, 0);
+      m.castShadow = true;
+      levelGroup.add(m);
+    };
+    const slant = Math.hypot(H, D),
+      ang = Math.atan2(D, H);
+    panel(W, slant, new THREE.Vector3(0, H / 2, -D / 2), 0, ang); // back slanted
+    panel(D, H, new THREE.Vector3(-W / 2, H / 2, -D / 2), Math.PI / 2); // sides (approx)
+    panel(D, H, new THREE.Vector3(W / 2, H / 2, -D / 2), Math.PI / 2);
+    // physics net: thick boxes
+    const t = 0.05;
+    addStatic(
+      new CANNON.Box(new CANNON.Vec3(W / 2, slant / 2, t)),
+      new CANNON.Vec3(0, H / 2 + t * Math.sin(ang), -D / 2 - t * Math.cos(ang)),
+      'net',
+      new CANNON.Quaternion().setFromEuler(ang, 0, 0),
+    ).isNet = true; // top at crossbar, foot at back bar
+    for (const sx of [-1, 1])
+      addStatic(
+        new CANNON.Box(new CANNON.Vec3(t, H / 2, D / 2)),
+        new CANNON.Vec3(sx * (W / 2 + t), H / 2, -D / 2),
+        'net',
+      ).isNet = true;
+    addStatic(
+      new CANNON.Box(new CANNON.Vec3(W / 2, t, D / 2)),
+      new CANNON.Vec3(0, H + t + r, -D / 2),
+      'net',
+    ).isNet = true;
+  }
+
+  // projectile
+  const isBall = L.proj === 'ball';
+  const pr = isBall ? 0.032 : 0.038,
+    ph = 0.025;
+  proj = new CANNON.Body({
+    mass: isBall ? 0.035 : 0.17,
+    material: M[L.proj],
+    linearDamping: isBall ? 0.05 : 0.01,
+    angularDamping: isBall ? 0.3 : 0.2,
+  });
+  // Puck: cannon's cylinder-vs-plane contact catches edges and flips it, so the puck collides with
+  // iron/net as a sphere and its ice contact + attitude are handled in the puck postStep below.
+  proj.addShape(new CANNON.Sphere(isBall ? pr : 0.03));
+  if (!isBall) proj.collisionFilterMask = 1;
+  groundBody.collisionFilterGroup = 2;
+  proj.radius = pr;
+  proj.restY = isBall ? pr : ph / 2;
+  proj.kind = L.proj;
+  world.addBody(proj);
+  projMesh = isBall
+    ? new THREE.Mesh(
+        new THREE.SphereGeometry(pr, 32, 20),
+        new THREE.MeshStandardMaterial({ color: 0xff7a00, roughness: 0.55 }),
+      )
+    : new THREE.Mesh(
+        new THREE.CylinderGeometry(pr, pr, ph, 40),
+        new THREE.MeshStandardMaterial({ color: 0x0b0b0b, roughness: 0.92 }), // vulcanised rubber: matte black
+      );
+  projMesh.castShadow = true;
+  levelGroup.add(projMesh);
+  ring = new THREE.Mesh(
+    new THREE.RingGeometry(pr * 1.6, pr * 2.1, 48),
+    new THREE.MeshBasicMaterial({
+      color: L.id === 'rink' ? 0x205888 : 0xffffff, // white vanishes on the ice: Winterhawks navy there
+      transparent: true,
+      opacity: 0.6,
+      depthWrite: false,
+    }),
+  );
+  ring.rotation.x = -Math.PI / 2;
+  levelGroup.add(ring);
+  proj.addEventListener('collide', onCollide);
+  G.dino = null;
+  G.spareStick = null;
+  G.tutor = null;
+  G.garage = null;
+  G.mat = null;
+  buildStick();
+  // the dino and the loose props are options (the room itself always stays); the ad shows them all
+  const dinoOn = S.dinoOn.value || !!AD,
+    propsOn = S.propsOn.value || !!AD;
+  if (L.id === 'basement') {
+    buildBasementCorner();
+    if (dinoOn) buildDino();
+    if (propsOn) buildClutter();
+  } else if (L.id === 'driveway') {
+    buildGarage(-L.goalD - 2.6); // the house always stays; the tire leans on its wall
+    if (propsOn) buildDrivewayClutter();
+    if (S.matOn.value || AD) buildMat();
+  }
+  if (L.id !== 'basement' && S.tutorOn.value && !AD) buildTutor();
+  buildTargets();
+  buildSpeedClock();
+
+  // camera
+  const cz = L.dist + (isBall ? 1.4 : 2.2),
+    cy = isBall ? 0.9 : 1.45;
+  spot.r = Math.min(L.dist, spotMax());
+  spot.a = 0;
+  spot.bag = null;
+  spot.bag0 = true;
+  spot.cy = cy;
+  spot.back = cz - L.dist;
+  placeSpot();
+}

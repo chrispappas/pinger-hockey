@@ -1,0 +1,238 @@
+// @ts-nocheck
+// Shooting spot around the goal mouth.
+import * as THREE from 'three';
+import { S } from '../store';
+import { G } from './shared';
+import { drumThump, dullPing, neighbourhood, noise, ping, sfx } from './audio';
+import { camHome, camTarget, resetDino } from './basement';
+import { placeMat } from './driveway';
+import { flash } from './hud';
+import { L, groundBody, proj, raw, state } from './level';
+import { wake } from './loop';
+import { RINK_KEEP } from './physics';
+import { camera } from './renderer';
+import { resetClock } from './rink';
+import { netState, puck, tutorKill } from './shot';
+import { stickRest } from './stick';
+import { restockTargets } from './targets';
+
+// ---------- Shooting spot: on an arc around the bottom-middle of the goal mouth (origin) ----------
+// a = angle off straight-on (+ = shooter's right of centre), r = distance; moves every 5 shots
+// distance range per scene, m: no point-blank slappers (they could outrun the net's catch), and
+// room to back right out where the scene allows it
+export const SPOT_RANGE = { basement: [2.2, 4.5], driveway: [4, 10], rink: [4.5, 12] },
+  spotMin = () => (SPOT_RANGE[L.id] || [4, 10])[0],
+  SPOT_ANG = Math.PI / 6,
+  SPOT_STEP = Math.PI / 18,
+  spotMax = () => (SPOT_RANGE[L.id] || [4, 10])[1],
+  spot = { a: 0, r: 5, x: 0, z: 5, cy: 1.45, back: 2.2 };
+export const _sp2 = new THREE.Vector3(),
+  _sR = new THREE.Vector3();
+export function spotPt(v, x, y, z) {
+  const c = Math.cos(spot.a),
+    s = Math.sin(spot.a);
+  return v.set(x * c + z * s, y, -x * s + z * c);
+} // shooter frame -> world
+export function spotRight() {
+  return _sR.set(Math.cos(spot.a), 0, -Math.sin(spot.a));
+}
+export function placeSpot() {
+  spot.x = spot.r * Math.sin(spot.a);
+  spot.z = spot.r * Math.cos(spot.a);
+  spotPt(camHome, 0, spot.cy, spot.r + spot.back);
+  placeMat();
+  camera.position.copy(camHome);
+  frameCamera();
+  resetProj();
+  stickRest(true);
+  const deg = Math.round((spot.a * 180) / Math.PI);
+  S.spot.value = { deg, r: spot.r };
+}
+export function moveSpot() {
+  // angles (-30°..+30° in 10° steps; fewer in the basement) come from a shuffled bag: each visited once per cycle
+  // the basement's right wall runs past the camera: only up to +20° keeps the camera inside it
+  const n = Math.round(spot.a / SPOT_STEP),
+    m = Math.round(SPOT_ANG / SPOT_STEP),
+    [kLo, kHi] = L.id === 'basement' ? [-m, 2] : [-m, m];
+  if (!spot.bag?.length) {
+    const first = spot.bag0;
+    spot.bag0 = false;
+    spot.bag = [];
+    for (let k = kLo; k <= kHi; k++) if (!(first && k === n)) spot.bag.push(k); // the first cycle counts the starting angle
+    for (let i = spot.bag.length - 1; i > 0; i--) {
+      const j = (Math.random() * (i + 1)) | 0;
+      [spot.bag[i], spot.bag[j]] = [spot.bag[j], spot.bag[i]];
+    }
+    if (spot.bag[0] === n) {
+      const j = 1 + ((Math.random() * (spot.bag.length - 1)) | 0);
+      [spot.bag[0], spot.bag[j]] = [spot.bag[j], spot.bag[0]];
+    }
+  } // never stay put
+  spot.a = spot.bag.shift() * SPOT_STEP;
+  let r,
+    hi = spotMax();
+  do {
+    r = spotMin() + Math.random() * (hi - spotMin());
+  } while (Math.abs(r - spot.r) < 0.4);
+  spot.r = r;
+  placeSpot();
+}
+
+// Aim the camera so the puck sits ~28% above the bottom edge and the goal fits across.
+export function frameCamera() {
+  const asp = innerWidth / innerHeight;
+  camera.aspect = asp;
+  camera.fov = asp < 1 ? Math.min(70, 42 / Math.max(0.55, asp) ** 0.6) : 42;
+  camera.updateProjectionMatrix();
+  const P = spotPt(new THREE.Vector3(), 0, 0, spot.r);
+  let lo = -L.goalD,
+    hi = spot.r - 0.05;
+  for (let i = 0; i < 30; i++) {
+    // look-at z: nearer target tilts down, puck rises on screen
+    const z = (lo + hi) / 2;
+    spotPt(camTarget, 0, 0, z);
+    camera.position.copy(camHome);
+    camera.lookAt(camTarget);
+    camera.updateMatrixWorld();
+    const y = P.clone().project(camera).y;
+    if (y < -0.45) lo = z;
+    else hi = z;
+  }
+}
+export function resetProj() {
+  wake();
+  restockTargets();
+  proj.velocity.setZero();
+  proj.angularVelocity.setZero();
+  proj.quaternion.set(0, 0, 0, 1);
+  Object.assign(puck, { spin: 0, yaw: 0, wobble: 0, phase: 0 });
+  netState.in = false;
+  netState.z = proj.position.z;
+  proj.position.set(spot.x, proj.restY + 0.001, spot.z);
+  if (G.dino?.down) resetDino();
+  resetClock();
+  // a knocked-over spare stick stays down; it's stood back up when the level is rebuilt
+  Object.assign(state, {
+    impactAt: 0,
+    planeAt: 0,
+    planeX: 0,
+    planeY: 0,
+    predict: null,
+    hitTutor: false,
+    hitDino: false,
+    hitGarage: false,
+    hitTv: false,
+    hitTargets: 0,
+    noTarget: false,
+    dinoDown: false,
+    netInside: false,
+    phase: 'ready',
+    scored: false,
+    hitPost: false,
+    crossed: false,
+    lastNet: 0,
+  });
+}
+
+// settled 1.5 s after the first impact, or 1.5 s after crossing the goal-mouth plane untouched;
+// 4 s after the shot as a safety net (e.g. a dribbler that stops short)
+export const shotSettled = () => {
+  const now = performance.now(),
+    t = state.impactAt || state.planeAt;
+  return (t && now - t > 1500) || now - state.shotAt > 4000;
+};
+export const markImpact = () => {
+  if (state.phase !== 'ready' && !state.impactAt) state.impactAt = performance.now();
+};
+export function onCollide(e) {
+  const other = e.body,
+    v = Math.abs(e.contact.getImpactVelocityAlongNormal());
+  if (other !== groundBody) markImpact();
+  if (proj.kind === 'puck' && (other.isFrame || other.isNet)) {
+    puck.wobble = Math.min(0.5, puck.wobble + v * 0.04);
+    puck.spin *= -0.6 + Math.random() * 0.4;
+  }
+  if (other.isFrame) {
+    if (v > 0.3) {
+      // soft foam ball only rings the iron on a hard hit; below that it just knocks
+      const thr = proj.kind === 'ball' ? 4 : 0.8,
+        top = proj.kind === 'ball' ? 14 : 30;
+      if (v >= thr)
+        ping(0.12 + 0.88 * Math.min(1, (v - thr) / (top - thr)) ** 0.7, L.net === 'nhl');
+      else noise(0.05, proj.kind === 'ball' ? 600 : 1500, Math.min(0.5, v * 0.1)); // iron only counts for BAR DOWN / POST & IN (and the early miss) if it's touched before the net
+      const first = !state.netInside && !(netState.in && proj.position.z < -0.12);
+      if (first && !state.hitPost) {
+        state.ironY = proj.position.y;
+        state.postT = state.shotT;
+        state.postSoft = v < (proj.kind === 'ball' ? 7 : 12);
+      }
+      if (first) state.hitPost = true;
+      flash();
+    }
+  } else if (other.prop === 'garage') {
+    // the door booms on a real hit, just rattles on a dribbler
+    if (v > 3) {
+      if (!state.hitGarage) neighbourhood.garage();
+      state.hitGarage = true;
+    } else if (v > 0.3) noise(0.08, 500, Math.min(0.4, v * 0.1));
+  } else if (other.prop === 'tv') {
+    if (v > 0.3) {
+      state.hitTv = true;
+      const vol = Math.min(0.7, v * 0.06);
+      drumThump(vol * 0.5); // hollow plastic back
+      noise(0.05, 3200, vol, 'highpass'); // the glass panel's crack
+    }
+  } else if (other.prop === 'boards' || other.prop === 'glass') {
+    // never leave faster than RINK_KEEP of the speed it came in with (kick plate, glass, boards)
+    const keep = RINK_KEEP[raw.get(other)] ?? RINK_KEEP.boards;
+    if (!tutorKill.pending || keep < tutorKill.keep)
+      ((tutorKill.pre = proj.velocity.length()),
+        (tutorKill.keep = keep),
+        (tutorKill.pending = true));
+    // the end boards bang; the glass rattles with a higher crack on top
+    if (v > 0.3) {
+      const vol = Math.min(0.8, v * 0.04);
+      drumThump(vol);
+      if (other.prop === 'glass') noise(0.08, 2600, vol * 0.5, 'highpass');
+      else noise(0.05, 700, vol * 0.6);
+    }
+  } else if (other.prop) {
+    // clutter: plastic bin booms, wood and rubber knock dully, soft stuff barely makes a sound
+    if (v > 0.3) {
+      const vol = Math.min(0.6, v * 0.05);
+      if (other.prop === 'bin') drumThump(vol);
+      else if (other.prop === 'wood') noise(0.06, 900, vol);
+      else if (other.prop === 'soft') noise(0.04, 300, vol * 0.3);
+      else noise(0.07, 380, vol);
+    }
+  } else if (other.isNet) {
+    sfx.net(v);
+  } else if (other.isTutor) {
+    if (!tutorKill.pending)
+      ((tutorKill.pre = proj.velocity.length()),
+        (tutorKill.keep = 0.3),
+        (tutorKill.pending = true));
+    if (v > 0.3) {
+      state.hitTutor = true;
+      noise(0.07, 1400, Math.min(0.7, v * 0.05), 'bandpass');
+      noise(0.1, 160, Math.min(0.6, v * 0.04));
+    }
+  } else if (other.isSpine) {
+    if (v > 0.5) dullPing(0.15 + 0.85 * Math.min(1, v / 25));
+    else sfx.thunk(v);
+    if (!tutorKill.pending) {
+      tutorKill.pre = proj.velocity.length();
+      tutorKill.keep = 0.25;
+      tutorKill.pending = true;
+    }
+  } else if (other.isBase) {
+    sfx.thunk(v);
+    if (!tutorKill.pending) {
+      tutorKill.pre = proj.velocity.length();
+      tutorKill.keep = Math.random() < 0.05 ? 0.6 : 0.1;
+      tutorKill.pending = true;
+    }
+  } else if (other === groundBody) {
+    sfx.surface(proj.kind, L.floor, v);
+  }
+}

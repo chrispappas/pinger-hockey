@@ -15,11 +15,15 @@ All rights reserved (see LICENSE): never add open-source licence text.
 
 ## Layout
 
-- `src/game/engine.ts` (~4.7k lines, `// @ts-nocheck`) — the whole simulation: renderer, physics,
-  synthesized audio, nets, the three scenes, stick, targets, speed clock, input, game loop. Split by
-  `// ---------- Section ----------` banners; grep those to navigate. Tuning lives in UPPER_CASE
-  constants near their section (`STEP`, `SPOT_RANGE`, `TARGET_SIZES`, `TARGET_BREAK`, `PUCK_MU`,
-  `MAGNUS`, `TV_INCHES`, `RINK`, …). Prefer changing a constant over adding logic.
+- `src/game/engine.ts` — public API for the UI (`start`, `setLevel`, `rebuildLevel`, `rebuildStick`)
+  and `?ad` auto-play. The simulation (all `// @ts-nocheck`) is split into sibling modules:
+  `renderer`, `physics` (`STEP`, broadphase), `textures`, `audio`, `nets`, `level` (scene build),
+  `stick`, `props` (tutor, dino), `driveway`, `basement`, `rink`, `targets`, `spot`, `input`
+  (gestures), `shot` (flight, Magnus, net containment, `PUCK_MU`), `trail`, `hud` (result card,
+  hint), `loop`. Every top-level declaration is exported; import what you use from its module.
+  `let`s assigned from more than one module live on `G` in `shared.ts` (importers can't reassign
+  an ES binding) — put new cross-module mutable state there. Tuning lives in UPPER_CASE constants
+  near their section. Prefer changing a constant over adding logic.
 - `src/game/levels.ts` — scene data (basement, driveway, rink). `src/game/cards.ts` — result-card
   text; `pick()` never repeats the previous card.
 - `src/store.ts` — signals shared by engine and UI; `persisted()` backs settings in localStorage.

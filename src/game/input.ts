@@ -1,0 +1,230 @@
+// @ts-nocheck
+// Input: gesture tracking and the swipe trail.
+import * as THREE from 'three';
+import { G } from './shared';
+import { audio } from './audio';
+import { nudgeHint } from './hud';
+import { proj, state } from './level';
+import { wake } from './loop';
+import { camera, renderer, stage } from './renderer';
+import { shoot } from './shot';
+import { finger } from './stick';
+
+// ---------- Input: gesture tracking ----------
+// Samples every pointer position (incl. coalesced events), then reads the gesture on release:
+//  • contact  – an upward stroke must pass through the puck's hit zone
+//  • power    – peak finger speed around contact
+//  • aim      – release point projected onto the goal plane
+//  • spin     – how much the path bows sideways (curved swipe = sidespin)
+//  • slap     – a checkmark: quick down-stroke, sharp turn, fast up-stroke through the puck
+export const pts = [];
+G.activeId = null;
+export const cvs = renderer.domElement;
+cvs.style.touchAction = 'none';
+export const trail = document.createElement('canvas');
+// sized in CSS: the backing store is devicePixelRatio times bigger (sizeTrail), and without an
+// explicit CSS size it displayed at that size, so on phones the swipe path came out 2-3x too big
+// and offset from the finger
+trail.style.cssText =
+  'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:0.8';
+stage.appendChild(trail);
+export const tg = trail.getContext('2d');
+G.trailPts = [];
+G.trailColor = '#fff';
+export function sizeTrail() {
+  const d = Math.min(devicePixelRatio, 2);
+  trail.width = innerWidth * d;
+  trail.height = innerHeight * d;
+  tg.setTransform(d, 0, 0, d, 0, 0);
+}
+sizeTrail();
+addEventListener('resize', sizeTrail);
+
+export function puckScreen() {
+  const c = proj.position,
+    v = new THREE.Vector3(c.x, c.y, c.z).project(camera);
+  const e = new THREE.Vector3(c.x + proj.radius, c.y, c.z).project(camera);
+  const x = ((v.x + 1) / 2) * innerWidth,
+    y = ((1 - v.y) / 2) * innerHeight;
+  return { x, y, r: Math.max(44, Math.abs(((e.x - v.x) / 2) * innerWidth) * 3) };
+}
+export const toScreen = (x, y, z) => {
+  const v = new THREE.Vector3(x, y, z).project(camera);
+  return { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight };
+};
+export function segDist(a, b, p) {
+  const dx = b.x - a.x,
+    dy = b.y - a.y,
+    l = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l));
+  return Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y);
+}
+
+export let holdTimer;
+export function sample(e) {
+  finger.x = e.clientX;
+  finger.y = e.clientY;
+  finger.on = true;
+  const list = e.getCoalescedEvents?.() || [];
+  const evs = list.length ? list : [e];
+  for (const c of evs) {
+    const p = { x: c.clientX, y: c.clientY, t: c.timeStamp || performance.now() };
+    const q = pts[pts.length - 1];
+    if (q && p.t <= q.t) p.t = q.t + 0.5;
+    pts.push(p);
+    G.trailPts.push({ x: p.x, y: p.y, t: performance.now() });
+  }
+  if (pts.length > 400) pts.splice(0, pts.length - 400);
+}
+cvs.addEventListener('pointerdown', (e) => {
+  wake();
+  if (state.phase !== 'ready' || G.activeId !== null) return;
+  audio();
+  G.activeId = e.pointerId;
+  pts.length = 0;
+  G.trailPts = [];
+  G.trailColor = '#fff';
+  sample(e);
+  try {
+    cvs.setPointerCapture(e.pointerId);
+  } catch {}
+  clearTimeout(holdTimer);
+  holdTimer = setTimeout(() => finish(), 1500); // never get stuck
+});
+cvs.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== G.activeId) return;
+  wake();
+  sample(e);
+  if (G.trailColor === '#fff' && readGesture(true)?.slap) G.trailColor = '#ffd400';
+});
+cvs.addEventListener('pointerup', (e) => {
+  if (e.pointerId !== G.activeId) return;
+  sample(e);
+  finish();
+});
+cvs.addEventListener('pointercancel', (e) => {
+  if (e.pointerId === G.activeId) finish();
+});
+cvs.addEventListener('lostpointercapture', (e) => {
+  if (e.pointerId === G.activeId) finish();
+});
+
+export function finish() {
+  finger.on = false;
+  clearTimeout(holdTimer);
+  if (G.activeId === null) return;
+  G.activeId = null;
+  const g = readGesture(false);
+  if (g) shoot(g);
+  else nudgeHint();
+}
+
+export function readGesture(live) {
+  if (pts.length < 3) return null;
+  const ps = puckScreen(),
+    H = innerHeight;
+  // contact: first segment moving upward that passes through the hit zone
+  let ci = -1;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1],
+      b = pts[i];
+    if (b.y < a.y - 0.5 && segDist(a, b, ps) < ps.r) {
+      ci = i;
+      break;
+    }
+  }
+  if (ci < 0) return null;
+  // lowest point of the stroke leading into contact (start of the up-stroke)
+  let lo = ci;
+  for (let i = ci; i >= 0; i--) {
+    if (pts[i].y >= pts[lo].y) lo = i;
+    if (pts[lo].y - pts[i].y > 24) break;
+  }
+  // slap: a real down-stroke into that low point, quick, then a sharp turn upward
+  let slap = false,
+    charge = 0,
+    top = lo;
+  for (let i = lo; i >= 0; i--) {
+    if (pts[i].y < pts[top].y) top = i;
+    if (pts[lo].t - pts[i].t > 450) break;
+  }
+  const down = { x: pts[lo].x - pts[top].x, y: pts[lo].y - pts[top].y },
+    downLen = Math.hypot(down.x, down.y);
+  if (
+    down.y > Math.max(28, H * 0.035) &&
+    down.y > Math.abs(down.x) * 0.5 &&
+    pts[ci].t - pts[lo].t < 260
+  ) {
+    const end = pts[pts.length - 1],
+      up = { x: end.x - pts[lo].x, y: end.y - pts[lo].y },
+      upLen = Math.hypot(up.x, up.y);
+    const cos = (down.x * up.x + down.y * up.y) / (downLen * upLen || 1);
+    if (upLen > downLen * 0.8 && cos < -0.25) {
+      slap = true;
+      charge = Math.min(1, downLen / (H * 0.18));
+    }
+  }
+  if (live) return { slap };
+  // power: peak speed over ~40ms windows around contact
+  const t0 = pts[ci].t - 90,
+    t1 = pts[ci].t + 90;
+  let peak = 0;
+  for (let i = 0; i < pts.length; i++) {
+    if (pts[i].t < t0 || pts[i].t > t1) continue;
+    for (let j = i + 1; j < pts.length; j++) {
+      const dt = pts[j].t - pts[i].t;
+      if (dt < 35) continue;
+      peak = Math.max(
+        peak,
+        pts[i].y - pts[j].y > 0
+          ? (Math.hypot(pts[j].x - pts[i].x, pts[j].y - pts[i].y) / dt) * 1000
+          : 0,
+      );
+      break;
+    }
+  }
+  if (!peak) {
+    const a = pts[Math.max(0, ci - 1)],
+      b = pts[pts.length - 1];
+    peak = (Math.hypot(b.x - a.x, b.y - a.y) / Math.max(16, b.t - a.t)) * 1000;
+  }
+  // spin: sideways bow of the up-stroke relative to its chord
+  const A = pts[lo],
+    B = pts[pts.length - 1],
+    cx = B.x - A.x,
+    cy = B.y - A.y,
+    cl = Math.hypot(cx, cy) || 1;
+  let bow = 0;
+  for (let i = lo; i < pts.length; i++) {
+    const d = (cx * (pts[i].y - A.y) - cy * (pts[i].x - A.x)) / cl;
+    if (Math.abs(d) > Math.abs(bow)) bow = d;
+  }
+  bow = bow / cl;
+  if (Math.abs(bow) < 0.05 || cl < 40) bow = 0;
+  return { release: B, pxs: peak, bow: THREE.MathUtils.clamp(bow, -0.45, 0.45), slap, charge };
+}
+
+export const ray = new THREE.Raycaster(),
+  goalPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+export function drawTrail() {
+  const now = performance.now();
+  G.trailPts = G.trailPts.filter((p) => now - p.t < 450);
+  tg.clearRect(0, 0, innerWidth, innerHeight);
+  if (G.trailPts.length < 2) return;
+  // one solid colour, older segments thinner: drawn opaque and faded as a whole by the canvas's
+  // CSS opacity. Per-segment alpha stacked up where round caps overlap, which beaded the line into
+  // blobs on phones (they deliver many short coalesced segments)
+  tg.lineCap = 'round';
+  tg.lineJoin = 'round';
+  tg.strokeStyle = G.trailColor;
+  for (let i = 1; i < G.trailPts.length; i++) {
+    const a = G.trailPts[i - 1],
+      b = G.trailPts[i],
+      f = 1 - (now - b.t) / 450;
+    tg.lineWidth = 1 + f * 11;
+    tg.beginPath();
+    tg.moveTo(a.x, a.y);
+    tg.lineTo(b.x, b.y);
+    tg.stroke();
+  }
+}
