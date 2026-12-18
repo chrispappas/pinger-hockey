@@ -1,8 +1,8 @@
-// @ts-nocheck
 // Driveway: clutter, shooting mat, garage.
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
-import { G } from './shared';
+import { ctx2d } from './textures';
+import { G, type GameBody } from './shared';
 import { L, levelGroup, proj } from './level';
 import { M, world } from './physics';
 import { propBox } from './props';
@@ -38,7 +38,9 @@ export function buildDrivewayClutter() {
       wheel.position.set(x, 0.08, -d / 2 + 0.06);
       g.add(wheel);
     }
-    g.traverse((m) => m.isMesh && ((m.castShadow = true), (m.receiveShadow = true)));
+    g.traverse(
+      (m) => (m as THREE.Mesh).isMesh && ((m.castShadow = true), (m.receiveShadow = true)),
+    );
     g.position.set(W + 1.0, 0, -D - 0.5);
     g.rotation.y = -0.35;
     levelGroup.add(g);
@@ -68,7 +70,7 @@ export function buildDrivewayClutter() {
       tq = new THREE.Quaternion();
     tire.getWorldPosition(tp);
     tire.getWorldQuaternion(tq);
-    const body = new CANNON.Body({ mass: 0, material: M.plastic }),
+    const body: GameBody = new CANNON.Body({ mass: 0, material: M.plastic }),
       N = 16,
       seg = (R0 * 2 * Math.PI) / N / 2 + 0.01;
     for (let k = 0; k < N; k++) {
@@ -93,7 +95,7 @@ export function buildDrivewayClutter() {
 // the shooting spot (you'd carry it over). On it the puck slides with far less friction than on
 // asphalt, so the same swipe comes off the blade faster (MAT.speed).
 export const MAT = { w: 1.8, d: 1.1, mu: 0.12, roll: 0.2, friction: 0.08, speed: 1.15 };
-export let matTex = null;
+export let matTex: THREE.CanvasTexture | null = null;
 G.mat = null;
 export function matTexture() {
   if (matTex) return matTex;
@@ -101,7 +103,7 @@ export function matTexture() {
   const N = 512,
     c = document.createElement('canvas');
   c.width = c.height = N;
-  const g = c.getContext('2d');
+  const g = ctx2d(c);
   g.fillStyle = '#d9dcdf';
   g.fillRect(0, 0, N, N);
   const T = N / 6;
@@ -127,9 +129,10 @@ export function matTexture() {
     g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
     g.stroke();
   }
-  matTex = new THREE.CanvasTexture(c);
-  matTex.colorSpace = THREE.SRGBColorSpace;
-  matTex.anisotropy = 8;
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  matTex = t;
   return matTex;
 }
 export function buildMat() {
@@ -148,7 +151,7 @@ export function placeMat() {
   G.mat.rotation.y = spot.a;
 }
 /** Is a point on the shooting mat? (in the mat's own frame: it follows the spot's angle) */
-export function onMat(p) {
+export function onMat(p: { x: number; z: number }) {
   if (!G.mat) return false;
   const dx = p.x - G.mat.position.x,
     dz = p.z - G.mat.position.z,
@@ -177,7 +180,7 @@ export function clampToGarage() {
   p.z = face + r;
   if (v.z < 0) v.z = -v.z * 0.35;
 }
-export function buildGarage(z) {
+export function buildGarage(z: number) {
   const g = new THREE.Group(),
     wallW = 18, // wide and tall enough that a miss can't sail past or over it
     wallH = 5.4,
@@ -187,7 +190,7 @@ export function buildGarage(z) {
   const sc = document.createElement('canvas');
   sc.width = 256;
   sc.height = 256;
-  const sg = sc.getContext('2d');
+  const sg = ctx2d(sc);
   sg.fillStyle = '#c9c1b2';
   sg.fillRect(0, 0, 256, 256);
   for (let y = 0; y < 256; y += 32) {
@@ -230,7 +233,7 @@ export function buildGarage(z) {
   const dc = document.createElement('canvas');
   dc.width = 1024;
   dc.height = 448;
-  const dg = dc.getContext('2d');
+  const dg = ctx2d(dc);
   dg.fillStyle = '#f1f0ec';
   dg.fillRect(0, 0, 1024, 448);
   const rows = 4,
@@ -287,7 +290,7 @@ export function buildGarage(z) {
   );
   eave.position.set(0, wallH + 0.11, 0.05);
   g.add(eave);
-  g.traverse((m) => m.isMesh && ((m.castShadow = true), (m.receiveShadow = true)));
+  g.traverse((m) => (m as THREE.Mesh).isMesh && ((m.castShadow = true), (m.receiveShadow = true)));
   eave.castShadow = false; // its shadow falls past the shadow map's edge and shows as a clipped block
   g.position.set(0, 0, z);
   levelGroup.add(g);
@@ -309,7 +312,7 @@ export function buildGarage(z) {
     );
   propBox(g, doorW / 2, headH / 2, 0.5, 0, doorH + headH / 2, -0.5, 'tutor', 'wood');
 }
-export let recycleTex = null;
+export let recycleTex: THREE.CanvasTexture | null = null;
 export function recycleTexture() {
   // the three chasing arrows: a rounded triangle split into three bands, each starting mid-side,
   // folding round a corner and ending in an arrowhead that points at the next band
@@ -317,7 +320,7 @@ export function recycleTexture() {
   const S = 256,
     c = document.createElement('canvas');
   c.width = c.height = S;
-  const g = c.getContext('2d');
+  const g = ctx2d(c);
   const R = S * 0.36,
     cx = S / 2,
     cy = S * 0.56,
@@ -327,7 +330,7 @@ export function recycleTexture() {
     return [cx + Math.cos(a) * R, cy + Math.sin(a) * R];
   });
   // sample the rounded-triangle outline (clockwise) at even spacing
-  const raw = [];
+  const raw: [number, number][] = [];
   for (let k = 0; k < 3; k++) {
     const [ax, ay] = corners[k],
       [bx, by] = corners[(k + 1) % 3];
@@ -366,7 +369,7 @@ export function recycleTexture() {
   for (let k = 0; k < 3; k++) {
     const i0 = mid + Math.round((k * n) / 3) + gap,
       i1 = mid + Math.round(((k + 1) * n) / 3) - gap - head;
-    const P = (i) => raw[((i % n) + n) % n];
+    const P = (i: number) => raw[((i % n) + n) % n];
     g.beginPath();
     g.moveTo(...P(i0));
     for (let i = i0 + 1; i <= i1; i++) g.lineTo(...P(i));
@@ -383,8 +386,9 @@ export function recycleTexture() {
     g.closePath();
     g.fill();
   }
-  recycleTex = new THREE.CanvasTexture(c);
-  recycleTex.colorSpace = THREE.SRGBColorSpace;
-  recycleTex.anisotropy = 4;
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  recycleTex = t;
   return recycleTex;
 }
