@@ -81,7 +81,10 @@ export function segDist(
 // as the ring filling clockwise from the bottom. Moving off the touch point locks the charge in
 // and the rest of the stroke is the flick (its direction aims, its length sets height).
 export const CHARGE_MS = 900; // hold this long for a full-power wrister
-export const CHARGE_MOVE = 12; // px of drift that counts as starting the flick
+// px of drift that counts as starting the flick (or a pull-back): a resting fingertip wobbles
+// more than a mouse, and too small a value turned a phone hold into a tiny slapper wind-up
+export const CHARGE_MOVE = { mouse: 12, touch: 26 };
+export let moveTol = CHARGE_MOVE.mouse;
 export const charge = {
   on: false,
   wrist: false,
@@ -125,7 +128,7 @@ export function sample(e: PointerSample) {
       )
         windup.done = true;
     }
-    if (charge.on && Math.hypot(p.x - charge.at.x, p.y - charge.at.y) > CHARGE_MOVE) {
+    if (charge.on && Math.hypot(p.x - charge.at.x, p.y - charge.at.y) > moveTol) {
       if (p.y - charge.at.y > Math.abs(p.x - charge.at.x)) {
         // pulled back off the puck: a slapper. The hold doesn't count; the pull distance will
         Object.assign(charge, { on: false, wrist: false, pull: true, level: 0 });
@@ -147,6 +150,7 @@ cvs.addEventListener('pointerdown', (e) => {
   pts.length = 0;
   G.trailPts = [];
   G.trailColor = '#fff';
+  moveTol = e.pointerType === 'mouse' ? CHARGE_MOVE.mouse : CHARGE_MOVE.touch;
   charge.wrist = charge.on = charge.pull = false;
   charge.level = 0;
   Object.assign(windup, { level: 0, top: e.clientY, done: false });
