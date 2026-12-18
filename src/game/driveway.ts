@@ -91,19 +91,17 @@ export function buildDrivewayClutter() {
   }
 }
 // ---------- Log (driveway option) ----------
-// A log lying across the driveway in front of the net, wider than every shooting lane: a puck along
-// the ground thunks off it, so you have to saucer over it.
-/** Diameter (it stands 35 cm tall), length and how far in front of the goal line, metres. */
-export const LOG = { d: 0.35, len: 6, z: 2.0 };
+// A log lying across the driveway in front of the net, a little wider than the net: a puck along the
+// ground thunks off it, so you have to saucer over it.
+/** Diameter (it stands 35 cm tall), how far it sticks out past each post and how far in front of
+ *  the goal line, metres. */
+export const LOG = { d: 0.35, over: 0.3, z: 2.0 };
 export function buildLog() {
   const r = LOG.d / 2,
+    len = L.goalW + 2 * LOG.over,
     bark = new THREE.MeshStandardMaterial({ map: barkTexture(), roughness: 0.9 }),
     end = new THREE.MeshStandardMaterial({ map: logEndTexture(), roughness: 0.8 });
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.94, LOG.len, 28, 1), [
-    bark,
-    end,
-    end,
-  ]);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.94, len, 28, 1), [bark, end, end]);
   m.rotation.z = Math.PI / 2;
   m.rotation.x = 0.05; // not laid perfectly square
   m.position.set(0, r, LOG.z);
@@ -111,7 +109,7 @@ export function buildLog() {
   levelGroup.add(m);
   const q = new CANNON.Quaternion().setFromEuler(0.05, 0, Math.PI / 2);
   addStatic(
-    new CANNON.Cylinder(r, r * 0.94, LOG.len, 20),
+    new CANNON.Cylinder(r, r * 0.94, len, 20),
     new CANNON.Vec3(0, r, LOG.z),
     'plastic',
     q,
