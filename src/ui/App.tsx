@@ -553,8 +553,8 @@ function HelpOverlay() {
             <dt>Saucer</dt>
             <dd>
               Hold, slide out sideways the way the green arrow points, then hook forward like a J.
-              The ring turns green once it's on. Your forward push aims it; a longer push lifts it
-              higher. It floats up flat over anything in the way and drops in low.
+              The ring turns green once it's on. Your forward push aims it, where you let go sets
+              how high it floats, and the gauge sets how far it carries before it drops.
             </dd>
             <dt>Aim</dt>
             <dd>The direction of your flick aims left and right.</dd>
