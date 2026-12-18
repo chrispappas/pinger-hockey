@@ -6,7 +6,8 @@ import stickUrl from '../assets/hockey_stick.glb?url';
 import { S } from '../store';
 import { buildSpareStick } from './basement';
 import { AD } from './engine';
-import { L, levelGroup, proj } from './level';
+import { floorAt } from './driveway';
+import { L, levelGroup, proj, state } from './level';
 import { wake } from './loop';
 import { camera } from './renderer';
 import { charge, chargeNow } from './input';
@@ -26,6 +27,9 @@ export interface Stick {
   hands: THREE.Vector3;
   /** Bend uniform of the in-hand stick's material (see withBend). */
   flexU: { value: number };
+  /** Points along the blade's bottom edge, in bladeObj's local space: the lowest is kept on the floor. */
+  bladePts: THREE.Vector3[];
+  bladeObj: THREE.Object3D;
 }
 export type Skin = 'wood' | 'carbon' | 'composite';
 export let stick: Stick | null = null;
@@ -160,7 +164,17 @@ export function buildStick() {
   hosel.position.set(0, bh * 0.6, 0);
   g.add(heel, toe, hosel);
   levelGroup.add(g);
-  stick = { g, shaftPivot, s, bl, cur: new THREE.Vector3(), hands: new THREE.Vector3(), flexU };
+  stick = {
+    g,
+    shaftPivot,
+    s,
+    bl,
+    cur: new THREE.Vector3(),
+    hands: new THREE.Vector3(),
+    flexU,
+    bladePts: [0, 0.3, 0.6, 0.85, 1].map((f) => new THREE.Vector3(bl * f, 0, -bl * 0.04 * f)),
+    bladeObj: g,
+  };
   stickRest(true);
 }
 export const _sx = new THREE.Vector3(),
@@ -226,8 +240,20 @@ export function withBend(mat: THREE.Material, flexU: { value: number }, y0: numb
   const key = mat.customProgramCacheKey.bind(mat);
   mat.customProgramCacheKey = () => key() + '|bend' + y0.toFixed(3) + y1.toFixed(3);
 }
+/** Every vertex along the bottom of the model's blade (model units: blade at y≈0), toe tip included. */
+export function bladeBottom(geo: THREE.BufferGeometry) {
+  const p = geo.attributes.position,
+    out: THREE.Vector3[] = [];
+  for (let i = 0; i < p.count; i++)
+    if (p.getY(i) < 0.02) out.push(new THREE.Vector3().fromBufferAttribute(p, i));
+  return out;
+}
+// the visible floor under the puck when it was last at rest (the driveway mat is raised a few mm)
+export let floorY = 0;
+export const _bp = new THREE.Vector3();
 export function restBlade() {
-  return spotPt(_st, -HS() * stick!.bl * 0.55, 0, spot.r + proj.radius + 0.01);
+  // a touch behind the puck: blade face just off its back edge
+  return spotPt(_st, -HS() * stick!.bl * 0.55, 0, spot.r + proj.radius + 0.003);
 } // just behind the puck's spot
 export function stickRest(snap?: boolean) {
   if (stick && snap) stick.cur.copy(restBlade());
@@ -281,6 +307,8 @@ export function updateStick() {
       .normalize(),
     0.06 * s * fx,
   );
+  // ...and drops, flattening the lie so the toe presses into the floor
+  bottom.y -= 0.12 * s * Math.max(0, fx);
   const h = top
     .copy(stick.cur)
     .addScaledVector(_sy.copy(bottom).sub(stick.cur).normalize(), restLen);
@@ -296,6 +324,13 @@ export function updateStick() {
   stick.g.quaternion.setFromRotationMatrix(_sm);
   stick.g.position.copy(heel);
   if (stick.shaftPivot) stick.shaftPivot.scale.y = len;
+  // sit the blade's lowest point right on the floor (pressed on, never through it), plus any lift
+  if (state.phase === 'ready') floorY = floorAt(proj.position);
+  stick.g.updateMatrixWorld(true);
+  let minY = Infinity;
+  for (const q of stick.bladePts)
+    minY = Math.min(minY, _bp.copy(q).applyMatrix4(stick.bladeObj.matrixWorld).y);
+  if (minY < Infinity) stick.g.position.y += floorY + 0.001 + Math.max(0, heel.y - rest.y) - minY;
 }
 
 export let miniGeo: THREE.BufferGeometry | null = null;
@@ -443,6 +478,8 @@ export function buildModelStick() {
     cur: new THREE.Vector3(),
     hands: new THREE.Vector3(),
     flexU,
+    bladePts: bladeBottom(geo),
+    bladeObj: mesh,
   };
   stickRest(true);
 }

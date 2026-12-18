@@ -317,7 +317,9 @@ export function buildGoalAndProps() {
   ring = new THREE.Mesh(
     new THREE.RingGeometry(pr * 1.6, pr * 2.1, 48),
     new THREE.MeshBasicMaterial({
-      color: L.id === 'rink' ? 0x205888 : 0xffffff, // white vanishes on the ice: Winterhawks navy there
+      // white vanished on the ice and the driveway's white mat: Winterhawks navy on the rink, bright
+      // blue elsewhere
+      color: L.id === 'rink' ? 0x205888 : 0x2f8cff,
       transparent: true,
       opacity: 0.6,
       depthWrite: false,

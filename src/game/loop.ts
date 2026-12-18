@@ -4,7 +4,7 @@ import type * as CANNON from 'cannon-es';
 import { S } from '../store';
 import { G } from './shared';
 import { camHome, camTarget, syncProps } from './basement';
-import { MAT, clampToGarage, onMat } from './driveway';
+import { MAT, clampToGarage, floorAt, onMat } from './driveway';
 import { AD } from './engine';
 import { resolve } from './hud';
 import { charge, chargeNow, drawTrail, toScreen, windup } from './input';
@@ -208,8 +208,8 @@ export function tick() {
   projMesh.position.copy(p);
   projMesh.quaternion.copy(proj.quaternion);
   ring.visible = state.phase === 'ready' && !AD?.bare;
-  // sit on whatever the puck rests on (the driveway mat is raised): its underside, plus a hair
-  ring.position.set(p.x, Math.max(0, p.y - proj.restY) + 0.003, p.z);
+  // sit on the visible floor under the puck (the driveway mat is raised), plus a hair
+  ring.position.set(p.x, floorAt(p) + 0.003, p.z);
   ring.material.opacity = 0.35 + 0.3 * Math.sin(performance.now() / 250);
   updateGauge();
   // camera holds still 1.5 s after the shot's first impact
@@ -259,12 +259,13 @@ export function tick() {
 }
 
 // Wrist-shot charge gauge: an arc over the ring filling clockwise (seen from the shooter) from the
-// bottom; white → orange → red, and from GAUGE_SHAKE on the ring trembles like it can barely hold it
+// bottom; blue → red, and from GAUGE_SHAKE on the ring trembles like it can barely hold it
 export const GAUGE_SHAKE = 0.9,
   GAUGE_PX = 64;
-const _white = new THREE.Color(0xffffff),
-  _hot = new THREE.Color(0xff8a00),
-  _max = new THREE.Color(0xff2a10);
+// blue rising through purple to red (RGB blend), full = a hotter red
+const _cold = new THREE.Color(0x1e78ff),
+  _hot = new THREE.Color(0xff2020),
+  _max = new THREE.Color(0xff0a00);
 export function updateGauge() {
   const lv = charge.wrist ? chargeNow() : G.activeId !== null ? windup.level : 0;
   gauge.visible = ring.visible && lv > 0;
@@ -288,7 +289,7 @@ export function updateGauge() {
     gauge.geometry.dispose();
     gauge.geometry = new THREE.RingGeometry(u.r0, u.r1, 64, 1, (3 * Math.PI) / 2 - len, len);
   }
-  gauge.material.color.copy(_white).lerp(_hot, Math.min(1, lv / GAUGE_SHAKE));
+  gauge.material.color.copy(_cold).lerp(_hot, Math.min(1, lv / GAUGE_SHAKE));
   if (lv >= 1) gauge.material.color.copy(_max);
   gauge.material.opacity = 0.95;
   gauge.position.copy(ring.position);
