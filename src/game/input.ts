@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { G } from './shared';
 import { ctx2d } from './textures';
 import { audio } from './audio';
-import { nudgeHint } from './hud';
+import { nudgeHint, showShotTag } from './hud';
 import { proj, state } from './level';
 import { wake } from './loop';
 import { camera, renderer, stage } from './renderer';
@@ -93,6 +93,8 @@ export const charge = {
   wrist: false,
   /** Touched the puck, then pulled back: a slapper whose wind-up is the pull distance. */
   pull: false,
+  /** A held wrister given a short pull-back (within the margin): a snapshot. */
+  snap: false,
   start: 0,
   level: 0,
   at: { x: 0, y: 0, t: 0 },
@@ -103,7 +105,7 @@ export const WINDUP_FULL = 0.198; // down-stroke, as a fraction of screen height
 export const chargeNow = () =>
   charge.on ? Math.min(1, (performance.now() - charge.start) / CHARGE_MS) : charge.level;
 export function beginCharge(p: Pt, start = performance.now()) {
-  Object.assign(charge, { on: true, wrist: true, start, level: 0, at: p });
+  Object.assign(charge, { on: true, wrist: true, snap: false, start, level: 0, at: p });
 }
 
 export let holdTimer: ReturnType<typeof setTimeout> | undefined;
@@ -135,6 +137,7 @@ export function sample(e: PointerSample) {
       const back = p.y - charge.at.y;
       if (back > Math.abs(p.x - charge.at.x) && back <= pullMargin) {
         // a short pull-back is a snapshot's little load: the wrist charge keeps building
+        charge.snap = true;
       } else if (back > Math.abs(p.x - charge.at.x)) {
         // pulled well back off the puck: a slapper. The hold doesn't count; the pull distance will
         Object.assign(charge, { on: false, wrist: false, pull: true, level: 0 });
@@ -214,7 +217,9 @@ export function finish() {
   if (g) {
     const full = g as Gesture; // readGesture(false) always returns the full gesture
     releaseFlex(full.slap, full.charge);
+    const ps = puckScreen();
     shoot(full);
+    showShotTag(full, ps.x, ps.y + ps.r * 0.6);
   } else nudgeHint();
 }
 
@@ -233,6 +238,8 @@ export interface Gesture {
   slap: boolean;
   /** A pull-back slapper: power is the wind-up distance (charge), not swipe speed. */
   pull: boolean;
+  /** A wrister loaded with a short pull-back. */
+  snap: boolean;
   /** Slapper wind-up, or wrister hold, 0..1. */
   charge: number;
 }
@@ -251,6 +258,7 @@ export function readGesture(live: boolean) {
       bow: bowOf(0),
       slap: false,
       pull: false,
+      snap: charge.snap,
       charge: charge.level,
     };
   }
@@ -334,6 +342,7 @@ export function readGesture(live: boolean) {
     bow: bowOf(lo),
     slap,
     pull: charge.pull,
+    snap: false,
     charge: wound,
   };
 }

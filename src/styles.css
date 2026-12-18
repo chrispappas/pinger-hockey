@@ -547,3 +547,38 @@ body.ad #app,
 body.ad #hint {
   display: none !important;
 }
+
+/* shot tag under the puck after a shot (showShotTag) */
+#shot-tag {
+  position: fixed;
+  transform: translate(-50%, 6px) scale(0.9);
+  pointer-events: none;
+  z-index: 40;
+  white-space: nowrap;
+  font:
+    800 17px Archivo,
+    sans-serif;
+  letter-spacing: 0.04em;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.62);
+  padding: 5px 11px;
+  border-radius: 999px;
+  opacity: 0;
+  transition:
+    opacity 0.3s,
+    transform 0.3s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+#shot-tag.on {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+#shot-tag span {
+  color: #ffd400;
+  margin-left: 4px;
+}
+#shot-tag.big b {
+  color: #ff4a2a;
+}
+body.ad #shot-tag {
+  display: none;
+}
