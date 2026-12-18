@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { ctx2d } from './textures';
 import { G, type GameBody } from './shared';
-import { L, levelGroup, proj } from './level';
+import { L, addStatic, levelGroup, proj } from './level';
 import { M, world } from './physics';
 import { propBox } from './props';
 import { GARAGE_DOOR_W } from './rink';
@@ -89,6 +89,88 @@ export function buildDrivewayClutter() {
     body.prop = 'rubber';
     world.addBody(body);
   }
+}
+// ---------- Log (driveway option) ----------
+// A log lying across the driveway in front of the net, wider than every shooting lane: a puck along
+// the ground thunks off it, so you have to saucer over it.
+/** Diameter (it stands 35 cm tall), length and how far in front of the goal line, metres. */
+export const LOG = { d: 0.35, len: 6, z: 2.0 };
+export function buildLog() {
+  const r = LOG.d / 2,
+    bark = new THREE.MeshStandardMaterial({ map: barkTexture(), roughness: 0.9 }),
+    end = new THREE.MeshStandardMaterial({ map: logEndTexture(), roughness: 0.8 });
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.94, LOG.len, 28, 1), [
+    bark,
+    end,
+    end,
+  ]);
+  m.rotation.z = Math.PI / 2;
+  m.rotation.x = 0.05; // not laid perfectly square
+  m.position.set(0, r, LOG.z);
+  m.castShadow = m.receiveShadow = true;
+  levelGroup.add(m);
+  const q = new CANNON.Quaternion().setFromEuler(0.05, 0, Math.PI / 2);
+  addStatic(
+    new CANNON.Cylinder(r, r * 0.94, LOG.len, 20),
+    new CANNON.Vec3(0, r, LOG.z),
+    'plastic',
+    q,
+  ).prop = 'wood';
+}
+let barkTex: THREE.CanvasTexture | null = null,
+  endTex: THREE.CanvasTexture | null = null;
+/** Bark: dark furrows running along the log over a grey-brown base. */
+export function barkTexture() {
+  if (barkTex) return barkTex;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const g = ctx2d(c);
+  g.fillStyle = '#9a7a58';
+  g.fillRect(0, 0, 256, 512);
+  for (let i = 0; i < 140; i++) {
+    const x = Math.random() * 256,
+      w = 2 + Math.random() * 6;
+    g.fillStyle = `rgba(${45 + Math.random() * 30},${32 + Math.random() * 20},18,${0.3 + Math.random() * 0.35})`;
+    g.fillRect(x, 0, w, 512);
+  }
+  for (let i = 0; i < 260; i++) {
+    g.fillStyle = `rgba(190,165,130,${Math.random() * 0.3})`;
+    g.fillRect(
+      Math.random() * 256,
+      Math.random() * 512,
+      3 + Math.random() * 8,
+      2 + Math.random() * 30,
+    );
+  }
+  barkTex = new THREE.CanvasTexture(c);
+  barkTex.colorSpace = THREE.SRGBColorSpace;
+  barkTex.wrapS = barkTex.wrapT = THREE.RepeatWrapping;
+  barkTex.repeat.set(3, 4);
+  return barkTex;
+}
+/** The sawn end: pale wood with growth rings and a bark rim. */
+export function logEndTexture() {
+  if (endTex) return endTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = ctx2d(c);
+  g.fillStyle = '#4a3523';
+  g.fillRect(0, 0, 256, 256);
+  g.fillStyle = '#d8b582';
+  g.beginPath();
+  g.arc(128, 128, 112, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = 'rgba(140,95,50,0.55)';
+  for (let rr = 8; rr < 110; rr += 6 + Math.random() * 6) {
+    g.lineWidth = 1 + Math.random() * 1.5;
+    g.beginPath();
+    g.arc(128 + Math.random() * 3, 128 + Math.random() * 3, rr, 0, Math.PI * 2);
+    g.stroke();
+  }
+  endTex = new THREE.CanvasTexture(c);
+  endTex.colorSpace = THREE.SRGBColorSpace;
+  return endTex;
 }
 // ---------- Shooting mat (driveway) ----------
 // A slick plastic shooting pad under the puck, like the ones you lay on the driveway: it moves with

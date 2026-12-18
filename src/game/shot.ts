@@ -34,16 +34,17 @@ export const ERROR = { knee: 0.6, min: 0.01, max: 0.15, duff: 0.07 }; // duff: a
 // a pull-back slapper's speed: this fraction of max with no wind-up, up to 1.35× at a full one
 export const PULL_MIN = 0.33;
 // saucer, the J (saucerJ, input.ts): a wrister held at least `hold` of the gauge, slid `out` × screen
-// height out sideways (right for a righty) (forward no more than `flat` × the slide), then driven `stem` × screen height
-// forward, which aims it like a wrister. It floats up flat and spinning to an apex (metres, from a
-// short to a long drive), then drops in `land` × net height, low in the mouth
+// height out sideways (right for a righty; forward no more than `flat` × the slide), then driven `stem`
+// × screen height forward, which aims it like a wrister. It floats up flat and spinning: the release
+// point sets the apex (metres, from the bottom of the shot guides to HIGH), the gauge where it comes
+// down (`dist`: a fraction of the way to the goal line, from no charge to full)
 export const SAUCER = {
   hold: 0.15,
   out: 0.035,
   flat: 0.6,
   stem: 0.03,
-  apex: [0.22, 0.75],
-  land: 0.12,
+  apex: [0.15, 0.9],
+  dist: [0.35, 1.45],
   spin: 70,
 };
 export const MAGNUS = { ball: 2.4e-4, puck: 0 }; // lateral force per (rad/s · m/s)
@@ -255,21 +256,22 @@ export function saucer(g: Gesture) {
     L.goalW * 2,
   );
   state.duffed = false;
-  // apex from the push's length, landing low at the goal line: up at vy, down from the apex
-  const follow = Math.hypot(g.release.x - s0.x, g.release.y - s0.y) / innerHeight,
+  // the arc: its apex from the release point (how far up the screen past the puck you let go, on
+  // the shot guides' scale), where it lands from the gauge (a fraction of the way to the goal line).
+  // Too little charge drops it short to slide in; too much carries it over
+  const rel = (c.y - g.release.y) / innerHeight,
     apex = THREE.MathUtils.lerp(
       SAUCER.apex[0],
       SAUCER.apex[1],
-      THREE.MathUtils.clamp(follow / FOLLOW.high, 0, 1),
+      THREE.MathUtils.clamp(rel / FOLLOW.high, 0, 1),
     ),
-    land = SAUCER.land * L.goalH,
-    y0 = p.y,
-    vy = Math.sqrt(2 * 9.81 * Math.max(0.02, apex - y0)),
-    t = vy / 9.81 + Math.sqrt((2 * Math.max(0, apex - land)) / 9.81);
+    rest = floorAt(p) + proj.restY,
+    vy = Math.sqrt(2 * 9.81 * Math.max(0.02, apex - p.y)),
+    t = vy / 9.81 + Math.sqrt((2 * Math.max(0, apex - rest)) / 9.81);
   const dx = hit.x - p.x,
     dz = gl - p.z,
     d = Math.hypot(dx, dz),
-    vh = d / t;
+    vh = (d * THREE.MathUtils.lerp(SAUCER.dist[0], SAUCER.dist[1], g.charge)) / t;
   proj.velocity.set((dx / d) * vh, vy, (dz / d) * vh);
   proj.angularVelocity.set(0, 0, 0);
   // flat and fast-spinning, the way a saucer holds its line
