@@ -3,7 +3,7 @@ import { rebuildLevel, setLevel } from './game/engine';
 import { S, type SceneId } from './store';
 
 // URLs: / (welcome), /basement?dino=on|off&props=on|off,
-// /driveway?net=driveway|nhl&tutor=on|off&props=on|off&mat=on|off&log=on|off, /rink?tutor=on|off;
+// /driveway?net=driveway|nhl&tutor=on|off&props=on|off&mat=on|off&barrier=on|off, /rink?tutor=on|off;
 // every scene also takes targets=on|off and size=s|m|l for them.
 // Query params override the saved options; the saved options fill in what the URL leaves out.
 
@@ -13,7 +13,7 @@ export const hasTutor = (id: SceneId) => id !== 'basement';
 export const hasDino = (id: SceneId) => id === 'basement';
 export const hasProps = (id: SceneId) => id !== 'rink';
 export const hasMat = (id: SceneId) => id === 'driveway';
-export const hasLog = (id: SceneId) => id === 'driveway';
+export const hasBarrier = (id: SceneId) => id === 'driveway';
 /** every scene offers the target size choice */
 export const hasTargetSize = (_id: SceneId) => true;
 const onOff = (v: boolean) => (v ? 'on' : 'off');
@@ -32,7 +32,7 @@ export function sceneUrl(id: SceneId) {
   if (hasDino(id)) q.set('dino', onOff(S.dinoOn.value));
   if (hasProps(id)) q.set('props', onOff(S.propsOn.value));
   if (hasMat(id)) q.set('mat', onOff(S.matOn.value));
-  if (hasLog(id)) q.set('log', onOff(S.logOn.value));
+  if (hasBarrier(id)) q.set('barrier', onOff(S.barrierOn.value));
   q.set('targets', onOff(S.targetsOn.value));
   if (hasTargetSize(id)) q.set('size', S.targetSize.value.toLowerCase());
   const qs = q.toString();
@@ -49,7 +49,7 @@ function readQuery() {
     ['dino', S.dinoOn],
     ['props', S.propsOn],
     ['mat', S.matOn],
-    ['log', S.logOn],
+    ['barrier', S.barrierOn],
     ['targets', S.targetsOn],
   ] as const) {
     const v = q.get(k);

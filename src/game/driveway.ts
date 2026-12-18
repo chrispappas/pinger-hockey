@@ -90,85 +90,87 @@ export function buildDrivewayClutter() {
     world.addBody(body);
   }
 }
-// ---------- Log (driveway option) ----------
-// A log lying across the driveway in front of the net, a little wider than the net: a puck along the
-// ground thunks off it, so you have to saucer over it.
-/** Diameter (it stands 35 cm tall), how far it sticks out past each post and how far in front of
- *  the goal line, metres. */
-export const LOG = { d: 0.35, over: 0.3, z: 2.0 };
-export function buildLog() {
-  const r = LOG.d / 2,
-    len = L.goalW + 2 * LOG.over,
-    bark = new THREE.MeshStandardMaterial({ map: barkTexture(), roughness: 0.9 }),
-    end = new THREE.MeshStandardMaterial({ map: logEndTexture(), roughness: 0.8 });
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.94, len, 28, 1), [bark, end, end]);
-  m.rotation.z = Math.PI / 2;
-  m.rotation.x = 0.05; // not laid perfectly square
-  m.position.set(0, r, LOG.z);
-  m.castShadow = m.receiveShadow = true;
-  levelGroup.add(m);
-  const q = new CANNON.Quaternion().setFromEuler(0.05, 0, Math.PI / 2);
-  addStatic(
-    new CANNON.Cylinder(r, r * 0.94, len, 20),
-    new CANNON.Vec3(0, r, LOG.z),
-    'plastic',
-    q,
-  ).prop = 'wood';
+// ---------- Barrier (driveway option) ----------
+// A low net barrier across the front of the goal, a little wider than it: a long, skinny D lying on its
+// flat side, framed in the net's pipe with thick white netting. A puck along the ground dies in the
+// mesh, so you have to saucer over it.
+/** Peak height, how far it runs past each post, its distance in front of the goal line (metres), and
+ *  how squared-off the D's curve is (2 = an ellipse, higher = flatter top and tighter ends). */
+export const BARRIER = { h: 0.35, over: 0.3, z: 2.8, square: 4 };
+/** The D's curve: height at x, out to its half-width a. */
+export function barrierY(x: number, a: number) {
+  const n = BARRIER.square;
+  return BARRIER.h * Math.max(0, 1 - Math.abs(x / a) ** n) ** (1 / n);
 }
-let barkTex: THREE.CanvasTexture | null = null,
-  endTex: THREE.CanvasTexture | null = null;
-/** Bark: dark furrows running along the log over a grey-brown base. */
-export function barkTexture() {
-  if (barkTex) return barkTex;
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 512;
-  const g = ctx2d(c);
-  g.fillStyle = '#9a7a58';
-  g.fillRect(0, 0, 256, 512);
-  for (let i = 0; i < 140; i++) {
-    const x = Math.random() * 256,
-      w = 2 + Math.random() * 6;
-    g.fillStyle = `rgba(${45 + Math.random() * 30},${32 + Math.random() * 20},18,${0.3 + Math.random() * 0.35})`;
-    g.fillRect(x, 0, w, 512);
+export function buildBarrier() {
+  const r = 0.03, // the driveway net's pipe
+    a = L.goalW / 2 + BARRIER.over,
+    z = BARRIER.z,
+    pipe = new THREE.MeshStandardMaterial({ color: L.frame, metalness: 0.6, roughness: 0.25 });
+  // frame: the flat side along the ground, and the curve over the top from end to end
+  const N = 48,
+    top: THREE.Vector3[] = [];
+  for (let i = 0; i <= N; i++) {
+    const x = -a + (2 * a * i) / N;
+    top.push(new THREE.Vector3(x, Math.max(r, barrierY(x, a)), z));
   }
-  for (let i = 0; i < 260; i++) {
-    g.fillStyle = `rgba(190,165,130,${Math.random() * 0.3})`;
-    g.fillRect(
-      Math.random() * 256,
-      Math.random() * 512,
-      3 + Math.random() * 8,
-      2 + Math.random() * 30,
-    );
+  const curve = new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(top), 96, r, 12),
+    pipe,
+  );
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 2 * a, 16), pipe);
+  base.rotation.z = Math.PI / 2;
+  base.position.set(0, r, z);
+  curve.castShadow = base.castShadow = true;
+  levelGroup.add(curve, base);
+  // netting: the D's outline filled with a coarse, thick mesh (UVs are metres: one cell per CELL)
+  // (the curve's ends sit on the base: the outline closes itself, no repeated corner points)
+  const shape = new THREE.Shape(top.map((p) => new THREE.Vector2(p.x, p.y)));
+  const tex = barrierNetTexture();
+  const net = new THREE.Mesh(
+    new THREE.ShapeGeometry(shape, 1),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      alphaMap: tex,
+      transparent: true,
+      side: THREE.DoubleSide,
+      roughness: 1,
+      depthWrite: false,
+    }),
+  );
+  net.position.z = z;
+  net.castShadow = true;
+  net.renderOrder = 2; // after the see-through asphalt, which would otherwise paint over it
+  levelGroup.add(net);
+  // collider: slabs following the curve, soft like the goal's net
+  const cols = 18,
+    w = a / cols,
+    t = 0.03;
+  for (let i = 0; i < cols; i++) {
+    const x = -a + w * (2 * i + 1),
+      h = Math.max(r * 2, barrierY(Math.abs(x) - w * 0.5, a)) + r;
+    addStatic(new CANNON.Box(new CANNON.Vec3(w, h / 2, t)), new CANNON.Vec3(x, h / 2, z), 'net');
   }
-  barkTex = new THREE.CanvasTexture(c);
-  barkTex.colorSpace = THREE.SRGBColorSpace;
-  barkTex.wrapS = barkTex.wrapT = THREE.RepeatWrapping;
-  barkTex.repeat.set(3, 4);
-  return barkTex;
 }
-/** The sawn end: pale wood with growth rings and a bark rim. */
-export function logEndTexture() {
-  if (endTex) return endTex;
+let barrierTex: THREE.CanvasTexture | null = null;
+/** Thick white diamond mesh, one 6 cm cell per texture repeat (the netting's UVs are in metres). */
+export function barrierNetTexture() {
+  if (barrierTex) return barrierTex;
   const c = document.createElement('canvas');
-  c.width = c.height = 256;
+  c.width = c.height = 64;
   const g = ctx2d(c);
-  g.fillStyle = '#4a3523';
-  g.fillRect(0, 0, 256, 256);
-  g.fillStyle = '#d8b582';
+  g.strokeStyle = '#fff';
+  g.lineWidth = 7;
   g.beginPath();
-  g.arc(128, 128, 112, 0, Math.PI * 2);
-  g.fill();
-  g.strokeStyle = 'rgba(140,95,50,0.55)';
-  for (let rr = 8; rr < 110; rr += 6 + Math.random() * 6) {
-    g.lineWidth = 1 + Math.random() * 1.5;
-    g.beginPath();
-    g.arc(128 + Math.random() * 3, 128 + Math.random() * 3, rr, 0, Math.PI * 2);
-    g.stroke();
-  }
-  endTex = new THREE.CanvasTexture(c);
-  endTex.colorSpace = THREE.SRGBColorSpace;
-  return endTex;
+  g.moveTo(0, 0);
+  g.lineTo(64, 64);
+  g.moveTo(64, 0);
+  g.lineTo(0, 64);
+  g.stroke();
+  barrierTex = new THREE.CanvasTexture(c);
+  barrierTex.wrapS = barrierTex.wrapT = THREE.RepeatWrapping;
+  barrierTex.repeat.set(1 / 0.06, 1 / 0.06);
+  return barrierTex;
 }
 // ---------- Shooting mat (driveway) ----------
 // A slick plastic shooting pad under the puck, like the ones you lay on the driveway: it moves with

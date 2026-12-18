@@ -12,7 +12,7 @@ import {
   hasDino,
   hasNetChoice,
   hasProps,
-  hasLog,
+  hasBarrier,
   hasMat,
   hasTargetSize,
   hasTutor,
@@ -103,7 +103,7 @@ function SceneFlyout() {
     ['Dino', S.dinoOn, hasDino(id)],
     ['Clutter', S.propsOn, hasProps(id)],
     ['Mat', S.matOn, hasMat(id)],
-    ['Log', S.logOn, hasLog(id)],
+    ['Barrier', S.barrierOn, hasBarrier(id)],
     ['Targets', S.targetsOn, true],
   ];
   return (
