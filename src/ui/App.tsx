@@ -103,7 +103,7 @@ function SceneFlyout() {
     ['Dino', S.dinoOn, hasDino(id)],
     ['Clutter', S.propsOn, hasProps(id)],
     ['Mat', S.matOn, hasMat(id)],
-    ['Barrier', S.barrierOn, hasBarrier(id)],
+    ['Sauce Barrier', S.barrierOn, hasBarrier(id)],
     ['Targets', S.targetsOn, true],
   ];
   return (
