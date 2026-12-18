@@ -129,10 +129,23 @@ export function finish() {
   if (G.activeId === null) return;
   G.activeId = null;
   const g = readGesture(false);
-  if (g) shoot(g);
+  if (g)
+    shoot(g as Gesture); // readGesture(false) always returns the full gesture
   else nudgeHint();
 }
 
+/** A finished swipe as shoot() reads it. */
+export interface Gesture {
+  /** Release point, px. */
+  release: Pt;
+  /** Peak finger speed around contact, px/s. */
+  pxs: number;
+  /** Sideways bow of the path (curve), clamped to ±0.45. */
+  bow: number;
+  slap: boolean;
+  /** Slapper wind-up, 0..1. */
+  charge: number;
+}
 export function readGesture(live: boolean) {
   if (pts.length < 3) return null;
   const ps = puckScreen(),

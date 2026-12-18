@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Shot flight: prediction, shoot, Magnus, tutor board, net containment, puck.
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
@@ -14,6 +13,9 @@ import { setClockSpeed, showRotatingAd } from './rink';
 import { markImpact } from './spot';
 import { HS, stick } from './stick';
 import { targets } from './targets';
+import type { Gesture } from './input';
+
+type Vec3 = { x: number; y: number; z: number };
 
 export const MAGNUS = { ball: 2.4e-4, puck: 0 }; // lateral force per (rad/s · m/s)
 // Fly the shot forward (gravity + floor bounces, ignoring spin/iron) to see where it meets the
@@ -39,7 +41,7 @@ export function predictShot() {
     }
     if (tz !== null && pz >= tz && p.z < tz) {
       if (Math.abs(p.x) < L.goalW / 2 && p.y < L.goalH)
-        tutorOk = G.tutor.holes.some(
+        tutorOk = G.tutor!.holes.some(
           (h) =>
             (h.oL || p.x >= h.x - h.w / 2 + r) &&
             (h.oR || p.x <= h.x + h.w / 2 - r) &&
@@ -55,7 +57,7 @@ export function predictShot() {
   }
   return null;
 }
-export function shoot(g) {
+export function shoot(g: Gesture) {
   warmClips();
   const isBall = proj.kind === 'ball';
   // the same swipe comes off the blade faster on levels with a speedScale (fresh ice is quick)
@@ -174,7 +176,7 @@ export function shoot(g) {
   if (L.id === 'rink') showRotatingAd();
   setClockSpeed(proj.velocity.length());
   G.trPts = [];
-  document.getElementById('hint').style.opacity = 0;
+  document.getElementById('hint')!.style.opacity = '0';
   updateStats();
 }
 // Magnus force (ball) and gyroscopic flatness (spinning puck), applied every physics substep
@@ -191,7 +193,7 @@ world.addEventListener('preStep', () => {
 // Tutor board, swept analytically every substep (no tunnelling, exact holes).
 // Clean through a hole = goes on to the net. Overlapping a hole's edge or the board = bounce,
 // keeping only 30% of the incoming speed (edges deflect a little sideways, like soft iron).
-export let tutPrev = null;
+export let tutPrev: Vec3 | null = null;
 // with the tutor up, a shot only counts once it's through the board
 export const goalLine = () => (G.tutor ? G.tutor.Z + G.tutor.T : 0); // board face: anything bounced is clamped well in front of it
 world.addEventListener('postStep', () => {
@@ -272,7 +274,7 @@ world.addEventListener('postStep', () => {
 // Net containment: once the shot enters the mouth, keep it inside the cage (no tunnelling
 // through the mesh on hard shots); the mesh soaks up nearly all the energy.
 export const netState = { in: false, z: 0, e: 0.2, k: 0.85 };
-export let outPrev = null; // last step's position, for the outside-of-the-net sweep
+export let outPrev: Vec3 | null = null; // last step's position, for the outside-of-the-net sweep
 world.addEventListener('postStep', () => {
   if (!proj || state.phase === 'ready') return void (outPrev = null);
   const p = proj.position,
@@ -297,7 +299,7 @@ world.addEventListener('postStep', () => {
     netState.e = hung ? 0.06 : 0.2 + Math.random() * 0.2;
     netState.k = hung ? 0.5 : 0.85;
   }
-  const backZ = (x, y) =>
+  const backZ = (x: number, y: number) =>
     G.netBack ? G.netBack(x, y) : -D * (1 - Math.min(1, Math.max(0, y) / H)); // back mesh
   // from outside (a miss coming back off the house, the boards or a wall): the mesh's outer faces
   // are walls too. Swept from the last step, so a fast rebound can't slip through the thin boxes.
