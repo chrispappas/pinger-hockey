@@ -295,13 +295,14 @@ export function saucer(g: Gesture) {
   hintShot();
   updateStats();
 }
-/** LOB: the locker room's throw. Speed (m/s) from no charge to full; launch angle (degrees above
- *  level) from releasing at the low guide to the high one; how far the flick's lean turns it; and air
- *  drag is per toss (locker.ts TOSS): the light tape ball slows most, so a high lob drops in best. */
-export const LOB = { speed: [2.6, 7], angle: [12, 62], yaw: 0.9 };
-/** A tape ball tossed: the gauge sets how hard (so how far), where you let go between the shot
- *  guides how high (a flat toss at the low guide, a lob at the high one), and the flick's lean on
- *  screen turns it left or right of straight at the room's middle. */
+/** LOB: the locker room's toss. Speed (m/s) from no charge to full: up to about what an average
+ *  person throws a baseball (~50 mph), the gauge squared so the slow end has room for gentle lobs;
+ *  launch angle (degrees above level) from releasing at the low guide to the high one; and how far
+ *  the flick's lean turns it. Air drag is per toss (locker.ts TOSS). */
+export const LOB = { speed: [2.6, 22], angle: [12, 62], yaw: 0.9 };
+/** A toss: hold on the ball to charge (input.ts TOSS_CHARGE_MS; no slapper, no saucer), then flick.
+ *  The gauge sets how hard, where you let go between the shot guides how high (a flat toss at the
+ *  low guide, a lob at the high one), and the flick's lean on screen turns it left or right. */
 export function lob(g: Gesture) {
   const p = proj.position,
     c = g.contact,
@@ -310,7 +311,7 @@ export function lob(g: Gesture) {
     rel = (c.y - g.release.y) / innerHeight,
     up = THREE.MathUtils.clamp((rel - FOLLOW.low) / (FOLLOW.high - FOLLOW.low), 0, 1),
     angle = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(LOB.angle[0], LOB.angle[1], up)),
-    speed = THREE.MathUtils.lerp(LOB.speed[0], LOB.speed[1], g.charge),
+    speed = THREE.MathUtils.lerp(LOB.speed[0], LOB.speed[1], g.charge ** 2),
     vh = speed * Math.cos(angle),
     vy = speed * Math.sin(angle);
   proj.velocity.set(Math.sin(yaw) * vh, vy, Math.cos(yaw) * vh);

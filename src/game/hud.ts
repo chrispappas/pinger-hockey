@@ -16,6 +16,7 @@ export function shotName(g: {
   charge: number;
   saucer?: boolean;
 }) {
+  if (L.throw) return g.charge < 0.35 ? 'SOFT TOSS' : g.charge < 0.85 ? 'TOSS' : 'FASTBALL';
   if (g.saucer) return 'SAUCER';
   if (!g.slap) return g.snap ? 'SNAP SHOT' : 'WRIST SHOT';
   if (g.charge <= 0.8) return 'SLAP SHOT';
