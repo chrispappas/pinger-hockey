@@ -1,22 +1,24 @@
-// Dev-only tuning: a vertical two-handle slider on the right edge that sets how short a flick's
-// follow-through must be to go low and how long to go high (FOLLOW, fractions of screen height).
-// Shown on the dev server, Cloudflare preview builds or with ?tune; values persist in localStorage.
-// Also draws the two bounds as arcs around the puck: a flick ending inside the inner one stays on
-// the ice, one ending past the outer one goes top shelf.
+// Shot guides (a player setting, S.guidesOn): a vertical two-handle slider on the right edge that
+// sets how short a flick's follow-through must be to stay low and how long to go high (FOLLOW,
+// fractions of screen height; persisted), and the two bounds drawn as arcs around the puck. Both
+// fade to GUIDE_FADE while a shot is being swiped.
+import { effect } from '@preact/signals';
+import { S } from '../store';
 import { wake } from './loop';
 import { stage } from './renderer';
 import { FOLLOW } from './shot';
 
 export const TUNE_MAX = 0.8; // top of the track, as a fraction of screen height
 export const TUNE_KEY = 'pinger.follow2';
-export const TUNE =
-  import.meta.env.DEV ||
-  (!!import.meta.env.CF_PAGES_BRANCH && import.meta.env.CF_PAGES_BRANCH !== 'main') ||
-  new URLSearchParams(location.search).has('tune');
+export const GUIDE_FADE = 0.5;
+let box: HTMLDivElement | null = null;
 /** Arcs at the low and high follow-through lengths around the puck (called from drawTrail). */
-export function drawBounds(g: CanvasRenderingContext2D, x: number, y: number) {
-  if (!TUNE) return;
+export function drawBounds(g: CanvasRenderingContext2D, x: number, y: number, swiping: boolean) {
+  const a = swiping ? GUIDE_FADE : 1;
+  if (box) box.style.opacity = String(a);
+  if (!S.guidesOn.value) return;
   g.save();
+  g.globalAlpha = a;
   g.lineWidth = 3;
   g.setLineDash([10, 6]);
   g.shadowColor = '#000a';
@@ -37,17 +39,21 @@ export function drawBounds(g: CanvasRenderingContext2D, x: number, y: number) {
   g.restore();
 }
 export function mountTune() {
-  if (!TUNE) return;
   try {
     Object.assign(FOLLOW, JSON.parse(localStorage.getItem(TUNE_KEY) ?? '{}'));
   } catch {}
-  const box = document.createElement('div');
-  box.style.cssText =
+  box = document.createElement('div');
+  const el = box;
+  el.style.cssText =
     'position:fixed;right:14px;top:20%;height:60%;width:44px;z-index:50;touch-action:none;' +
-    'font:11px system-ui;color:#fff;user-select:none';
-  box.innerHTML =
+    'font:11px system-ui;color:#fff;user-select:none;transition:opacity .2s';
+  el.innerHTML =
     '<div style="position:absolute;left:20px;top:0;bottom:0;width:4px;background:#fff6;border-radius:2px"></div>';
-  stage.appendChild(box);
+  stage.appendChild(el);
+  effect(() => {
+    el.style.display = S.guidesOn.value ? '' : 'none';
+    wake();
+  });
   const knob = (key: 'high' | 'low', label: string, color: string) => {
     const k = document.createElement('div');
     k.style.cssText =
@@ -65,7 +71,7 @@ export function mountTune() {
     });
     k.addEventListener('pointermove', (e) => {
       if (!k.hasPointerCapture(e.pointerId)) return;
-      const r = box.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
       let v = (1 - (e.clientY - r.top) / r.height) * TUNE_MAX;
       v = Math.max(0, Math.min(TUNE_MAX, v));
       // the low handle stays below the high one
@@ -76,7 +82,7 @@ export function mountTune() {
       wake();
     });
     place();
-    box.appendChild(k);
+    el.appendChild(k);
   };
   knob('high', 'H', '#7cf');
   knob('low', 'L', '#fc7');

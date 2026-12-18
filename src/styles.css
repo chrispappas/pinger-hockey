@@ -85,23 +85,43 @@ header {
   font-weight: 800;
   opacity: 0.8;
 }
-nav.quick {
+nav.flyout {
   position: fixed;
+  right: 12px;
   bottom: 12px;
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
-  background: rgba(0, 0, 0, 0.35);
+  align-items: flex-end;
+  gap: 8px;
+  z-index: 60;
+}
+nav.flyout .flyout-btn,
+nav.flyout .flyout-panel {
+  background: rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(8px);
+}
+nav.flyout .flyout-btn[aria-expanded='true'] {
+  min-width: 44px;
+  padding: 0;
+}
+nav.flyout .flyout-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
   padding: 6px;
-  border-radius: 26px;
+  border-radius: 24px;
+  animation: flyout-in 0.15s ease-out;
 }
-nav.quick.left {
-  left: 12px;
+nav.flyout .seg {
+  display: flex;
+  gap: 2px;
 }
-nav.quick.right {
-  right: 12px;
+@keyframes flyout-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
 nav button {
   font:

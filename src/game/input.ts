@@ -339,7 +339,7 @@ export function drawTrail() {
   tg.clearRect(0, 0, innerWidth, innerHeight);
   if (state.phase === 'ready') {
     const ps = puckScreen();
-    drawBounds(tg, ps.x, ps.y);
+    drawBounds(tg, ps.x, ps.y, G.activeId !== null);
   }
   if (G.trailPts.length < 2) return;
   // one solid colour, older segments thinner: drawn opaque and faded as a whole by the canvas's
