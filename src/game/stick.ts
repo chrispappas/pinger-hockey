@@ -208,7 +208,7 @@ export function releaseFlex(slap: boolean, amount: number) {
 export const stickFlexing = () => flex.x !== 0 || flex.v !== 0;
 // Bend in the shader: object-space points between y0 and y1 (the shaft, heel end to knob) move
 // toward the net (-z) by a sin-shaped bow, most at mid-shaft, scaled by flexU.
-export const BEND_AMP = 0.07; // bow at full flex, in the stick's own units (1 = stick length)
+export const BEND_AMP = 0.03; // bow at full flex, in the stick's own units (1 = stick length)
 export function withBend(mat: THREE.Material, flexU: { value: number }, y0: number, y1: number) {
   const prev = mat.onBeforeCompile.bind(mat);
   mat.onBeforeCompile = (sh, r) => {
