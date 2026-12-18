@@ -14,7 +14,7 @@ export const BOTTLE_KINDS: BottleKind[] = ['sport', 'skinny', 'squat', 'straw'];
 export const BOTTLE: Record<BottleKind, { r: number; h: number }> = {
   sport: { r: 0.04, h: 0.29 }, // tall squeeze bottle, waisted grip, orange cap
   skinny: { r: 0.034, h: 0.28 }, // slim blue bottle, long black spout
-  squat: { r: 0.052, h: 0.17 }, // short wide translucent bottle, short black cap
+  squat: { r: 0.052, h: 0.215 }, // short wide translucent bottle, short black cap
   straw: { r: 0.046, h: 0.2 }, // white wide-mouth bottle, long curved straw
 };
 /** A near-empty bottle, kg: light enough that a tape ball can tip one. */
@@ -51,9 +51,11 @@ export function bottleMesh(kind: BottleKind) {
           [r, 0.015],
           [r, b * 0.3],
           [r * 0.86, b * 0.5],
-          [r, b * 0.72],
-          [r, b * 0.95],
-          [r * 0.9, b],
+          [r, b * 0.7],
+          // a hard-edged chamfer up to the cap: the shoulder's a flat-sided wedge, not a curve
+          [r, b * 0.8],
+          [r * 0.94, b * 0.8 + 0.004],
+          [r * 0.86, b],
           [0, b],
         ],
         plastic(0x1f9a4a, { metalness: 0.25, roughness: 0.3 }),
@@ -64,8 +66,8 @@ export function bottleMesh(kind: BottleKind) {
       lathe(
         [
           [0, b],
-          [r * 0.92, b],
-          [r * 0.92, b + 0.022],
+          [r * 0.88, b],
+          [r * 0.88, b + 0.022],
           [r * 0.5, b + 0.03],
           [0, b + 0.03],
         ],
@@ -191,10 +193,10 @@ export function bottleMesh(kind: BottleKind) {
     );
     const curve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, h, 0),
-      new THREE.Vector3(0, h + 0.1, 0),
-      new THREE.Vector3(0.015, h + 0.19, 0),
-      new THREE.Vector3(0.06, h + 0.23, 0),
-      new THREE.Vector3(0.1, h + 0.215, 0),
+      new THREE.Vector3(0, h + 0.04, 0),
+      new THREE.Vector3(0.008, h + 0.075, 0),
+      new THREE.Vector3(0.03, h + 0.095, 0),
+      new THREE.Vector3(0.05, h + 0.09, 0),
     ]);
     const straw = new THREE.Mesh(
       new THREE.TubeGeometry(curve, 32, 0.005, 8),
