@@ -9,6 +9,7 @@ import { goalPlane, ray, toScreen } from './input';
 import { L, proj, state } from './level';
 import { STEP, puckAsphalt, world } from './physics';
 import { camera } from './renderer';
+import { camHome, camTarget } from './basement';
 import { setClockSpeed, showRotatingAd } from './rink';
 import { markImpact, spot } from './spot';
 import { BIN, CAN } from './locker';
@@ -116,7 +117,8 @@ export function shoot(g: Gesture) {
   // aim: left/right is the stroke's direction, extended from the contact point up to the net's
   // mid-height on screen and projected onto the goal plane. Height is how far the finger carried on
   // past contact: a short flick stays low, a long follow-through lifts it
-  const c = g.contact,
+  const unturn = straightOnCamera(),
+    c = g.contact,
     mid = toScreen(0, L.goalH / 2, 0).y,
     rise = Math.max(1, c.y - g.release.y),
     k = Math.max(0, c.y - mid) / rise,
@@ -127,6 +129,7 @@ export function shoot(g: Gesture) {
   );
   const hit = new THREE.Vector3();
   if (!ray.ray.intersectPlane(goalPlane, hit)) hit.set(0, 0, 0);
+  unturn();
   const follow = Math.hypot(g.release.x - c.x, g.release.y - c.y) / innerHeight;
   hit.y =
     follow > FOLLOW.high
@@ -208,6 +211,7 @@ export function shoot(g: Gesture) {
   let vy = (hit.y - p.y + 0.5 * 9.81 * tt * tt) / tt;
   vy = Math.min(vy, speed * 0.7);
   proj.velocity.set((dx / d) * speed, vy, (dz / d) * speed);
+  turnByView(proj.velocity);
   if (isBall) proj.angularVelocity.set(0, wy, 0);
   else {
     // pucks always leave the blade spinning; harder shots spin faster and wobble less
@@ -234,6 +238,30 @@ export function shoot(g: Gesture) {
   hintShot();
   updateStats();
 }
+/** The viewer may have orbited the camera round the puck (spot.ts setViewYaw). Shots are aimed as
+ *  if from straight on (this puts the camera there for the screen-to-net maths and returns a function
+ *  that puts it back), then turned round the puck by the same angle, so the middle of your aim
+ *  follows the view. */
+export function straightOnCamera() {
+  const pos = camera.position.clone(),
+    q = camera.quaternion.clone();
+  camera.position.copy(camHome);
+  camera.lookAt(camTarget);
+  camera.updateMatrixWorld();
+  return () => {
+    camera.position.copy(pos);
+    camera.quaternion.copy(q);
+    camera.updateMatrixWorld();
+  };
+}
+/** Turn a velocity round the vertical by the view's orbit. */
+export function turnByView(v: CANNON.Vec3) {
+  const c = Math.cos(G.viewYaw),
+    s = Math.sin(G.viewYaw),
+    x = v.x;
+  v.x = x * c + v.z * s;
+  v.z = -x * s + v.z * c;
+}
 /** A saucer: aimed along the push with its heel-side lean taken off, lofted over the clutter on an
  *  arc whose apex grows with the push's length, landing low in the net. Slow, flat and spinning. */
 export function saucer(g: Gesture) {
@@ -244,7 +272,8 @@ export function saucer(g: Gesture) {
   // aimed along the J's forward drive (from where it turned forward to release), out from the puck:
   // the sideways slide moves the finger, not the aim
   const lean = Math.atan2(g.release.x - s0.x, Math.max(1, s0.y - g.release.y));
-  const mid = toScreen(0, L.goalH / 2, 0).y,
+  const unturn = straightOnCamera(),
+    mid = toScreen(0, L.goalH / 2, 0).y,
     ax = c.x + Math.tan(lean) * Math.max(1, c.y - mid);
   ray.setFromCamera(
     new THREE.Vector2((ax / innerWidth) * 2 - 1, -(mid / innerHeight) * 2 + 1),
@@ -252,6 +281,7 @@ export function saucer(g: Gesture) {
   );
   const hit = new THREE.Vector3();
   if (!ray.ray.intersectPlane(goalPlane, hit)) hit.set(0, 0, 0);
+  unturn();
   hit.x = THREE.MathUtils.clamp(
     hit.x + (Math.random() - 0.5) * 2 * ERROR.min * L.goalW,
     -L.goalW * 2,
@@ -275,6 +305,7 @@ export function saucer(g: Gesture) {
     d = Math.hypot(dx, dz),
     vh = (d * THREE.MathUtils.lerp(SAUCER.dist[0], SAUCER.dist[1], g.charge)) / t;
   proj.velocity.set((dx / d) * vh, vy, (dz / d) * vh);
+  turnByView(proj.velocity);
   proj.angularVelocity.set(0, 0, 0);
   // flat and fast-spinning, the way a saucer holds its line
   puck.spin = -HS() * SAUCER.spin;
