@@ -1,4 +1,4 @@
-// Driveway: clutter, shooting mat, garage.
+// Driveway: clutter, shooting mat, garage; and the sauce barrier (driveway and rink).
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { ctx2d } from './textures';
@@ -90,7 +90,7 @@ export function buildDrivewayClutter() {
     world.addBody(body);
   }
 }
-// ---------- Barrier (driveway option) ----------
+// ---------- Sauce barrier (driveway and rink option) ----------
 // A low net barrier across the front of the goal, a little wider than it: a long, skinny D lying on its
 // flat side, framed in the net's pipe with thick white netting. A puck along the ground dies in the
 // mesh, so you have to saucer over it.

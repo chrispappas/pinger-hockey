@@ -47,7 +47,7 @@ export const S = {
   propsOn: persisted<boolean>('fs-props', true),
   /** the driveway's plastic shooting mat under the shooting spot */
   matOn: persisted<boolean>('fs-mat', true),
-  /** driveway: a low net barrier across the front of the goal, to saucer over */
+  /** driveway and rink: a low net barrier across the front of the goal, to saucer over */
   barrierOn: persisted<boolean>('fs-barrier', false),
   /** bullseye foam targets in the net's corners */
   targetsOn: persisted<boolean>('fs-targets', true),

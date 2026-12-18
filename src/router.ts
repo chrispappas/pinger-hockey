@@ -3,7 +3,7 @@ import { rebuildLevel, setLevel } from './game/engine';
 import { S, type SceneId } from './store';
 
 // URLs: / (welcome), /basement?dino=on|off&props=on|off,
-// /driveway?net=driveway|nhl&tutor=on|off&props=on|off&mat=on|off&barrier=on|off, /rink?tutor=on|off;
+// /driveway?net=driveway|nhl&tutor=on|off&props=on|off&mat=on|off&barrier=on|off, /rink?tutor=on|off&barrier=on|off;
 // every scene also takes targets=on|off and size=s|m|l for them.
 // Query params override the saved options; the saved options fill in what the URL leaves out.
 
@@ -13,7 +13,7 @@ export const hasTutor = (id: SceneId) => id !== 'basement';
 export const hasDino = (id: SceneId) => id === 'basement';
 export const hasProps = (id: SceneId) => id !== 'rink';
 export const hasMat = (id: SceneId) => id === 'driveway';
-export const hasBarrier = (id: SceneId) => id === 'driveway';
+export const hasBarrier = (id: SceneId) => id === 'driveway' || id === 'rink';
 /** every scene offers the target size choice */
 export const hasTargetSize = (_id: SceneId) => true;
 const onOff = (v: boolean) => (v ? 'on' : 'off');
