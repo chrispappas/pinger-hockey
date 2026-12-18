@@ -210,6 +210,9 @@ nav button:focus-visible {
   text-align: center;
   font-weight: 800;
   font-size: 15px;
+  line-height: 1.4;
+  /* clear of the scene and Options flyout buttons in the bottom corners */
+  padding: 0 120px;
   opacity: 0.85;
   pointer-events: none;
   transition: opacity 0.4s;
@@ -527,6 +530,8 @@ header {
   }
   #hint {
     bottom: 120px;
+    padding: 0 16px;
+    font-size: 14px;
   }
 }
 
