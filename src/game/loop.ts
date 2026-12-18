@@ -12,7 +12,16 @@ import { L, gauge, proj, projMesh, ring, state } from './level';
 import { ROLL, STEP, world } from './physics';
 import { camera, renderer, scene } from './renderer';
 import { shotSettled, spot } from './spot';
-import { finger, restBlade, stick, stickFlexing, stickSwinging, updateStick } from './stick';
+import {
+  BACKSWING,
+  finger,
+  restBlade,
+  stick,
+  stickFlexing,
+  stickSwinging,
+  swing,
+  updateStick,
+} from './stick';
 import { bits, updateBits } from './targets';
 import { updateTrail } from './trail';
 
@@ -227,6 +236,13 @@ export function tick() {
     follow = state.phase === 'flying' && followOn ? 0.12 : 0;
   const base = _cb.set(camHome.x + (p.x - spot.x) * follow, camHome.y, camHome.z),
     look = _cl.set(camTarget.x + (p.x - spot.x) * (followOn ? 0.15 : 0), camTarget.y, camTarget.z);
+  // slapper wind-up: ease the camera back and up with the backswing so the stick stays in shot
+  const ws = swing / BACKSWING.max;
+  if (ws > 0) {
+    _cw.copy(camHome).sub(camTarget).setY(0).normalize();
+    base.addScaledVector(_cw, WINDUP_CAM.back * ws);
+    base.y += WINDUP_CAM.up * ws;
+  }
   // slapper chase cam: swoop in behind the puck and ride it to the net, then ease back
   // chase only slappers predicted to score; once it's past the line, hold on the spot it crossed
   const pr = state.predict,
@@ -305,3 +321,7 @@ export function updateGauge() {
     ring.position.z += dz;
   }
 }
+
+/** How far the camera eases back and up at a full slapper wind-up, metres. */
+export const WINDUP_CAM = { back: 0.9, up: 0.45 };
+export const _cw = new THREE.Vector3();
