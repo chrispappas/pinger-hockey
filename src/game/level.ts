@@ -29,7 +29,7 @@ export let ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>,
   projMesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>,
   levelGroup: THREE.Group,
   statics = [];
-export type ShotType = 'wrist' | 'curve' | 'slap';
+export type ShotType = 'wrist' | 'curve' | 'slap' | 'saucer';
 /** Session stats plus everything about the shot in progress (reset in resetProj). */
 export interface GameState {
   goals: number;

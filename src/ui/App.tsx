@@ -548,6 +548,12 @@ function HelpOverlay() {
               Touch the puck and pull back to wind up: the further, the harder. Then swing forward
               through the puck.
             </dd>
+            <dt>Saucer</dt>
+            <dd>
+              Hold briefly, then push forward and out to your blade's heel side (away from the toe).
+              It floats up flat over anything in the way and drops in low. A longer push lifts it
+              higher.
+            </dd>
             <dt>Aim</dt>
             <dd>The direction of your flick aims left and right.</dd>
             <dt>Height</dt>

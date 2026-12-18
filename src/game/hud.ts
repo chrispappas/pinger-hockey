@@ -8,7 +8,14 @@ import { moveSpot, resetProj } from './spot';
 // ---------- Shot tag ----------
 // After a shot, a small label under the puck: what kind of shot and how full the gauge was.
 export const ROCKETS = ['LASER BEAM', 'ABSOLUTE ROCKET', 'OMG'];
-export function shotName(g: { wrist: boolean; snap: boolean; slap: boolean; charge: number }) {
+export function shotName(g: {
+  wrist: boolean;
+  snap: boolean;
+  slap: boolean;
+  charge: number;
+  saucer?: boolean;
+}) {
+  if (g.saucer) return 'SAUCER';
   if (!g.slap) return g.snap ? 'SNAP SHOT' : 'WRIST SHOT';
   if (g.charge <= 0.8) return 'SLAP SHOT';
   if (g.charge <= 0.9) return 'CLAPPER';
@@ -17,7 +24,7 @@ export function shotName(g: { wrist: boolean; snap: boolean; slap: boolean; char
 let tagEl: HTMLDivElement | null = null,
   tagT: ReturnType<typeof setTimeout> | undefined;
 export function showShotTag(
-  g: { wrist: boolean; snap: boolean; slap: boolean; charge: number },
+  g: { wrist: boolean; snap: boolean; slap: boolean; charge: number; saucer?: boolean },
   x: number,
   y: number,
 ) {

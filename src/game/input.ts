@@ -7,8 +7,8 @@ import { nudgeHint, showShotTag } from './hud';
 import { proj, state } from './level';
 import { wake } from './loop';
 import { camera, renderer, stage } from './renderer';
-import { FOLLOW, OVER, shoot } from './shot';
-import { finger, releaseFlex } from './stick';
+import { FOLLOW, OVER, SAUCER, shoot } from './shot';
+import { HS, finger, releaseFlex } from './stick';
 import { drawBounds } from './tune';
 
 // ---------- Input: gesture tracking ----------
@@ -241,6 +241,8 @@ export interface Gesture {
   pull: boolean;
   /** A wrister loaded with a short pull-back. */
   snap: boolean;
+  /** A short hold then a push forward and out to the blade's heel side: a lofted saucer. */
+  saucer?: boolean;
   /** Slapper wind-up, or wrister hold, 0..1. */
   charge: number;
 }
@@ -251,7 +253,10 @@ export function readGesture(live: boolean) {
       end = pts[pts.length - 1];
     if (live) return { slap: false };
     if (c.y - end.y < 20) return null; // a flick forward, not just a hold
+    // the blade's heel is on the side away from its toe: left on screen for a righty
+    const lean = (Math.atan2(-HS() * (end.x - c.x), c.y - end.y) * 180) / Math.PI;
     return {
+      saucer: !charge.snap && charge.level >= SAUCER.hold && lean >= SAUCER.lean,
       contact: c,
       release: end,
       wrist: true,
