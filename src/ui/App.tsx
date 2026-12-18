@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { LEVELS } from '../game/levels';
+import { puckScreen } from '../game/input';
 import { rebuildStick, SCENE_SKIN, stickIcon } from '../game/engine';
 import { install, installable } from '../install';
 import wpgLogo from '../assets/wpg-logo.svg?url';
@@ -138,14 +139,24 @@ function SceneFlyout() {
           </button>
         </div>
       )}
-      <button
-        class="flyout-btn"
-        aria-expanded={open}
-        aria-label={open ? 'Close scene options' : 'Scene options'}
-        onClick={() => setOpen(!open)}
-      >
-        {open ? '✕' : 'Options'}
-      </button>
+      <div class="flyout-row">
+        <button
+          class="help-btn"
+          aria-pressed={S.help.value}
+          aria-label={S.help.value ? 'Close how to shoot' : 'How to shoot'}
+          onClick={() => (S.help.value = !S.help.value)}
+        >
+          ?
+        </button>
+        <button
+          class="flyout-btn"
+          aria-expanded={open}
+          aria-label={open ? 'Close scene options' : 'Scene options'}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? '✕' : 'Options'}
+        </button>
+      </div>
     </nav>
   );
 }
@@ -502,12 +513,74 @@ function Menu() {
   );
 }
 
+/** How to shoot: a dimmed overlay with the instructions. The puck, gauge (a looping demo fill) and
+ *  shot guides stay visible through it, guides even when they're off in Options. Tap to close. */
+function HelpOverlay() {
+  const ps = puckScreen(),
+    hole = ps.r * 2.2;
+  // the shooting hint would sit on top of the overlay's labels
+  useEffect(() => {
+    document.body.classList.add('help-open');
+    return () => document.body.classList.remove('help-open');
+  }, []);
+  // two layers: the dimming goes under the guides (z 54 < 56), the text over them (z 57)
+  return (
+    <>
+      <div
+        id="help-dim"
+        style={{
+          background: `radial-gradient(circle at ${ps.x}px ${ps.y}px, transparent ${hole}px, rgba(4, 10, 24, 0.6) ${hole + 70}px)`,
+        }}
+      />
+      <div id="help" role="dialog" aria-label="How to shoot" onClick={() => (S.help.value = false)}>
+        <div class="help-card">
+          <h2>How to shoot</h2>
+          <dl>
+            <dt>Wrist shot</dt>
+            <dd>
+              Touch the puck and hold. The ring fills blue to red: the fuller, the harder. Then
+              flick forward.
+            </dd>
+            <dt>Snap shot</dt>
+            <dd>Hold, pull back a little, then flick.</dd>
+            <dt>Slapshot</dt>
+            <dd>
+              Touch the puck and pull back to wind up: the further, the harder. Then swing forward
+              through the puck.
+            </dd>
+            <dt>Aim</dt>
+            <dd>The direction of your flick aims left and right.</dd>
+            <dt>Height</dt>
+            <dd>
+              How far you flick past the puck. Stop inside <b class="lo">LOW</b> to keep it on the
+              ice; carry on to <b class="hi">HIGH</b> for top shelf. Past HIGH it sails over the
+              net, and at the red line it shoots by itself.
+            </dd>
+            <dt>Power</dt>
+            <dd>Over 60% power, shots start to stray from where you aimed.</dd>
+            <dt>Shot guides</dt>
+            <dd>
+              The arcs show LOW and HIGH. Drag the handles on the right to suit your swipe. Turn
+              them on in Options.
+            </dd>
+          </dl>
+          <p class="help-close">Tap anywhere to close</p>
+        </div>
+        <div class="help-tag" style={{ left: `${ps.x}px`, top: `${ps.y + hole * 0.75}px` }}>
+          Touch the puck
+        </div>
+      </div>
+    </>
+  );
+}
+
 export function App() {
   const open = S.menu.value !== null;
   return (
     <>
       <Header />
       <Card />
+      {!open && S.help.value && <HelpOverlay />}
       {!open && <SceneFlyout />}
       {!open && <ScenePicker />}
       {!open && (

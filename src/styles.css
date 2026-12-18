@@ -210,9 +210,23 @@ nav button:focus-visible {
   text-align: center;
   font-weight: 800;
   font-size: 15px;
-  opacity: 0.85;
+  line-height: 1.4;
+  /* clear of the scene and Options flyout buttons in the bottom corners */
+  padding: 0 120px;
+  opacity: 0.95;
   pointer-events: none;
   transition: opacity 0.4s;
+  /* white on the dark carpet and asphalt, lifted by a dark halo */
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.9),
+    0 0 8px rgba(0, 0, 0, 0.6);
+}
+/* the rink's white ice: Winterhawks navy, lifted by a white halo */
+body[data-scene='rink'] #hint {
+  color: #0b1630;
+  text-shadow:
+    0 0 3px rgba(255, 255, 255, 0.95),
+    0 0 8px rgba(255, 255, 255, 0.8);
 }
 #burger {
   position: fixed;
@@ -527,6 +541,8 @@ header {
   }
   #hint {
     bottom: 120px;
+    padding: 0 16px;
+    font-size: 14px;
   }
 }
 
@@ -581,4 +597,119 @@ body.ad #hint {
 }
 body.ad #shot-tag {
   display: none;
+}
+
+/* ? button beside Options, and the how-to-shoot overlay (HelpOverlay) */
+nav.flyout .flyout-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+nav.flyout .help-btn {
+  width: 44px;
+  min-width: 44px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 20px;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+}
+nav.flyout .help-btn[aria-pressed='true'] {
+  background: #fff;
+  color: #111;
+}
+body.help-open #trail,
+body.help-open #guide-box {
+  z-index: 56 !important;
+}
+body.help-open #hint {
+  display: none;
+}
+#help-dim {
+  position: fixed;
+  inset: 0;
+  z-index: 54;
+  pointer-events: none;
+  animation: flyout-in 0.2s ease-out;
+}
+#help {
+  position: fixed;
+  inset: 0;
+  z-index: 57;
+  overflow: auto;
+  cursor: pointer;
+  animation: flyout-in 0.2s ease-out;
+}
+#help .help-card {
+  max-width: 460px;
+  margin: 88px auto 0;
+  padding: 16px 20px 12px;
+  background: rgba(8, 16, 36, 0.88);
+  border-radius: 18px;
+  color: #fff;
+  font:
+    500 14px/1.4 Roboto,
+    system-ui,
+    sans-serif;
+}
+#help h2 {
+  margin: 0 0 8px;
+  font:
+    800 20px Archivo,
+    sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+#help dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+  margin: 0;
+}
+#help dt {
+  font-weight: 800;
+  color: #ffd400;
+}
+#help dd {
+  margin: 0;
+}
+#help .lo {
+  color: #f90;
+}
+#help .hi {
+  color: #3af;
+}
+#help .help-close {
+  margin: 10px 0 0;
+  text-align: center;
+  font-size: 12px;
+  opacity: 0.7;
+}
+#help .help-tag {
+  position: fixed;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #ffd400;
+  color: #111;
+  font:
+    800 13px Archivo,
+    sans-serif;
+  white-space: nowrap;
+}
+@media (max-width: 600px) {
+  /* top of the screen only, scrolling: the puck, gauge and guides stay in view below */
+  #help .help-card {
+    margin: 76px 10px 0;
+    max-height: 42vh;
+    overflow: auto;
+    font-size: 13px;
+  }
+  #help dl {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  #help dd {
+    margin-bottom: 6px;
+  }
 }

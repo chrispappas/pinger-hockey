@@ -34,6 +34,7 @@ G.activeId = null;
 export const cvs = renderer.domElement;
 cvs.style.touchAction = 'none';
 export const trail = document.createElement('canvas');
+trail.id = 'trail'; // styles.css lifts it above the help overlay's dimming
 // sized in CSS: the backing store is devicePixelRatio times bigger (sizeTrail), and without an
 // explicit CSS size it displayed at that size, so on phones the swipe path came out 2-3x too big
 // and offset from the finger

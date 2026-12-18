@@ -4,7 +4,7 @@ import * as CANNON from 'cannon-es';
 import { G } from './shared';
 import { drumThump, noise, sfx, warmClips } from './audio';
 import { MAT, floorAt, onMat } from './driveway';
-import { resolve, updateStats } from './hud';
+import { hintShot, resolve, updateStats } from './hud';
 import { goalPlane, ray, toScreen } from './input';
 import { L, proj, state } from './level';
 import { STEP, puckAsphalt, world } from './physics';
@@ -20,7 +20,7 @@ type Vec3 = { x: number; y: number; z: number };
 // flick follow-through past contact, as a fraction of screen height: this short or less keeps it
 // along the ice, this long or more aims at HIGH_Y × net height
 // (mutable: the dev tuning slider in tune.ts drags them)
-export const FOLLOW = { low: 0.08, high: 0.42 },
+export const FOLLOW = { low: 0.22, high: 0.44 },
   HIGH_Y = 1.1,
   // past HIGH the shot keeps rising: a mis-swipe that carries on sails over the net, up to
   // WILD_Y × net height at HIGH + OVER, where the flick fires on its own (input.ts)
@@ -214,7 +214,7 @@ export function shoot(g: Gesture) {
   if (L.id === 'rink') showRotatingAd();
   setClockSpeed(proj.velocity.length());
   G.trPts = [];
-  document.getElementById('hint')!.style.opacity = '0';
+  hintShot();
   updateStats();
 }
 // Magnus force (ball) and gyroscopic flatness (spinning puck), applied every physics substep

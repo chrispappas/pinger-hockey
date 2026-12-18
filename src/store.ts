@@ -55,6 +55,8 @@ export const S = {
   guidesOn: persisted<boolean>('fs-guides', true),
   /** camera follows the shot (the subtle pan and the slapper chase cam); off = it never moves */
   followOn: persisted<boolean>('fs-follow', true),
+  /** the how-to-shoot overlay (HelpOverlay): guides and a demo gauge show under it */
+  help: signal(false),
 };
 
 export type TargetSize = 'S' | 'M' | 'L';

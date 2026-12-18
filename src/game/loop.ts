@@ -59,6 +59,7 @@ export function isQuiet() {
     state.phase !== 'ready' ||
     finger.on ||
     charge.on ||
+    S.help.value ||
     stickFlexing() ||
     stickSwinging() ||
     G.trailPts.length ||
@@ -284,7 +285,14 @@ const _cold = new THREE.Color(0x1e78ff),
   _hot = new THREE.Color(0xff2020),
   _max = new THREE.Color(0xff0a00);
 export function updateGauge() {
-  const lv = charge.wrist ? chargeNow() : G.activeId !== null ? windup.level : 0;
+  // the help overlay shows a demo: a fill that loops, holding full (and shaking) for a beat
+  const lv = S.help.value
+    ? Math.min(1, (performance.now() % 2600) / 2000)
+    : charge.wrist
+      ? chargeNow()
+      : G.activeId !== null
+        ? windup.level
+        : 0;
   gauge.visible = ring.visible && lv > 0;
   // while it's in use the ring grows so its rim shows around a thumb (GAUGE_PX outer radius)
   let sc = 1;

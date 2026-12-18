@@ -48,11 +48,17 @@ export function hideHint(ms: number) {
     setTimeout(() => (h.style.display = 'none'), 400);
   }, ms);
 }
+// the hint stays up until the HINT_SHOTS-th shot of a visit, then fades for good
+export const HINT_SHOTS = 3;
+export let hintShots = 0;
+export function hintShot() {
+  if (++hintShots >= HINT_SHOTS) hideHint(0);
+}
 export function nudgeHint() {
   const h = hintEl();
   h.style.display = '';
   h.style.opacity = '1';
-  hideHint(1000);
+  if (hintShots >= HINT_SHOTS) hideHint(1000);
   h.animate(
     [{ transform: 'translateX(-8px)' }, { transform: 'translateX(8px)' }, { transform: 'none' }],
     { duration: 250 },

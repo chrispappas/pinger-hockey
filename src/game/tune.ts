@@ -9,7 +9,7 @@ import { wake } from './loop';
 import { stage } from './renderer';
 import { FOLLOW, OVER } from './shot';
 
-export const TUNE_KEY = 'pinger.follow2';
+export const TUNE_KEY = 'pinger.follow3';
 export const GUIDE_FADE = 0.5;
 let box: HTMLDivElement | null = null;
 // the puck's screen height, px: the bottom of the track (set each frame by drawBounds)
@@ -18,15 +18,18 @@ const places: (() => void)[] = [];
 /** Arcs at the low and high follow-through lengths around the puck (called from drawTrail). */
 export function drawBounds(g: CanvasRenderingContext2D, x: number, y: number, swiping: boolean) {
   const a = swiping ? GUIDE_FADE : 1;
+  const help = S.help.value;
   if (box) {
     box.style.opacity = String(a);
+    // above the help overlay, and shown under it even when guides are off
+    box.style.display = S.guidesOn.value || help ? '' : 'none';
     if (Math.abs(y - puckY) > 0.5) {
       puckY = y;
       box.style.height = `${y}px`;
       for (const p of places) p();
     }
   }
-  if (!S.guidesOn.value) return;
+  if (!S.guidesOn.value && !help) return;
   g.save();
   g.globalAlpha = a;
   g.lineWidth = 3;
@@ -64,6 +67,7 @@ export function mountTune() {
     Object.assign(FOLLOW, JSON.parse(localStorage.getItem(TUNE_KEY) ?? '{}'));
   } catch {}
   box = document.createElement('div');
+  box.id = 'guide-box'; // styles.css lifts it above the help overlay's dimming
   const el = box;
   el.style.cssText =
     `position:fixed;right:14px;top:0;height:${puckY}px;width:44px;z-index:50;touch-action:none;` +
@@ -72,8 +76,8 @@ export function mountTune() {
     '<div style="position:absolute;left:20px;top:0;bottom:0;width:4px;background:#fff6;border-radius:2px"></div>';
   stage.appendChild(el);
   effect(() => {
-    el.style.display = S.guidesOn.value ? '' : 'none';
-    wake();
+    el.style.display = S.guidesOn.value || S.help.value ? '' : 'none';
+    wake(); // also when the help overlay opens or closes: it animates the gauge
   });
   const knob = (key: 'high' | 'low', label: string, color: string) => {
     const k = document.createElement('div');
