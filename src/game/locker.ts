@@ -32,7 +32,9 @@ export const BATH = { x0: 4.2, x1: 6.6, z0: -3.2, z1: 0.6 };
 export const CAN = { x: -0.3, z: 0.1, r: 0.32, h: 0.82 },
   BIN = { x: 0.42, z: 0.05, w: 0.42, d: 0.6, h: 0.62 };
 /** Seat stalls: one every STALL metres along the benches. */
-export const SEAT_REACH = 1.3,
+/** The tape ball, held: this far out in front of your eyes and this high, metres. */
+export const SEAT_REACH = 0.5,
+  HOLD_Y = 0.85,
   STALL = 0.75,
   BENCH = { d: 0.45, h: 0.45 };
 
@@ -459,8 +461,7 @@ export function lockerScore() {
 export function lockerSeat(cur: { x: number; z: number }) {
   const opts = seats.filter((s) => Math.hypot(s.x - cur.x, s.z - cur.z) > 1.5);
   const s = opts[(Math.random() * opts.length) | 0] ?? seats[0];
-  // the ball 1.3 m out in front of the seat, toward the room's middle: far enough out that the
-  // camera framing it still sees the bins
+  // the ball held out in front of you, toward the room's middle; the camera sits at your eyes
   const bx = s.x + s.nx * SEAT_REACH,
     bz = s.z + s.nz * SEAT_REACH;
   return { a: Math.atan2(bx, bz), r: Math.hypot(bx, bz), back: SEAT_REACH };
@@ -494,7 +495,15 @@ export function tapeBall() {
   levelGroup.add(m);
   setProjMesh(m);
 }
-world.addEventListener('postStep', () => lockerScore());
+world.addEventListener('postStep', () => {
+  // held: it floats where your hand is until it's thrown
+  if (L.throw && proj && state.phase === 'ready') {
+    proj.velocity.setZero();
+    proj.angularVelocity.setZero();
+    proj.position.y = HOLD_Y;
+  }
+  lockerScore();
+});
 
 // ---------- Textures ----------
 let blockTex: THREE.CanvasTexture | null = null;

@@ -5,7 +5,7 @@ import { G, type CollideEvent } from './shared';
 import { drumThump, dullPing, neighbourhood, noise, ping, sfx } from './audio';
 import { camHome, camTarget, resetDino } from './basement';
 import { floorAt, placeMat } from './driveway';
-import { lockerSeat } from './locker';
+import { HOLD_Y, lockerSeat } from './locker';
 import { flash } from './hud';
 import { L, groundBody, proj, raw, state } from './level';
 import { wake } from './loop';
@@ -107,7 +107,7 @@ export function frameCamera() {
   const fov = L.throw ? 58 : 42; // seated in a small room: a wider view
   camera.fov = asp < 1 ? Math.min(80, fov / Math.max(0.55, asp) ** 0.6) : fov;
   camera.updateProjectionMatrix();
-  const P = spotPt(new THREE.Vector3(), 0, 0, spot.r);
+  const P = spotPt(new THREE.Vector3(), 0, L.throw ? HOLD_Y : 0, spot.r);
   let lo = -L.goalD,
     hi = spot.r - 0.05;
   for (let i = 0; i < 30; i++) {
@@ -132,7 +132,8 @@ export function resetProj() {
   Object.assign(puck, { spin: 0, yaw: 0, wobble: 0, phase: 0 });
   netState.in = false;
   netState.z = proj.position.z;
-  proj.position.set(spot.x, floorAt(spot) + proj.restY + 0.001, spot.z);
+  // the locker room's tape ball is held up in front of you; everywhere else it sits on the floor
+  proj.position.set(spot.x, L.throw ? HOLD_Y : floorAt(spot) + proj.restY + 0.001, spot.z);
   if (G.dino?.down) resetDino();
   resetClock();
   // a knocked-over spare stick stays down; it's stood back up when the level is rebuilt

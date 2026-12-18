@@ -223,7 +223,8 @@ export function tick() {
   projMesh.quaternion.copy(proj.quaternion);
   ring.visible = state.phase === 'ready' && !AD?.bare;
   // sit on the visible floor under the puck (the driveway mat is raised), plus a hair
-  ring.position.set(p.x, floorAt(p) + 0.003, p.z);
+  // round the ball at its middle when it's held up in front of you (locker room), else on the floor
+  ring.position.set(p.x, L.throw && state.phase === 'ready' ? p.y : floorAt(p) + 0.003, p.z);
   ring.material.opacity = 0.35 + 0.3 * Math.sin(performance.now() / 250);
   updateGauge();
   // camera holds still 1.5 s after the shot's first impact
@@ -319,8 +320,8 @@ export function updateGauge() {
   let sc = 1;
   if (gauge.visible) {
     const r1 = (gauge.userData as { r1: number }).r1,
-      a = toScreen(ring.position.x - r1, 0, ring.position.z),
-      b = toScreen(ring.position.x + r1, 0, ring.position.z);
+      a = toScreen(ring.position.x - r1, ring.position.y, ring.position.z),
+      b = toScreen(ring.position.x + r1, ring.position.y, ring.position.z);
     sc = Math.max(1, GAUGE_PX / (Math.abs(b.x - a.x) / 2 || 1));
   }
   ring.scale.setScalar(sc);
