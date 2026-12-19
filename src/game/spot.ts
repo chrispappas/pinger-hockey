@@ -82,7 +82,7 @@ export function placeSpot() {
   }
   placeMat();
   frameCamera();
-  setViewYaw(G.viewYaw); // a new spot may be nearer a wall: keep the orbit inside
+  G.viewYaw = 0; // a new spot starts from the straight-on view again (the bins in sight)
   camera.position.copy(viewHome());
   resetProj();
   stickRest(true);

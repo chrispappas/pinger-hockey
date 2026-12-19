@@ -177,7 +177,8 @@ export function resolve() {
   setTimeout(
     () => {
       // a new spot every few shots (the level's shotsPerSpot)
-      if (state.shots % (L.shotsPerSpot ?? SHOTS_PER_SPOT) === 0) moveSpot();
+      const every = L.shotsPerSpot ?? SHOTS_PER_SPOT;
+      if (every > 0 && state.shots % every === 0) moveSpot();
       resetProj();
     },
     state.scored ? 2200 : 1300,

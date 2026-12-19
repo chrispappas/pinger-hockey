@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { LEVELS } from '../game/levels';
 import { puckScreen } from '../game/input';
-import { rebuildStick, SCENE_SKIN, stickIcon } from '../game/engine';
+import { newSpot, rebuildStick, SCENE_SKIN, stickIcon } from '../game/engine';
 import { install, installable } from '../install';
 import wpgLogo from '../assets/wpg-logo.svg?url';
 import { S, TOSSES, type Hand, type MenuTab, type TossId } from '../store';
@@ -161,6 +161,14 @@ function SceneFlyout() {
         </div>
       )}
       <div class="flyout-row">
+        <button
+          class="help-btn move-btn"
+          aria-label={id === 'locker' ? 'Move to another stall' : 'Move to a new spot'}
+          title={id === 'locker' ? 'Move to another stall' : 'Move to a new spot'}
+          onClick={newSpot}
+        >
+          ⇄
+        </button>
         <button
           class="help-btn"
           aria-pressed={S.help.value}

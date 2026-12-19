@@ -7,7 +7,7 @@ import { FOLLOW, HIGH_Y } from './shot';
 import { L, buildLevel, levelGroup, projMesh, state } from './level';
 import { wake } from './loop';
 import { renderer } from './renderer';
-import { frameCamera, resetProj } from './spot';
+import { frameCamera, moveSpot, resetProj } from './spot';
 import { buildStick, stick } from './stick';
 import { mountTune } from './tune';
 export { SCENE_SKIN, stickIcon } from './stick';
@@ -17,6 +17,12 @@ export function setLevel(i: number) {
   buildLevel(i);
   state.streak = 0;
   updateStats();
+}
+/** The move button: go to a new spot (a new stall in the locker room) between shots. */
+export function newSpot() {
+  if (state.phase !== 'ready' || G.activeId !== null) return;
+  moveSpot();
+  wake();
 }
 export function rebuildLevel() {
   buildLevel(S.level.value);
