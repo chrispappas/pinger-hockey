@@ -10,7 +10,7 @@ import { M, STEP, world, type MaterialName } from './physics';
 import { S, type TossId } from '../store';
 import { BOTTLE_KINDS, placeBottle } from './bottles';
 import { resolve } from './hud';
-import { JERSEY_TOP, hangJersey } from './jerseys';
+import { hangJersey } from './jerseys';
 
 /** The room's size against its first layout: ×√1.1 each way, 10% more floor. */
 export const ROOM_SCALE = Math.sqrt(1.1);
@@ -42,6 +42,8 @@ export const CAN = { x: -0.3, z: 0.1, r: 0.32, h: 0.82 },
 /** The tape ball, held: this far out in front of your eyes and this high, metres. */
 /** A tape ball's mass, kg. */
 export const TAPE_MASS = 0.012;
+/** Each stall's pair of coat hooks: how far either side of its middle, and their height, m. */
+export const WALL_HOOK = { t: 0.18, y: 1.55 };
 /** Most the bins sit off the middle of your view from a seat, radians. */
 export const SEAT_TURN = 0.42;
 export const SEAT_REACH = 0.5,
@@ -205,8 +207,19 @@ export function buildLocker() {
     [pick, 'PINGER', '16'],
     [other, 'PAPPAS', '3'],
   ] as const) {
-    const back = 0.25 + BENCH.d / 2; // seat -> the wall behind it
-    hangJersey(name, num, s.x - s.nx * back, s.z - s.nz * back, s.nx, s.nz, JERSEY_TOP);
+    // on the stall's right-hand coat hook: the wall behind the seat, along the wall to the hook
+    const back = 0.25 + BENCH.d / 2,
+      ux = s.nz,
+      uz = -s.nx;
+    hangJersey(
+      name,
+      num,
+      s.x - s.nx * back + ux * WALL_HOOK.t,
+      s.z - s.nz * back + uz * WALL_HOOK.t,
+      s.nx,
+      s.nz,
+      WALL_HOOK.y,
+    );
   }
   buildBathroom();
   buildCan();
@@ -272,12 +285,12 @@ function stall(x: number, z: number, ux: number, uz: number, nx: number, nz: num
     metalness: 0.8,
     roughness: 0.3,
   });
-  for (const t of [-0.18, 0.18]) {
+  for (const t of [-WALL_HOOK.t, WALL_HOOK.t]) {
     const h = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.08, 8), hookMat);
     h.rotation.x = Math.PI / 2.6;
     h.position.set(
       x + ux * t - nx * (BENCH.d / 2 - 0.04),
-      1.55,
+      WALL_HOOK.y,
       z + uz * t - nz * (BENCH.d / 2 - 0.04),
     );
     h.rotation.y = rot;

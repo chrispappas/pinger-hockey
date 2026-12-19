@@ -17,9 +17,11 @@ export const JERSEY_COL = {
   red: '#e23c3f',
   white: '#ffffff',
 };
-/** Collar-to-hem height, m (the outline scales to it), and how high the collar hangs. */
-export const JERSEY_H = 0.9,
-  JERSEY_TOP = 1.66;
+/** Collar-to-hem height, m (the outline scales to it). */
+export const JERSEY_H = 0.9;
+/** The hanger's wire hook: ring radius, and where its centre sits against a coat hook at (0, hookY)
+ *  on the wall: below the hook's shaft (so the ring's top rests on it) and out near its tip. */
+export const HANGER = { r: 0.022, below: 0.006, out: 0.062 };
 
 // ---------- The traced outline, in the template's pixels (back view, x right, y down) ----------
 // Centre line x = 760; collar top y = 52; hem y = 522. Right half, collar to hem; mirrored for the left.
@@ -237,7 +239,8 @@ function jerseyTexture(name: string, num: string) {
   return t;
 }
 
-/** A jersey on a hanger, flat against a wall at (x, z) facing out along (nx, nz), its collar at top. */
+/** A jersey on a hanger, hung from the coat hook on the wall at (x, z), height hookY, the wall facing
+ *  out along (nx, nz). */
 export function hangJersey(
   name: string,
   num: string,
@@ -245,7 +248,7 @@ export function hangJersey(
   z: number,
   nx: number,
   nz: number,
-  top: number,
+  hookY: number,
 ) {
   const g = new THREE.Group();
   const shape = new THREE.Shape(
@@ -270,25 +273,37 @@ export function hangJersey(
   );
   body.position.z = 0.012;
   g.add(body);
-  // the hanger: its shoulder bar shows just above the collar, a wire hook rises over the coat hook
+  // the hanger, inside the jersey: its shoulder bars sit behind the cloth, following the shoulders,
+  // so only the wire shows, rising from the collar to a hook round the coat hook
   const wire = new THREE.MeshStandardMaterial({ color: 0xb8bcc0, metalness: 0.8, roughness: 0.3 }),
     plastic = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.5 }),
     H = JERSEY_H;
   for (const side of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.02, 0.016), plastic);
-    arm.position.set(side * 0.1, H - 0.01, 0.004);
-    arm.rotation.z = -side * 0.36;
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 0.008), plastic);
+    arm.position.set(side * 0.085, H - 0.04, 0.004);
+    arm.rotation.z = -side * 0.55;
     g.add(arm);
   }
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.05, 8), wire);
-  stem.position.set(0, H + 0.03, 0.006);
+  // the hook ring's centre, in the jersey's frame (z out from the wall)
+  const hy = H + 0.07,
+    hz = HANGER.out;
+  const a = new THREE.Vector3(0, H - 0.04, 0.006),
+    b = new THREE.Vector3(0, hy - HANGER.r, hz),
+    stem = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, a.distanceTo(b), 8), wire);
+  stem.position.copy(a).add(b).multiplyScalar(0.5);
+  stem.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
   g.add(stem);
-  const hook = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.003, 6, 16, Math.PI * 1.3), wire);
-  hook.position.set(0, H + 0.075, 0.006);
-  hook.rotation.z = -Math.PI * 0.15;
+  // the hook: an open ring in the wall's plane, its top over the coat hook's shaft
+  const hook = new THREE.Mesh(
+    new THREE.TorusGeometry(HANGER.r, 0.003, 6, 20, Math.PI * 1.35),
+    wire,
+  );
+  hook.position.set(0, hy, hz);
+  hook.rotation.z = -Math.PI * 0.5; // the opening faces down-right, the closed side up and over
   g.add(hook);
   g.traverse((o) => (o.castShadow = true));
-  g.position.set(x + nx * 0.03, top - H - 0.1, z + nz * 0.03);
+  // the jersey hangs flat against the wall, straight below the coat hook its ring is on
+  g.position.set(x + nx * 0.006, hookY - HANGER.below - (H + 0.07), z + nz * 0.006);
   g.rotation.y = Math.atan2(nx, nz);
   levelGroup.add(g);
   return g;
