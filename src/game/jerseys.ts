@@ -19,9 +19,13 @@ export const JERSEY_COL = {
 };
 /** Collar-to-hem height, m (the outline scales to it). */
 export const JERSEY_H = 0.9;
-/** The hanger's wire hook: ring radius, and where its centre sits against a coat hook at (0, hookY)
- *  on the wall: below the hook's shaft (so the ring's top rests on it) and out near its tip. */
-export const HANGER = { r: 0.022, below: 0.006, out: 0.062 };
+/** The jersey's thickness (m, a folded-over shirt with a hanger in it, edges rounded) and how far its
+ *  back stands off the wall. */
+export const JERSEY_DEPTH = { body: 0.026, round: 0.007, off: 0.02 };
+/** The hanger's wire hook: ring radius, and its centre against a coat hook at hookY: down by its
+ *  radius less the shaft's (so the ring's top rests on the top of the shaft) and out from the wall
+ *  only a touch, so its top meets the wall at the top of the coat hook. */
+export const HANGER = { r: 0.022, top: 0.011, out: 0.012 };
 
 // ---------- The traced outline, in the template's pixels (back view, x right, y down) ----------
 // Centre line x = 760; collar top y = 52; hem y = 522. Right half, collar to hem; mirrored for the left.
@@ -271,40 +275,47 @@ export function hangJersey(
   const shape = new THREE.Shape(
     outlinePx().map(([px, py]) => new THREE.Vector2((px - CX) * S, (HEM - py) * S)),
   );
-  const geo = new THREE.ShapeGeometry(shape),
+  const D = JERSEY_DEPTH,
+    geo = new THREE.ExtrudeGeometry(shape, {
+      depth: D.body,
+      bevelEnabled: true,
+      bevelThickness: D.round,
+      bevelSize: D.round,
+      bevelSegments: 3,
+      curveSegments: 4,
+    }),
     pos = geo.attributes.position,
     uv = geo.attributes.uv;
   const { x0, y0, x1, y1 } = BOX;
   for (let i = 0; i < pos.count; i++) {
     const px = pos.getX(i) / S + CX,
       py = HEM - pos.getY(i) / S;
-    uv.setXY(i, (px - x0) / (x1 - x0), 1 - (py - y0) / (y1 - y0));
+    uv.setXY(i, (px - x0) / (x1 - x0), 1 - (py - y0) / (y1 - y0)); // front, back and edges alike
   }
-  const body = new THREE.Mesh(
-    geo,
-    new THREE.MeshStandardMaterial({
-      map: jerseyTexture(name, num),
-      roughness: 0.85,
-      side: THREE.DoubleSide,
-    }),
-  );
-  body.position.z = 0.012;
+  geo.computeVertexNormals();
+  // front and back carry the drawn jersey; the rounded edges (extrude group 1) are plain cloth
+  const body = new THREE.Mesh(geo, [
+    new THREE.MeshStandardMaterial({ map: jerseyTexture(name, num), roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ color: JERSEY_COL.navy, roughness: 0.9 }),
+  ]);
+  body.position.z = D.off + D.round; // its back face (bevel included) stands D.off off the wall
   g.add(body);
   // the hanger, inside the jersey: its shoulder bars sit behind the cloth, following the shoulders,
   // so only the wire shows, rising from the collar to a hook round the coat hook
   const wire = new THREE.MeshStandardMaterial({ color: 0xb8bcc0, metalness: 0.8, roughness: 0.3 }),
     plastic = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.5 }),
-    H = JERSEY_H;
+    H = JERSEY_H,
+    mid = D.off + D.round + D.body / 2; // the hanger runs through the middle of the jersey
   for (const side of [-1, 1]) {
     const arm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 0.008), plastic);
-    arm.position.set(side * 0.085, H - 0.04, 0.004);
+    arm.position.set(side * 0.085, H - 0.04, mid);
     arm.rotation.z = -side * 0.55;
     g.add(arm);
   }
   // the hook ring's centre, in the jersey's frame (z out from the wall)
   const hy = H + 0.07,
     hz = HANGER.out;
-  const a = new THREE.Vector3(0, H - 0.04, 0.006),
+  const a = new THREE.Vector3(0, H - 0.04, mid),
     b = new THREE.Vector3(0, hy - HANGER.r, hz),
     stem = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, a.distanceTo(b), 8), wire);
   stem.position.copy(a).add(b).multiplyScalar(0.5);
@@ -319,8 +330,8 @@ export function hangJersey(
   hook.rotation.z = -Math.PI * 0.5; // the opening faces down-right, the closed side up and over
   g.add(hook);
   g.traverse((o) => (o.castShadow = true));
-  // the jersey hangs flat against the wall, straight below the coat hook its ring is on
-  g.position.set(x + nx * 0.006, hookY - HANGER.below - (H + 0.07), z + nz * 0.006);
+  // the jersey hangs just off the wall, straight below the coat hook its ring is on
+  g.position.set(x, hookY + HANGER.top - HANGER.r - hy, z);
   g.rotation.y = Math.atan2(nx, nz);
   levelGroup.add(g);
   return g;
