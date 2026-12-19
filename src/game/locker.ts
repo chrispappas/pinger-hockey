@@ -593,9 +593,27 @@ function buildBin() {
 /** This throw has been above the can's / bin's opening (only a ball dropping in through the top scores). */
 export const overTop = { shot: 0, can: false, bin: false };
 export function lockerScore() {
-  if (!L.throw || state.phase !== 'flying' || state.scored || !proj) return;
-  const p = proj.position,
-    rb = proj.radius;
+  if (L.id !== 'locker' || state.phase !== 'flying' || state.scored || !proj) return;
+  const rb = proj.radius;
+  // the ball in the room's own frame (mini sticks turns the whole room about the net)
+  let p: { x: number; y: number; z: number } = proj.position;
+  if (builtMini) {
+    const f = miniFrame(),
+      c = Math.cos(f.ang),
+      s = Math.sin(f.ang),
+      x = p.x - f.x,
+      z = p.z - f.z;
+    p = { x: x * c - z * s, y: p.y, z: x * s + z * c };
+    // mini sticks: the net scores the usual way; the bathroom still counts
+    if (p.x > BATH.x0 + 0.15) {
+      state.scored = state.crossed = true;
+      state.scoreX = p.x;
+      state.scoreY = p.y;
+      state.scoredIn = 'bath';
+      resolve();
+    }
+    return;
+  }
   if (state.shotAt !== overTop.shot)
     Object.assign(overTop, { shot: state.shotAt, can: false, bin: false });
   const inCan = Math.hypot(p.x - CAN.x, p.z - CAN.z) < CAN.r * 0.88 - rb,
