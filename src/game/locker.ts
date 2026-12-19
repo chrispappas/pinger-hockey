@@ -10,6 +10,7 @@ import { M, STEP, world, type MaterialName } from './physics';
 import { S, type TossId } from '../store';
 import { BOTTLE_KINDS, placeBottle } from './bottles';
 import { resolve } from './hud';
+import { JERSEY_TOP, hangJersey } from './jerseys';
 
 /** The room's size against its first layout: ×√1.1 each way, 10% more floor. */
 export const ROOM_SCALE = Math.sqrt(1.1);
@@ -194,6 +195,18 @@ export function buildLocker() {
       new CANNON.Vec3(x, H / 2, z),
       'plastic',
     );
+  }
+  // two jerseys hung on stall hooks, well apart
+  const pick = seats[(Math.random() * seats.length) | 0],
+    far = seats.filter((s) => Math.hypot(s.x - pick.x, s.z - pick.z) > 2.5),
+    other =
+      far[(Math.random() * far.length) | 0] ?? seats[(seats.indexOf(pick) + 6) % seats.length];
+  for (const [s, name, num] of [
+    [pick, 'PINGER', '16'],
+    [other, 'PAPPAS', '3'],
+  ] as const) {
+    const back = 0.25 + BENCH.d / 2; // seat -> the wall behind it
+    hangJersey(name, num, s.x - s.nx * back, s.z - s.nz * back, s.nx, s.nz, JERSEY_TOP);
   }
   buildBathroom();
   buildCan();

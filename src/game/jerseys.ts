@@ -1,0 +1,263 @@
+// Hockey jerseys hung on the wall on hangers, back out. The outline is traced from a flat jersey
+// template (back view): broad sloping shoulders, long sleeves angling slightly out to square cuffs,
+// a straight-sided body. One mesh cut to that outline carries a canvas drawn in the same traced
+// coordinates: the Pinger nameplate's navy (lightened), a wide white / red / white band straight
+// across each forearm and round the hem, a yoke seam, a namebar and the number, lettered in the
+// logo's College Block face (blockFont.ts) and edged in red.
+import * as THREE from 'three';
+import { ctx2d } from './textures';
+import { levelGroup } from './level';
+import { BLOCK } from './blockFont';
+
+/** The nameplate's colours, lightened 10% toward white (the logo's navy reads near-black on a wall). */
+export const JERSEY_COL = {
+  navy: '#2c3a50',
+  bar: '#344662',
+  seam: '#1e2a3c',
+  red: '#e23c3f',
+  white: '#ffffff',
+};
+/** Collar-to-hem height, m (the outline scales to it), and how high the collar hangs. */
+export const JERSEY_H = 0.9,
+  JERSEY_TOP = 1.66;
+
+// ---------- The traced outline, in the template's pixels (back view, x right, y down) ----------
+// Centre line x = 760; collar top y = 52; hem y = 522. Right half, collar to hem; mirrored for the left.
+const CX = 760,
+  TOP = 52,
+  HEM = 522;
+const RIGHT: [number, number][] = [
+  [818, 52], // collar corner
+  [905, 86], // shoulder point
+  [928, 128], // top of the sleeve
+  [989, 470], // cuff, outer corner
+  [984, 486],
+  [932, 494], // cuff, inner corner
+  [897, 350], // armpit: the sleeve's inner edge meets the body
+  [899, 522], // hem corner
+];
+/** The sleeve: its shoulder seam and the axis it hangs along (template px), for bands across it. */
+const SLEEVE = {
+  seamTop: [905, 92] as const,
+  seamArm: [897, 350] as const,
+  cuffMid: [960, 488] as const,
+};
+const S = JERSEY_H / (HEM - TOP); // metres per template px
+/** Canvas: the template's bounding box, at this many canvas px per template px. */
+const BOX = { x0: 520, y0: 40, x1: 1000, y1: 530, k: 2 };
+const outlinePx = (): [number, number][] => [
+  ...RIGHT.map(([x, y]) => [2 * CX - x, y] as [number, number]).reverse(),
+  ...RIGHT,
+];
+
+/** Write text in the logo's block face, centred on (cx, baseline), capitals cap px tall: stroked
+ *  (the border) then filled. */
+function blockText(
+  x: CanvasRenderingContext2D,
+  text: string,
+  cx: number,
+  baseline: number,
+  cap: number,
+  fill: string,
+  stroke?: { col: string; w: number },
+  track = 0.08,
+) {
+  const k = cap / BLOCK.capH,
+    gap = BLOCK.capH * track,
+    glyphs = text
+      .split('')
+      .map((c) => BLOCK.glyphs[c])
+      .filter(Boolean),
+    w = glyphs.reduce((a, g) => a + g.adv, 0) + gap * (glyphs.length - 1);
+  x.save();
+  x.translate(cx - (w * k) / 2, baseline);
+  x.scale(k, k);
+  const paths = glyphs.map((g) => new Path2D(g.d));
+  const pass = (stroked: boolean) => {
+    x.save();
+    paths.forEach((p, i) => {
+      if (stroked) x.stroke(p);
+      else x.fill(p);
+      x.translate(glyphs[i].adv + gap, 0);
+    });
+    x.restore();
+  };
+  if (stroke) {
+    x.strokeStyle = stroke.col;
+    x.lineWidth = (stroke.w * 2) / k; // half of it hides under the fill
+    x.lineJoin = 'miter';
+    pass(true);
+  }
+  x.fillStyle = fill;
+  pass(false);
+  x.restore();
+}
+/** The band: white, navy gap, red, navy gap, white, as fractions of its width. */
+const BAND: [string, number][] = [
+  [JERSEY_COL.white, 0.24],
+  [JERSEY_COL.navy, 0.08],
+  [JERSEY_COL.red, 0.36],
+  [JERSEY_COL.navy, 0.08],
+  [JERSEY_COL.white, 0.24],
+];
+/** Draw a band of width w (px) along a line, from (ax, ay) across to (bx, by), stacked toward (nx, ny). */
+function band(
+  x: CanvasRenderingContext2D,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  nx: number,
+  ny: number,
+  w: number,
+) {
+  let t = 0;
+  for (const [col, f] of BAND) {
+    const a = t * w,
+      b = (t + f) * w;
+    x.fillStyle = col;
+    x.beginPath();
+    x.moveTo(ax + nx * a, ay + ny * a);
+    x.lineTo(bx + nx * a, by + ny * a);
+    x.lineTo(bx + nx * b, by + ny * b);
+    x.lineTo(ax + nx * b, ay + ny * b);
+    x.closePath();
+    x.fill();
+    t += f;
+  }
+}
+
+function jerseyTexture(name: string, num: string) {
+  const { x0, y0, x1, y1, k } = BOX,
+    c = document.createElement('canvas');
+  c.width = (x1 - x0) * k;
+  c.height = (y1 - y0) * k;
+  const x = ctx2d(c);
+  x.scale(k, k);
+  x.translate(-x0, -y0); // draw in template px from here on
+  // clip to the outline so bands stop at its edge
+  const out = outlinePx();
+  x.beginPath();
+  out.forEach(([px, py], i) => (i ? x.lineTo(px, py) : x.moveTo(px, py)));
+  x.closePath();
+  x.save();
+  x.clip();
+  x.fillStyle = JERSEY_COL.navy;
+  x.fillRect(x0, y0, x1 - x0, y1 - y0);
+  // a faint knit so it isn't flat plastic
+  x.fillStyle = 'rgba(255,255,255,0.03)';
+  for (let yy = y0; yy < y1; yy += 3)
+    for (let xx = x0 + ((yy / 3) % 2) * 1.5; xx < x1; xx += 3) x.fillRect(xx, yy, 0.8, 0.8);
+  // hem band, straight across the body
+  band(x, 600, 428, 920, 428, 0, 1, 40);
+  // a band straight across each forearm: square to the sleeve's axis, as on the template
+  for (const side of [-1, 1]) {
+    const sx = (px: number) => CX + side * (px - CX);
+    const [tx, ty] = SLEEVE.seamTop,
+      [cx, cy] = SLEEVE.cuffMid,
+      ax = cx - tx,
+      ay = cy - ty,
+      L = Math.hypot(ax, ay),
+      ux = ax / L,
+      uy = ay / L; // down the sleeve
+    // the band's top edge 62% of the way down the sleeve, spanning it with room to spare
+    const mx = tx + ax * 0.6,
+      my = ty + ay * 0.6,
+      px = -uy,
+      py = ux; // across the sleeve
+    band(x, sx(mx - px * 60), my - py * 60, sx(mx + px * 60), my + py * 60, side * ux, uy, 36);
+  }
+  // seams: the yoke across the shoulders, and each sleeve's seam from shoulder to armpit
+  x.strokeStyle = JERSEY_COL.seam;
+  x.lineWidth = 1.6;
+  x.beginPath();
+  x.moveTo(600, 118);
+  x.quadraticCurveTo(CX, 112, 920, 118);
+  for (const side of [-1, 1]) {
+    const sx = (px: number) => CX + side * (px - CX);
+    x.moveTo(sx(SLEEVE.seamTop[0]), SLEEVE.seamTop[1]);
+    x.lineTo(sx(SLEEVE.seamArm[0]), SLEEVE.seamArm[1]);
+  }
+  x.stroke();
+  // collar band
+  x.fillStyle = JERSEY_COL.seam;
+  x.beginPath();
+  x.moveTo(702, 52);
+  x.lineTo(818, 52);
+  x.quadraticCurveTo(CX, 70, 702, 52);
+  x.fill();
+  // namebar, name and number
+  x.fillStyle = JERSEY_COL.bar;
+  x.fillRect(CX - 92, 140, 184, 52);
+  blockText(x, name, CX, 184, 36, JERSEY_COL.white, undefined, 0.1);
+  blockText(x, num, CX, 372, 150, JERSEY_COL.white, { col: JERSEY_COL.red, w: 5 }, 0.12);
+  x.restore();
+  // a soft dark edge round the outline, like the template's line
+  x.strokeStyle = 'rgba(0,0,0,0.45)';
+  x.lineWidth = 2.5;
+  x.beginPath();
+  out.forEach(([px, py], i) => (i ? x.lineTo(px, py) : x.moveTo(px, py)));
+  x.closePath();
+  x.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+/** A jersey on a hanger, flat against a wall at (x, z) facing out along (nx, nz), its collar at top. */
+export function hangJersey(
+  name: string,
+  num: string,
+  x: number,
+  z: number,
+  nx: number,
+  nz: number,
+  top: number,
+) {
+  const g = new THREE.Group();
+  const shape = new THREE.Shape(
+    outlinePx().map(([px, py]) => new THREE.Vector2((px - CX) * S, (HEM - py) * S)),
+  );
+  const geo = new THREE.ShapeGeometry(shape),
+    pos = geo.attributes.position,
+    uv = geo.attributes.uv;
+  const { x0, y0, x1, y1 } = BOX;
+  for (let i = 0; i < pos.count; i++) {
+    const px = pos.getX(i) / S + CX,
+      py = HEM - pos.getY(i) / S;
+    uv.setXY(i, (px - x0) / (x1 - x0), 1 - (py - y0) / (y1 - y0));
+  }
+  const body = new THREE.Mesh(
+    geo,
+    new THREE.MeshStandardMaterial({
+      map: jerseyTexture(name, num),
+      roughness: 0.85,
+      side: THREE.DoubleSide,
+    }),
+  );
+  body.position.z = 0.012;
+  g.add(body);
+  // the hanger: its shoulder bar shows just above the collar, a wire hook rises over the coat hook
+  const wire = new THREE.MeshStandardMaterial({ color: 0xb8bcc0, metalness: 0.8, roughness: 0.3 }),
+    plastic = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.5 }),
+    H = JERSEY_H;
+  for (const side of [-1, 1]) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.02, 0.016), plastic);
+    arm.position.set(side * 0.1, H - 0.01, 0.004);
+    arm.rotation.z = -side * 0.36;
+    g.add(arm);
+  }
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.05, 8), wire);
+  stem.position.set(0, H + 0.03, 0.006);
+  g.add(stem);
+  const hook = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.003, 6, 16, Math.PI * 1.3), wire);
+  hook.position.set(0, H + 0.075, 0.006);
+  hook.rotation.z = -Math.PI * 0.15;
+  g.add(hook);
+  g.traverse((o) => (o.castShadow = true));
+  g.position.set(x + nx * 0.03, top - H - 0.1, z + nz * 0.03);
+  g.rotation.y = Math.atan2(nx, nz);
+  levelGroup.add(g);
+  return g;
+}
