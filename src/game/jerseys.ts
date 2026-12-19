@@ -9,12 +9,12 @@ import { ctx2d } from './textures';
 import { levelGroup } from './level';
 import { BLOCK } from './blockFont';
 
-/** The nameplate's colours, lightened 10% toward white (the logo's navy reads near-black on a wall). */
+/** The logo's own colours (public/logo/pinger-nameplate.svg), so the crest matches the cloth. */
 export const JERSEY_COL = {
-  navy: '#2c3a50',
-  bar: '#344662',
-  seam: '#1e2a3c',
-  red: '#e23c3f',
+  navy: '#14243c',
+  bar: '#182a45',
+  seam: '#0c1626', // seams and the neck opening: a shade under the navy
+  red: '#df262a',
   white: '#ffffff',
 };
 /** Collar-to-hem height, m (the outline scales to it). */
@@ -267,8 +267,8 @@ function drawFront(x: CanvasRenderingContext2D) {
 }
 /** The crest on the front: the app's P icon itself, square in its red box, centred at (cx, cy) in
  *  template px, size px wide. */
-// top edge at y 218: 5 cm (26 px) under the laces' loose ends
-export const CREST = { src: '/icon-512.png', cx: 760, cy: 305, size: 173 };
+// top edge at y 192, level with the laces' loose ends
+export const CREST = { src: '/icon-512.png', cx: 760, cy: 279, size: 173 };
 let crestImg: HTMLImageElement | null = null;
 /** Draw the crest onto a front canvas once the icon has loaded, then refresh its texture. */
 function drawCrest(c: HTMLCanvasElement, t: THREE.CanvasTexture) {
