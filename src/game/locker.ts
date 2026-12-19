@@ -523,23 +523,27 @@ function buildBin() {
   panel(t, h, d, -w / 2, h / 2, 0);
   panel(t, h, d, w / 2, h / 2, 0);
   panel(w, t, d, 0, 0.04, 0);
-  body.position.set(0, 0, 0);
+  body.position.set(x, 0, z); // the panels' offsets are from the bin's centre
   world.addBody(body);
 }
 
 /** Has the tape ball ended up in the can, the bin or the bathroom? Called every physics step. */
+/** This throw has been above the can's / bin's opening (only a ball dropping in through the top scores). */
+export const overTop = { shot: 0, can: false, bin: false };
 export function lockerScore() {
   if (L.id !== 'locker' || state.phase !== 'flying' || state.scored || !proj) return;
   const p = proj.position,
     rb = proj.radius;
+  if (state.shotAt !== overTop.shot)
+    Object.assign(overTop, { shot: state.shotAt, can: false, bin: false });
+  const inCan = Math.hypot(p.x - CAN.x, p.z - CAN.z) < CAN.r * 0.88 - rb,
+    inBin = Math.abs(p.x - BIN.x) < BIN.w / 2 - rb && Math.abs(p.z - BIN.z) < BIN.d / 2 - rb;
+  // a bin only counts a ball that came in over its rim: seen above the opening first, then down in it
+  if (inCan && p.y > CAN.h) overTop.can = true;
+  if (inBin && p.y > BIN.h) overTop.bin = true;
   let where: 'can' | 'bin' | 'bath' | null = null;
-  if (Math.hypot(p.x - CAN.x, p.z - CAN.z) < CAN.r * 0.88 - rb && p.y < CAN.h - rb) where = 'can';
-  else if (
-    Math.abs(p.x - BIN.x) < BIN.w / 2 - rb &&
-    Math.abs(p.z - BIN.z) < BIN.d / 2 - rb &&
-    p.y < BIN.h - rb
-  )
-    where = 'bin';
+  if (inCan && overTop.can && p.y < CAN.h - rb) where = 'can';
+  else if (inBin && overTop.bin && p.y < BIN.h - rb) where = 'bin';
   else if (p.x > BATH.x0 + 0.15) where = 'bath';
   if (!where) return;
   state.scored = state.crossed = true;
