@@ -85,7 +85,7 @@ function clipTo(x: CanvasRenderingContext2D, pts: [number, number][]) {
 /** The jerseys hung in the locker room: edit freely. Names use A-Z, space, . - ' (lower case is
  *  raised); numbers are up to two digits. Long names shrink to fit the namebar. Each hangs on a
  *  different stall, spread round the room; extras beyond the stall count are left off. */
-export const JERSEYS: { name: string; num: string }[] = [
+export const JERSEYS: { name: string; num: string; front?: boolean }[] = [
   { name: 'PINGER', num: '16' },
   { name: 'PAPPAS', num: '3' },
   { name: 'SNIPES', num: '91' },
@@ -95,6 +95,9 @@ export const JERSEYS: { name: string; num: string }[] = [
   { name: 'SHORE', num: '69' },
   { name: 'BUFF', num: '33' },
   { name: 'DUCKY', num: '10' },
+  // hung front out: the V-neck and the P crest
+  { name: 'PINGER', num: '9', front: true },
+  { name: 'PINGER', num: '27', front: true },
 ];
 
 /** Write text in the logo's block face, centred on (cx, baseline), capitals cap px tall (smaller if
@@ -176,7 +179,113 @@ function band(
   }
 }
 
-function jerseyTexture(name: string, num: string) {
+/** Spread a canvas's drawing outward into the empty space round it by up to px: the rounded edges
+ *  bulge past the outline, and must still find the band colours there, not transparent black. */
+function bleed(c: HTMLCanvasElement, px: number) {
+  const x = ctx2d(c);
+  x.save();
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  x.globalCompositeOperation = 'destination-over';
+  for (let r = 2; r <= px; r += 2)
+    for (let a = 0; a < 8; a++)
+      x.drawImage(
+        c,
+        Math.round(Math.cos((a * Math.PI) / 4) * r),
+        Math.round(Math.sin((a * Math.PI) / 4) * r),
+      );
+  x.restore();
+}
+function texture(c: HTMLCanvasElement) {
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+/** The front's own parts, in template px. That face is seen from the wall side, so the canvas comes
+ *  out mirrored: draw it flipped about the centre line so the P reads the right way round. */
+function drawFront(x: CanvasRenderingContext2D) {
+  x.save();
+  x.translate(2 * CX, 0);
+  x.scale(-1, 1);
+  // the V-neck: a darker insert dropping from the collar to a point, trimmed in white
+  const vTop = 52,
+    vTip = 150,
+    vHalf = 46;
+  x.fillStyle = JERSEY_COL.seam;
+  x.beginPath();
+  x.moveTo(CX - vHalf, vTop);
+  x.lineTo(CX + vHalf, vTop);
+  x.lineTo(CX, vTip);
+  x.closePath();
+  x.fill();
+  x.strokeStyle = JERSEY_COL.white;
+  x.lineWidth = 5;
+  x.lineJoin = 'round';
+  x.beginPath();
+  x.moveTo(CX - vHalf - 14, vTop);
+  x.quadraticCurveTo(CX - vHalf, vTop + 6, CX - vHalf + 4, vTop + 4);
+  x.lineTo(CX, vTip);
+  x.lineTo(CX + vHalf - 4, vTop + 4);
+  x.quadraticCurveTo(CX + vHalf, vTop + 6, CX + vHalf + 14, vTop);
+  x.stroke();
+  // laces criss-crossing the V through eyelets, tied off with two loose ends
+  const eyes: [number, number][] = [];
+  for (let i = 0; i < 4; i++) {
+    const y = vTop + 18 + i * 20,
+      half = (vHalf - 4) * (1 - (y - vTop) / (vTip - vTop)) + 6;
+    eyes.push([CX - half, y], [CX + half, y]);
+  }
+  x.fillStyle = JERSEY_COL.white;
+  for (const [ex, ey] of eyes) {
+    x.beginPath();
+    x.arc(ex, ey, 2.6, 0, Math.PI * 2);
+    x.fill();
+  }
+  x.strokeStyle = '#f4f1ea';
+  x.lineWidth = 2.6;
+  x.lineCap = 'round';
+  x.beginPath();
+  for (let i = 0; i + 3 < eyes.length; i += 2) {
+    x.moveTo(...eyes[i]);
+    x.lineTo(...eyes[i + 3]);
+    x.moveTo(...eyes[i + 1]);
+    x.lineTo(...eyes[i + 2]);
+  }
+  const [lx, ly] = eyes[eyes.length - 2],
+    [rx, ry] = eyes[eyes.length - 1];
+  x.moveTo(lx, ly);
+  x.quadraticCurveTo(CX - 10, ly + 30, CX - 14, ly + 62);
+  x.moveTo(rx, ry);
+  x.quadraticCurveTo(CX + 10, ry + 30, CX + 16, ry + 58);
+  x.stroke();
+  x.restore();
+}
+/** The crest on the front: the app's P icon itself, square in its red box, centred at (cx, cy) in
+ *  template px, size px wide. */
+export const CREST = { src: '/icon-512.png', cx: 760, cy: 285, size: 120 };
+let crestImg: HTMLImageElement | null = null;
+/** Draw the crest onto a front canvas once the icon has loaded, then refresh its texture. */
+function drawCrest(c: HTMLCanvasElement, t: THREE.CanvasTexture) {
+  const img = (crestImg ??= Object.assign(new Image(), { src: CREST.src }));
+  const paint = () => {
+    const x = ctx2d(c),
+      { k, x0, y0 } = BOX,
+      s = CREST.size;
+    x.save();
+    x.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
+    // the front is seen from behind its canvas: flip so the P reads the right way round
+    x.translate(2 * CREST.cx, 0);
+    x.scale(-1, 1);
+    x.drawImage(img, CREST.cx - s / 2, CREST.cy - s / 2, s, s);
+    x.restore();
+    t.needsUpdate = true;
+  };
+  if (img.complete && img.naturalWidth) paint();
+  else img.addEventListener('load', paint, { once: true });
+}
+/** One face of a jersey: its back (namebar and number); its front (the template's lace-up V-neck and
+ *  the app's P icon as the crest); or its edge: just the bands, so they wrap round the rounded sides. */
+function jerseyTexture(name: string, num: string, face: 'back' | 'front' | 'edge' = 'back') {
   const { x0, y0, x1, y1, k } = BOX,
     c = document.createElement('canvas');
   c.width = (x1 - x0) * k;
@@ -242,6 +351,14 @@ function jerseyTexture(name: string, num: string) {
   x.lineTo(818, 52);
   x.quadraticCurveTo(CX, 70, 702, 52);
   x.fill();
+  if (face !== 'back') {
+    if (face === 'front') drawFront(x);
+    x.restore();
+    if (face === 'edge') bleed(c, 12);
+    const t = texture(c);
+    if (face === 'front') drawCrest(c, t);
+    return t;
+  }
   // namebar, name and number
   x.fillStyle = JERSEY_COL.bar;
   x.fillRect(CX - 92, 140, 184, 52);
@@ -255,10 +372,7 @@ function jerseyTexture(name: string, num: string) {
   out.forEach(([px, py], i) => (i ? x.lineTo(px, py) : x.moveTo(px, py)));
   x.closePath();
   x.stroke();
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
+  return texture(c);
 }
 
 /** A jersey on a hanger, hung from the coat hook on the wall at (x, z), height hookY, the wall facing
@@ -271,6 +385,7 @@ export function hangJersey(
   nx: number,
   nz: number,
   hookY: number,
+  showFront = false,
 ) {
   const g = new THREE.Group();
   const shape = new THREE.Shape(
@@ -294,12 +409,27 @@ export function hangJersey(
     uv.setXY(i, (px - x0) / (x1 - x0), 1 - (py - y0) / (y1 - y0)); // front, back and edges alike
   }
   geo.computeVertexNormals();
-  // front and back carry the drawn jersey; the rounded edges (extrude group 1) are plain cloth
+  // the caps group holds the wall-side face (the jersey's front) then the outward one (its back):
+  // give the front its own material
+  const caps = geo.groups[0],
+    half = caps.count / 2;
+  geo.groups.splice(
+    0,
+    1,
+    { start: caps.start, count: half, materialIndex: 2 },
+    { start: caps.start + half, count: half, materialIndex: 0 },
+  );
+  // back, edges (extrude group 1: the bands carry on round them) and front
   const body = new THREE.Mesh(geo, [
     new THREE.MeshStandardMaterial({ map: jerseyTexture(name, num), roughness: 0.85 }),
-    new THREE.MeshStandardMaterial({ color: JERSEY_COL.navy, roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({ map: jerseyTexture(name, num, 'edge'), roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({ map: jerseyTexture(name, num, 'front'), roughness: 0.85 }),
   ]);
-  body.position.z = D.off + D.round; // its back face (bevel included) stands D.off off the wall
+  // its wall-side face (bevel included) stands D.off off the wall; turned round to show its front
+  if (showFront) {
+    body.rotation.y = Math.PI;
+    body.position.z = D.off + D.round + D.body;
+  } else body.position.z = D.off + D.round;
   g.add(body);
   // the hanger, inside the jersey: its shoulder bars sit behind the cloth, following the shoulders,
   // so only the wire shows, rising from the collar to a hook round the coat hook

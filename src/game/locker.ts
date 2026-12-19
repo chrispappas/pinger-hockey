@@ -203,7 +203,7 @@ export function buildLocker() {
     start = (Math.random() * seats.length) | 0;
   for (let i = 0; i < n; i++) {
     const s = seats[(start + Math.round((i * seats.length) / n)) % seats.length],
-      { name, num } = JERSEYS[i];
+      { name, num, front } = JERSEYS[i];
     // on the stall's right-hand coat hook: the wall behind the seat, along the wall to the hook
     const back = 0.25 + BENCH.d / 2,
       ux = s.nz,
@@ -216,6 +216,7 @@ export function buildLocker() {
       s.nx,
       s.nz,
       WALL_HOOK.y,
+      front,
     );
   }
   buildBathroom();
