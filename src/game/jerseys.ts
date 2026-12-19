@@ -50,6 +50,8 @@ const SLEEVE: Record<'seamTop' | 'seamArm' | 'cuffMid', [number, number]> = {
   cuffMid: [960, 488],
 };
 const S = JERSEY_H / (HEM - TOP); // metres per template px
+/** How far the front's neckline dips below the collar, m. */
+const NECK_DROP = 0.1;
 /** Canvas: the template's bounding box, at this many canvas px per template px. */
 const BOX = { x0: 520, y0: 40, x1: 1000, y1: 530, k: 2 };
 const outlinePx = (): [number, number][] => [
@@ -207,26 +209,29 @@ function drawFront(x: CanvasRenderingContext2D) {
   x.save();
   x.translate(2 * CX, 0);
   x.scale(-1, 1);
-  // the V-neck: a darker insert dropping from the collar to a point, trimmed in white
-  const vTop = 52,
-    vTip = 118,
+  // the neckline scoops NECK_DROP below the back's collar: the opening shows the jersey's inside
+  const vTop = TOP + NECK_DROP / S,
+    vTip = vTop + 66,
     vHalf = 34;
   x.fillStyle = JERSEY_COL.seam;
   x.beginPath();
-  x.moveTo(CX - vHalf, vTop);
-  x.lineTo(CX + vHalf, vTop);
-  x.lineTo(CX, vTip);
-  x.closePath();
+  x.moveTo(702, TOP);
+  x.lineTo(818, TOP);
+  x.bezierCurveTo(816, vTop - 20, CX + vHalf + 10, vTop, CX + vHalf, vTop);
+  x.lineTo(CX, vTip); // and on down into the V
+  x.lineTo(CX - vHalf, vTop);
+  x.bezierCurveTo(CX - vHalf - 10, vTop, 704, vTop - 20, 702, TOP);
   x.fill();
+  // white trim round the scoop and down the V
   x.strokeStyle = JERSEY_COL.white;
   x.lineWidth = 5;
   x.lineJoin = 'round';
   x.beginPath();
-  x.moveTo(CX - vHalf - 14, vTop);
-  x.quadraticCurveTo(CX - vHalf, vTop + 6, CX - vHalf + 4, vTop + 4);
+  x.moveTo(702, TOP);
+  x.bezierCurveTo(704, vTop - 20, CX - vHalf - 10, vTop, CX - vHalf, vTop);
   x.lineTo(CX, vTip);
-  x.lineTo(CX + vHalf - 4, vTop + 4);
-  x.quadraticCurveTo(CX + vHalf, vTop + 6, CX + vHalf + 14, vTop);
+  x.lineTo(CX + vHalf, vTop);
+  x.bezierCurveTo(CX + vHalf + 10, vTop, 816, vTop - 20, 818, TOP);
   x.stroke();
   // laces criss-crossing the V through eyelets, tied off with two loose ends
   const eyes: [number, number][] = [];
