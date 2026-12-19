@@ -209,8 +209,8 @@ function drawFront(x: CanvasRenderingContext2D) {
   x.scale(-1, 1);
   // the V-neck: a darker insert dropping from the collar to a point, trimmed in white
   const vTop = 52,
-    vTip = 150,
-    vHalf = 46;
+    vTip = 118,
+    vHalf = 34;
   x.fillStyle = JERSEY_COL.seam;
   x.beginPath();
   x.moveTo(CX - vHalf, vTop);
@@ -230,8 +230,8 @@ function drawFront(x: CanvasRenderingContext2D) {
   x.stroke();
   // laces criss-crossing the V through eyelets, tied off with two loose ends
   const eyes: [number, number][] = [];
-  for (let i = 0; i < 4; i++) {
-    const y = vTop + 18 + i * 20,
+  for (let i = 0; i < 3; i++) {
+    const y = vTop + 14 + i * 16,
       half = (vHalf - 4) * (1 - (y - vTop) / (vTip - vTop)) + 6;
     eyes.push([CX - half, y], [CX + half, y]);
   }
@@ -254,9 +254,9 @@ function drawFront(x: CanvasRenderingContext2D) {
   const [lx, ly] = eyes[eyes.length - 2],
     [rx, ry] = eyes[eyes.length - 1];
   x.moveTo(lx, ly);
-  x.quadraticCurveTo(CX - 10, ly + 30, CX - 14, ly + 62);
+  x.quadraticCurveTo(CX - 10, ly + 20, CX - 10, ly + 42);
   x.moveTo(rx, ry);
-  x.quadraticCurveTo(CX + 10, ry + 30, CX + 16, ry + 58);
+  x.quadraticCurveTo(CX + 10, ry + 20, CX + 12, ry + 38);
   x.stroke();
   x.restore();
 }
