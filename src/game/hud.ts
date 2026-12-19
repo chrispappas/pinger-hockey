@@ -2,7 +2,7 @@ import { SHOTS_PER_SPOT } from './levels';
 // Hint, result card, stats and shot resolution.
 import { CARDS, pick, softPost } from './cards';
 import { S, saveStats } from '../store';
-import { horn, missReaction, whistleAt } from './audio';
+import { horn, missReaction, playClip, whistleAt } from './audio';
 import { L, proj, state } from './level';
 import { moveSpot, resetProj } from './spot';
 
@@ -93,7 +93,9 @@ export function resolve() {
   state.phase = 'done';
   state.doneAt = performance.now();
   if (state.scored) {
-    {
+    if (state.scoredIn === 'bath')
+      playClip('fog', 0.9); // into the bathroom: the gross foghorn
+    else {
       const w = performance.now() - whistleAt;
       w < 800 ? setTimeout(horn, 800 - w) : horn();
     }

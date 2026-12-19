@@ -29,7 +29,13 @@ export const CARDS: Record<string, readonly string[]> = {
   // locker room: where the tape ball ended up
   can: ['TRASH TALK', 'IN THE CAN', 'GARBAGE GOAL', 'BAGGED IT', 'NOTHING BUT BAG'],
   bin: ['RECYCLED', 'BLUE BIN BEAUTY', 'SORTED', 'REDUCE REUSE RIFLE'],
-  bath: ['FLUSHED IT', 'SHOWER TIME', 'OUT OF THE ROOM', 'TO THE TILES'],
+  bath: [
+    'REMEMBER TO FLUSH',
+    "POSEIDON'S KISS",
+    'SET THE TONE',
+    'WHO LEFT THE SEAT UP',
+    "PLUMBER'S NIGHTMARE",
+  ],
   duff: ['DUFFED IT', 'OOPSIE', 'WHIFF', 'SHANKED IT', 'FAN ON IT'],
   ping: ['PING!', 'CLANG', 'IRON', 'TING', 'RANG IT'],
   barOut: ['BAR DOINK', 'BAR DOINK', 'CROSSBAR', 'SO CLOSE TO BAR DOWN', 'BAR & OUT'],
