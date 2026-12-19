@@ -10,7 +10,7 @@ import { M, STEP, world, type MaterialName } from './physics';
 import { S, type TossId } from '../store';
 import { BOTTLE_KINDS, placeBottle } from './bottles';
 import { resolve } from './hud';
-import { JERSEYS, hangJersey } from './jerseys';
+import { JERSEYS, KITS, hangJersey } from './jerseys';
 
 /** The room's size against its first layout: ×√1.1 each way, 10% more floor. */
 export const ROOM_SCALE = Math.sqrt(1.1);
@@ -203,7 +203,7 @@ export function buildLocker() {
     start = (Math.random() * seats.length) | 0;
   for (let i = 0; i < n; i++) {
     const s = seats[(start + Math.round((i * seats.length) / n)) % seats.length],
-      { name, num, front } = JERSEYS[i];
+      { name, num, front, kit } = JERSEYS[i];
     // on the stall's right-hand coat hook: the wall behind the seat, along the wall to the hook
     const back = 0.25 + BENCH.d / 2,
       ux = s.nz,
@@ -217,6 +217,7 @@ export function buildLocker() {
       s.nz,
       WALL_HOOK.y,
       front,
+      KITS[kit ?? 'home'],
     );
   }
   buildBathroom();

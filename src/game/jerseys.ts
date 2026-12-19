@@ -17,6 +17,64 @@ export const JERSEY_COL = {
   red: '#df262a',
   white: '#ffffff',
 };
+/** A colourway. stripe/gap/red make up the bands (stripe outside, gap between, red in the middle);
+ *  yoke, if set, colours the shoulders down to the yoke seam, with yokeLine (a stripe) under it. */
+export type Kit = {
+  body: string;
+  knit: string;
+  seam: string;
+  stripe: string;
+  gap: string;
+  red: string;
+  yoke?: string;
+  yokeLine?: string;
+  collar: string;
+  inside: string;
+  trim: string;
+  lace: string;
+  bar?: string;
+  letter: string;
+  num: string;
+  numEdge: string;
+};
+export const KITS = {
+  /** Navy, white and red stripes, white lettering on a navy namebar. */
+  home: {
+    body: JERSEY_COL.navy,
+    knit: 'rgba(255,255,255,0.03)',
+    seam: JERSEY_COL.seam,
+    stripe: JERSEY_COL.white,
+    gap: JERSEY_COL.navy,
+    red: JERSEY_COL.red,
+    collar: JERSEY_COL.seam,
+    inside: JERSEY_COL.seam,
+    trim: JERSEY_COL.white,
+    lace: '#f4f1ea',
+    bar: JERSEY_COL.bar,
+    letter: JERSEY_COL.white,
+    num: JERSEY_COL.white,
+    numEdge: JERSEY_COL.red,
+  },
+  /** White, with navy shoulders over a red stripe, navy and red bands, red laces and neck trim, navy
+   *  lettering straight on the cloth. */
+  white: {
+    body: '#f6f7f4',
+    knit: 'rgba(0,0,0,0.035)',
+    seam: 'rgba(12,22,38,0.25)',
+    stripe: JERSEY_COL.navy,
+    gap: '#f6f7f4',
+    red: JERSEY_COL.red,
+    yoke: JERSEY_COL.navy,
+    yokeLine: JERSEY_COL.red,
+    collar: JERSEY_COL.navy,
+    inside: '#cfd5dd',
+    trim: JERSEY_COL.red,
+    lace: JERSEY_COL.red,
+    letter: JERSEY_COL.navy,
+    num: JERSEY_COL.navy,
+    numEdge: JERSEY_COL.red,
+  },
+} satisfies Record<string, Kit>;
 /** Collar-to-hem height, m (the outline scales to it). */
 export const JERSEY_H = 0.9;
 /** The jersey's thickness (m, a folded-over shirt with a hanger in it, edges rounded) and how far its
@@ -87,19 +145,19 @@ function clipTo(x: CanvasRenderingContext2D, pts: [number, number][]) {
 /** The jerseys hung in the locker room: edit freely. Names use A-Z, space, . - ' (lower case is
  *  raised); numbers are up to two digits. Long names shrink to fit the namebar. Each hangs on a
  *  different stall, spread round the room; extras beyond the stall count are left off. */
-export const JERSEYS: { name: string; num: string; front?: boolean }[] = [
+export const JERSEYS: { name: string; num: string; front?: boolean; kit?: keyof typeof KITS }[] = [
   { name: 'PINGER', num: '16' },
   { name: 'PAPPAS', num: '3' },
   { name: 'SNIPES', num: '91' },
   { name: 'CELLY', num: '19' },
   { name: 'BARDOWN', num: '7' },
   { name: 'MCDANGLES', num: '88' },
-  { name: 'SHORE', num: '69' },
-  { name: 'BUFF', num: '33' },
+  { name: 'SHORE', num: '69', kit: 'white' },
+  { name: 'BUFF', num: '33', kit: 'white' },
   { name: 'DUCKY', num: '10' },
   // hung front out: the V-neck and the P crest
   { name: 'PINGER', num: '9', front: true },
-  { name: 'PINGER', num: '27', front: true },
+  { name: 'PINGER', num: '27', front: true, kit: 'white' },
 ];
 
 /** Write text in the logo's block face, centred on (cx, baseline), capitals cap px tall (smaller if
@@ -146,13 +204,13 @@ function blockText(
   pass(false);
   x.restore();
 }
-/** The band: white, navy gap, red, navy gap, white, as fractions of its width. */
-const BAND: [string, number][] = [
-  [JERSEY_COL.white, 0.24],
-  [JERSEY_COL.navy, 0.08],
-  [JERSEY_COL.red, 0.36],
-  [JERSEY_COL.navy, 0.08],
-  [JERSEY_COL.white, 0.24],
+/** The band: stripe, gap, red, gap, stripe, as fractions of its width. */
+const BAND = (k: Kit): [string, number][] => [
+  [k.stripe, 0.24],
+  [k.gap, 0.08],
+  [k.red, 0.36],
+  [k.gap, 0.08],
+  [k.stripe, 0.24],
 ];
 /** Draw a band of width w (px) along a line, from (ax, ay) across to (bx, by), stacked toward (nx, ny). */
 function band(
@@ -164,9 +222,10 @@ function band(
   nx: number,
   ny: number,
   w: number,
+  kit: Kit,
 ) {
   let t = 0;
-  for (const [col, f] of BAND) {
+  for (const [col, f] of BAND(kit)) {
     const a = t * w,
       b = (t + f) * w;
     x.fillStyle = col;
@@ -205,7 +264,7 @@ function texture(c: HTMLCanvasElement) {
 }
 /** The front's own parts, in template px. That face is seen from the wall side, so the canvas comes
  *  out mirrored: draw it flipped about the centre line so the P reads the right way round. */
-function drawFront(x: CanvasRenderingContext2D) {
+function drawFront(x: CanvasRenderingContext2D, kit: Kit) {
   x.save();
   x.translate(2 * CX, 0);
   x.scale(-1, 1);
@@ -213,7 +272,7 @@ function drawFront(x: CanvasRenderingContext2D) {
   const vTop = TOP + NECK_DROP / S,
     vTip = vTop + 66,
     vHalf = 34;
-  x.fillStyle = JERSEY_COL.seam;
+  x.fillStyle = kit.inside;
   x.beginPath();
   x.moveTo(702, TOP);
   x.lineTo(818, TOP);
@@ -223,7 +282,7 @@ function drawFront(x: CanvasRenderingContext2D) {
   x.bezierCurveTo(CX - vHalf - 10, vTop, 704, vTop - 20, 702, TOP);
   x.fill();
   // white trim round the scoop and down the V
-  x.strokeStyle = JERSEY_COL.white;
+  x.strokeStyle = kit.trim;
   x.lineWidth = 5;
   x.lineJoin = 'round';
   x.beginPath();
@@ -240,13 +299,13 @@ function drawFront(x: CanvasRenderingContext2D) {
       half = (vHalf - 4) * (1 - (y - vTop) / (vTip - vTop)) + 6;
     eyes.push([CX - half, y], [CX + half, y]);
   }
-  x.fillStyle = JERSEY_COL.white;
+  x.fillStyle = kit.trim;
   for (const [ex, ey] of eyes) {
     x.beginPath();
     x.arc(ex, ey, 2.6, 0, Math.PI * 2);
     x.fill();
   }
-  x.strokeStyle = '#f4f1ea';
+  x.strokeStyle = kit.lace;
   x.lineWidth = 2.6;
   x.lineCap = 'round';
   x.beginPath();
@@ -291,7 +350,12 @@ function drawCrest(c: HTMLCanvasElement, t: THREE.CanvasTexture) {
 }
 /** One face of a jersey: its back (namebar and number); its front (the template's lace-up V-neck and
  *  the app's P icon as the crest); or its edge: just the bands, so they wrap round the rounded sides. */
-function jerseyTexture(name: string, num: string, face: 'back' | 'front' | 'edge' = 'back') {
+function jerseyTexture(
+  name: string,
+  num: string,
+  kit: Kit,
+  face: 'back' | 'front' | 'edge' = 'back',
+) {
   const { x0, y0, x1, y1, k } = BOX,
     c = document.createElement('canvas');
   c.width = (x1 - x0) * k;
@@ -306,16 +370,36 @@ function jerseyTexture(name: string, num: string, face: 'back' | 'front' | 'edge
   x.closePath();
   x.save();
   x.clip();
-  x.fillStyle = JERSEY_COL.navy;
+  x.fillStyle = kit.body;
   x.fillRect(x0, y0, x1 - x0, y1 - y0);
+  // coloured shoulders down to the yoke seam, a stripe along it
+  if (kit.yoke) {
+    const yoke = (dy: number) => {
+      x.beginPath();
+      x.moveTo(x0, y0);
+      x.lineTo(x1, y0);
+      x.lineTo(x1, 118 + dy);
+      x.lineTo(920, 118 + dy);
+      x.quadraticCurveTo(CX, 112 + dy, 600, 118 + dy);
+      x.lineTo(x0, 118 + dy);
+      x.closePath();
+      x.fill();
+    };
+    if (kit.yokeLine) {
+      x.fillStyle = kit.yokeLine;
+      yoke(7);
+    }
+    x.fillStyle = kit.yoke;
+    yoke(0);
+  }
   // a faint knit so it isn't flat plastic
-  x.fillStyle = 'rgba(255,255,255,0.03)';
+  x.fillStyle = kit.knit;
   for (let yy = y0; yy < y1; yy += 3)
     for (let xx = x0 + ((yy / 3) % 2) * 1.5; xx < x1; xx += 3) x.fillRect(xx, yy, 0.8, 0.8);
   // hem band, straight across the body (kept off the sleeves hanging beside it)
   x.save();
   clipTo(x, bodyPx());
-  band(x, 600, 428, 920, 428, 0, 1, 40);
+  band(x, 600, 428, 920, 428, 0, 1, 40, kit);
   x.restore();
   // a band straight across each forearm: square to the sleeve's axis, as on the template
   for (const side of [-1, 1]) {
@@ -335,11 +419,11 @@ function jerseyTexture(name: string, num: string, face: 'back' | 'front' | 'edge
     // kept to the sleeve: it stops at the seam instead of running into the body
     x.save();
     clipTo(x, sleevePx(side));
-    band(x, sx(mx - px * 60), my - py * 60, sx(mx + px * 60), my + py * 60, side * ux, uy, 36);
+    band(x, sx(mx - px * 60), my - py * 60, sx(mx + px * 60), my + py * 60, side * ux, uy, 36, kit);
     x.restore();
   }
   // seams: the yoke across the shoulders, and each sleeve's seam from shoulder to armpit
-  x.strokeStyle = JERSEY_COL.seam;
+  x.strokeStyle = kit.seam;
   x.lineWidth = 1.6;
   x.beginPath();
   x.moveTo(600, 118);
@@ -351,14 +435,14 @@ function jerseyTexture(name: string, num: string, face: 'back' | 'front' | 'edge
   }
   x.stroke();
   // collar band
-  x.fillStyle = JERSEY_COL.seam;
+  x.fillStyle = kit.collar;
   x.beginPath();
   x.moveTo(702, 52);
   x.lineTo(818, 52);
   x.quadraticCurveTo(CX, 70, 702, 52);
   x.fill();
   if (face !== 'back') {
-    if (face === 'front') drawFront(x);
+    if (face === 'front') drawFront(x, kit);
     x.restore();
     if (face === 'edge') bleed(c, 12);
     const t = texture(c);
@@ -366,10 +450,12 @@ function jerseyTexture(name: string, num: string, face: 'back' | 'front' | 'edge
     return t;
   }
   // namebar, name and number
-  x.fillStyle = JERSEY_COL.bar;
-  x.fillRect(CX - 92, 140, 184, 52);
-  blockText(x, name, CX, 184, 36, JERSEY_COL.white, undefined, 0.1, 172);
-  blockText(x, num, CX, 372, 150, JERSEY_COL.white, { col: JERSEY_COL.red, w: 5 }, 0.12, 250);
+  if (kit.bar) {
+    x.fillStyle = kit.bar;
+    x.fillRect(CX - 92, 140, 184, 52);
+  }
+  blockText(x, name, CX, 184, 36, kit.letter, undefined, 0.1, 172);
+  blockText(x, num, CX, 372, 150, kit.num, { col: kit.numEdge, w: 5 }, 0.12, 250);
   x.restore();
   // a soft dark edge round the outline, like the template's line
   x.strokeStyle = 'rgba(0,0,0,0.45)';
@@ -392,6 +478,7 @@ export function hangJersey(
   nz: number,
   hookY: number,
   showFront = false,
+  kit: Kit = KITS.home,
 ) {
   const g = new THREE.Group();
   const shape = new THREE.Shape(
@@ -427,9 +514,12 @@ export function hangJersey(
   );
   // back, edges (extrude group 1: the bands carry on round them) and front
   const body = new THREE.Mesh(geo, [
-    new THREE.MeshStandardMaterial({ map: jerseyTexture(name, num), roughness: 0.85 }),
-    new THREE.MeshStandardMaterial({ map: jerseyTexture(name, num, 'edge'), roughness: 0.9 }),
-    new THREE.MeshStandardMaterial({ map: jerseyTexture(name, num, 'front'), roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ map: jerseyTexture(name, num, kit), roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ map: jerseyTexture(name, num, kit, 'edge'), roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({
+      map: jerseyTexture(name, num, kit, 'front'),
+      roughness: 0.85,
+    }),
   ]);
   // its wall-side face (bevel included) stands D.off off the wall; turned round to show its front
   if (showFront) {
