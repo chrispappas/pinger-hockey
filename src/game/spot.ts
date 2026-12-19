@@ -126,6 +126,9 @@ export function moveSpot() {
   placeSpot();
 }
 
+/** Where the held ball sits on screen in the locker room (-1 bottom edge, 1 top): well up from the
+ *  bottom, leaving room below it to pull back and wind up a toss. */
+export const LOCKER_BALL_Y = -0.42;
 /** The camera's vertical field of view, degrees, for this aspect ratio: wider on a portrait screen. */
 export function vfov(asp: number) {
   const fov = L.throw ? 72 : 42; // seated in a small room: a wider view
@@ -220,7 +223,7 @@ export function frameCamera() {
       camera.position.copy(camHome);
       camera.lookAt(camTarget);
       camera.updateMatrixWorld();
-      if (P.clone().project(camera).y < -0.72) hi = d;
+      if (P.clone().project(camera).y < LOCKER_BALL_Y) hi = d;
       else lo = d;
     }
     return;
@@ -236,7 +239,7 @@ export function frameCamera() {
     camera.lookAt(camTarget);
     camera.updateMatrixWorld();
     const y = P.clone().project(camera).y;
-    if (y < (L.throw ? -0.72 : -0.45))
+    if (y < -0.45)
       lo = z; // locker room: ball low, the room's middle in view
     else hi = z;
   }
