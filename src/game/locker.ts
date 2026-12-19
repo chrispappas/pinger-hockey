@@ -1,5 +1,5 @@
-// Locker room: a throwing scene. Painted cinder-block walls, wooden benches with stall dividers,
-// hooks and shelves all the way round, rubber floor, a pillar for no good reason, the rink door at
+// Locker room: a throwing scene. Painted cinder-block walls, wooden benches on steel frames with a row
+// of open boxes along the top and hooks all the way round, rubber floor, a pillar for no good reason, the rink door at
 // one end and the bathroom door propped open at the other. Tape balls go in the garbage can, the
 // blue bin, or the bathroom. The player sits at a stall and moves to a random one when they press the move button.
 import * as THREE from 'three';
@@ -11,24 +11,29 @@ import { S, type TossId } from '../store';
 import { BOTTLE_KINDS, placeBottle } from './bottles';
 import { resolve } from './hud';
 
+/** The room's size against its first layout: ×√1.1 each way, 10% more floor. */
+export const ROOM_SCALE = Math.sqrt(1.1);
+const K = ROOM_SCALE;
 /** Room outline (x, z), metres, clockwise from above: an L, the notch cut out of one corner. */
 export const ROOM = {
-  pts: [
-    [-4.2, -3.2],
-    [4.2, -3.2],
-    [4.2, 1.0],
-    [2.4, 1.0],
-    [2.4, 3.2],
-    [-4.2, 3.2],
-  ] as [number, number][],
+  pts: (
+    [
+      [-4.2, -3.2],
+      [4.2, -3.2],
+      [4.2, 1.0],
+      [2.4, 1.0],
+      [2.4, 3.2],
+      [-4.2, 3.2],
+    ] as [number, number][]
+  ).map(([x, z]) => [x * K, z * K] as [number, number]),
   h: 2.7,
   /** doorways in wall segments (index into pts → next): centre along the wall from its start, width */
-  rinkDoor: { seg: 5, at: 3.2, w: 1.0 },
+  rinkDoor: { seg: 5, at: 3.2 * K, w: 1.0 },
   bathDoor: { seg: 1, at: 1.0, w: 1.0 },
-  pillar: { x: -3.1, z: -2.0, s: 0.45 },
+  pillar: { x: -3.1 * K, z: -2.0 * K, s: 0.45 },
 };
-/** Where the bathroom is (beyond the east wall, x > 4.2). */
-export const BATH = { x0: 4.2, x1: 6.6, z0: -3.2, z1: 0.6 };
+/** Where the bathroom is: beyond the east wall, from the room's back corner. */
+export const BATH = { x0: 4.2 * K, x1: 4.2 * K + 2.4, z0: -3.2 * K, z1: -3.2 * K + 3.8 };
 /** The garbage can and the recycling bin in the middle of the room. */
 export const CAN = { x: -0.3, z: 0.1, r: 0.32, h: 0.82 },
   BIN = { x: 0.42, z: 0.05, w: 0.42, d: 0.6, h: 0.62 };
@@ -41,7 +46,11 @@ export const SEAT_TURN = 0.42;
 export const SEAT_REACH = 0.5,
   HOLD_Y = 0.72,
   STALL = 0.75,
-  BENCH = { d: 0.45, h: 0.45 };
+  BENCH = { d: 0.45, h: 0.45 },
+  /** The row of open boxes along the top: depth from the wall, height, and the height of its floor. */
+  CUBBY = { d: 0.36, h: 0.42, y: 2.0 },
+  /** The bench's steel frame: tube size, and the most spacing between its diagonal wall braces. */
+  FRAME = { tube: 0.04, brace: 2 };
 
 type Seat = { x: number; z: number; nx: number; nz: number };
 export let seats: Seat[] = [];
@@ -77,11 +86,11 @@ export function buildLocker() {
   // fluorescent panels
   const glow = new THREE.MeshBasicMaterial({ color: 0xfdfdf4 });
   for (const [x, z] of [
-    [-2.4, -1.6],
-    [0, -1.6],
-    [2.4, -1.6],
-    [-2.4, 1.6],
-    [0, 1.6],
+    [-2.4 * K, -1.6 * K],
+    [0, -1.6 * K],
+    [2.4 * K, -1.6 * K],
+    [-2.4 * K, 1.6 * K],
+    [0, 1.6 * K],
   ]) {
     const p = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3), glow);
     p.rotation.x = Math.PI / 2;
@@ -138,20 +147,34 @@ export function buildLocker() {
     }
     if (i === ROOM.rinkDoor.seg) rinkDoor(ax + ux * door!.at, az + uz * door!.at, nx, nz);
     // benches with stalls, leaving the doorways and the pillar's corner clear
-    const n = Math.floor((len - 0.3) / STALL);
+    // kept a cubby's depth clear of each end, so boxes on walls meeting at a corner never overlap
+    const n = Math.floor((len - 2 * CUBBY.d) / STALL);
     const off = (len - n * STALL) / 2;
+    // runs of side-by-side stalls (a doorway or the pillar breaks one): each gets one bench frame
+    let run: [number, number] | null = null;
+    const endRun = () => {
+      if (run) benchRun(ax, az, ux, uz, nx, nz, run[0] - STALL / 2, run[1] + STALL / 2);
+      run = null;
+    };
     for (let k = 0; k < n; k++) {
       const s = off + STALL * (k + 0.5);
-      if (door && Math.abs(s - door.at) < door.w / 2 + STALL * 0.6) continue;
       const x = ax + ux * s + nx * (BENCH.d / 2),
         z = az + uz * s + nz * (BENCH.d / 2);
-      if (Math.hypot(x - ROOM.pillar.x, z - ROOM.pillar.z) < 0.7) continue;
+      if (
+        (door && Math.abs(s - door.at) < door.w / 2 + STALL * 0.6) ||
+        Math.hypot(x - ROOM.pillar.x, z - ROOM.pillar.z) < 0.7
+      ) {
+        endRun();
+        continue;
+      }
+      run = run ? [run[0], s] : [s, s];
       stall(x, z, ux, uz, nx, nz);
       const seat = { x: x + nx * 0.25, z: z + nz * 0.25, nx, nz };
       // no seat whose view of the bins runs past the pillar (you'd stare at cinder block)
       if (segDist(ROOM.pillar.x, ROOM.pillar.z, seat.x, seat.z, CAN.x, CAN.z) > 0.75)
         seats.push(seat);
     }
+    endRun();
   }
   // the pillar, near a corner
   {
@@ -215,20 +238,21 @@ function stall(x: number, z: number, ux: number, uz: number, nx: number, nz: num
   };
   // seat (local: x along the wall, z out from it)
   add(STALL, 0.05, BENCH.d, x, BENCH.h, z, seatMat);
-  const leg = new THREE.MeshStandardMaterial({ color: 0x555b60, metalness: 0.5, roughness: 0.4 });
-  add(0.05, BENCH.h - 0.025, 0.05, x + nx * 0.15, (BENCH.h - 0.025) / 2, z + nz * 0.15, leg, false);
-  // divider on one side, from bench to shelf
-  const dx = x - ux * (STALL / 2),
-    dz = z - uz * (STALL / 2);
-  const div = new THREE.Mesh(new THREE.BoxGeometry(0.03, 1.55, BENCH.d), wood());
-  div.position.set(dx, BENCH.h + 0.775, dz);
-  div.rotation.y = rot;
-  div.castShadow = true;
-  g.add(div);
-  // shelf over the stall
-  const sx = x - nx * (BENCH.d / 2) + nx * 0.18,
-    sz = z - nz * (BENCH.d / 2) + nz * 0.18;
-  add(STALL, 0.03, 0.36, sx, 2.0, sz, seatMat);
+  // the stall's open box in the row along the top: floor, roof and its left side (the next box's
+  // left side is this one's right; benchRun closes off the end of the row)
+  const cx = x - nx * (BENCH.d / 2) + nx * (CUBBY.d / 2),
+    cz = z - nz * (BENCH.d / 2) + nz * (CUBBY.d / 2);
+  add(STALL, 0.03, CUBBY.d, cx, CUBBY.y, cz, seatMat);
+  add(STALL, 0.03, CUBBY.d, cx, CUBBY.y + CUBBY.h, cz, seatMat);
+  add(
+    0.03,
+    CUBBY.h,
+    CUBBY.d,
+    cx - ux * (STALL / 2),
+    CUBBY.y + CUBBY.h / 2,
+    cz - uz * (STALL / 2),
+    seatMat,
+  );
   // hooks
   const hookMat = new THREE.MeshStandardMaterial({
     color: 0x9aa0a6,
@@ -246,6 +270,69 @@ function stall(x: number, z: number, ux: number, uz: number, nx: number, nz: num
     h.rotation.y = rot;
     g.add(h);
   }
+}
+
+/** Under a run of benches from s0 to s1 along a wall: a rectangular steel frame (front and back rails,
+ *  end pieces) bolted to the wall by diagonal braces at most FRAME.brace apart, and the side that
+ *  closes off the run's last cubby. */
+function benchRun(
+  ax: number,
+  az: number,
+  ux: number,
+  uz: number,
+  nx: number,
+  nz: number,
+  s0: number,
+  s1: number,
+) {
+  const g = levelGroup,
+    rot = Math.atan2(nx, nz),
+    steel = new THREE.MeshStandardMaterial({ color: 0x6d747a, metalness: 0.6, roughness: 0.35 }),
+    t = FRAME.tube,
+    y = BENCH.h - 0.025 - t / 2,
+    len = s1 - s0,
+    at = (s: number, out: number) => [ax + ux * s + nx * out, az + uz * s + nz * out] as const;
+  const box = (w: number, h: number, d: number, s: number, out: number, py: number) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), steel);
+    const [px, pz] = at(s, out);
+    m.position.set(px, py, pz);
+    m.rotation.y = rot;
+    m.castShadow = true;
+    g.add(m);
+  };
+  const mid = (s0 + s1) / 2;
+  box(len, t, t, mid, t / 2 + 0.01, y); // back rail, along the wall
+  box(len, t, t, mid, BENCH.d - t / 2 - 0.02, y); // front rail
+  for (const s of [s0 + t / 2, s1 - t / 2]) box(t, t, BENCH.d - 0.03, s, BENCH.d / 2, y); // ends
+  // braces: from low on the wall up and out to the front rail, evenly spaced, none more than
+  // FRAME.brace apart
+  const nB = Math.max(2, Math.ceil((len - 0.3) / FRAME.brace) + 1);
+  for (let i = 0; i < nB; i++) {
+    const s = s0 + 0.15 + ((len - 0.3) * i) / (nB - 1),
+      [wx, wz] = at(s, 0.01),
+      [fx, fz] = at(s, BENCH.d - 0.04),
+      a = new THREE.Vector3(wx, y - 0.32, wz),
+      b = new THREE.Vector3(fx, y, fz),
+      dir = b.clone().sub(a),
+      m = new THREE.Mesh(new THREE.BoxGeometry(t * 0.8, dir.length(), t * 0.8), steel);
+    m.position.copy(a).add(b).multiplyScalar(0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    m.castShadow = true;
+    g.add(m);
+    // a wall plate where it's bolted on
+    const [px, pz] = at(s, 0.005);
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 0.01), steel);
+    plate.position.set(px, y - 0.32, pz);
+    plate.rotation.y = rot;
+    g.add(plate);
+  }
+  // the cubby row's closing side
+  const [cx, cz] = at(s1, CUBBY.d / 2);
+  const side = new THREE.Mesh(new THREE.BoxGeometry(0.03, CUBBY.h, CUBBY.d), wood());
+  side.position.set(cx, CUBBY.y + CUBBY.h / 2, cz);
+  side.rotation.y = rot;
+  side.castShadow = true;
+  g.add(side);
 }
 
 /** The rink door, closed: navy with a small window. */
@@ -359,7 +446,7 @@ function buildBathroom() {
     new THREE.BoxGeometry(0.96, 2.08, 0.04),
     new THREE.MeshStandardMaterial({ color: 0x8a6b4a, roughness: 0.6 }),
   );
-  const hz = -3.2 + ROOM.bathDoor.at - ROOM.bathDoor.w / 2; // hinge side
+  const hz = BATH.z0 + ROOM.bathDoor.at - ROOM.bathDoor.w / 2; // hinge side
   door.position.set(x0 + 0.48 * Math.sin(1.3), 1.04, hz + 0.48 * Math.cos(1.3));
   door.rotation.y = 1.3 + Math.PI / 2;
   door.castShadow = true;
