@@ -20,8 +20,9 @@ export const JERSEY_COL = {
 /** Collar-to-hem height, m (the outline scales to it). */
 export const JERSEY_H = 0.9;
 /** The jersey's thickness (m, a folded-over shirt with a hanger in it, edges rounded) and how far its
- *  back stands off the wall. */
-export const JERSEY_DEPTH = { body: 0.026, round: 0.007, off: 0.02 };
+ *  back stands off the wall at the collar, where the hanger holds it out; from there it leans back
+ *  so its hem rests on the wall. */
+export const JERSEY_DEPTH = { body: 0.026, round: 0.007, off: 0.008 };
 /** The hanger's wire hook: ring radius, and its centre against a coat hook at hookY: down by its
  *  radius less the shaft's (so the ring's top rests on the top of the shaft) and out from the wall
  *  only a touch, so its top meets the wall at the top of the coat hook. */
@@ -330,9 +331,17 @@ export function hangJersey(
   hook.rotation.z = -Math.PI * 0.5; // the opening faces down-right, the closed side up and over
   g.add(hook);
   g.traverse((o) => (o.castShadow = true));
-  // the jersey hangs just off the wall, straight below the coat hook its ring is on
-  g.position.set(x, hookY + HANGER.top - HANGER.r - hy, z);
-  g.rotation.y = Math.atan2(nx, nz);
-  levelGroup.add(g);
-  return g;
+  // hung from the coat hook: pivot at the hook ring, tilted back about it until the hem's back face
+  // touches the wall (the collar stays D.off out)
+  const pivot = new THREE.Group();
+  g.position.set(0, -hy, -hz);
+  pivot.add(g);
+  pivot.rotation.x = Math.asin(D.off / hy);
+  const hang = new THREE.Group();
+  hang.add(pivot);
+  pivot.position.set(0, 0, hz);
+  hang.position.set(x, hookY + HANGER.top - HANGER.r, z);
+  hang.rotation.y = Math.atan2(nx, nz);
+  levelGroup.add(hang);
+  return hang;
 }
