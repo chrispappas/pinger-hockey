@@ -10,7 +10,7 @@ import { M, STEP, world, type MaterialName } from './physics';
 import { S, type TossId } from '../store';
 import { BOTTLE_KINDS, placeBottle } from './bottles';
 import { resolve } from './hud';
-import { hangJersey } from './jerseys';
+import { JERSEYS, hangJersey } from './jerseys';
 
 /** The room's size against its first layout: ×√1.1 each way, 10% more floor. */
 export const ROOM_SCALE = Math.sqrt(1.1);
@@ -198,15 +198,12 @@ export function buildLocker() {
       'plastic',
     );
   }
-  // two jerseys hung on stall hooks, well apart
-  const pick = seats[(Math.random() * seats.length) | 0],
-    far = seats.filter((s) => Math.hypot(s.x - pick.x, s.z - pick.z) > 2.5),
-    other =
-      far[(Math.random() * far.length) | 0] ?? seats[(seats.indexOf(pick) + 6) % seats.length];
-  for (const [s, name, num] of [
-    [pick, 'PINGER', '16'],
-    [other, 'PAPPAS', '3'],
-  ] as const) {
+  // the jerseys, one per stall, spread evenly round the room from a random start
+  const n = Math.min(JERSEYS.length, seats.length),
+    start = (Math.random() * seats.length) | 0;
+  for (let i = 0; i < n; i++) {
+    const s = seats[(start + Math.round((i * seats.length) / n)) % seats.length],
+      { name, num } = JERSEYS[i];
     // on the stall's right-hand coat hook: the wall behind the seat, along the wall to the hook
     const back = 0.25 + BENCH.d / 2,
       ux = s.nz,

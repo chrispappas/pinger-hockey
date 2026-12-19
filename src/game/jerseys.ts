@@ -77,8 +77,20 @@ function clipTo(x: CanvasRenderingContext2D, pts: [number, number][]) {
   x.closePath();
   x.clip();
 }
-/** Write text in the logo's block face, centred on (cx, baseline), capitals cap px tall: stroked
- *  (the border) then filled. */
+/** The jerseys hung in the locker room: edit freely. Names use A-Z, space, . - ' (lower case is
+ *  raised); numbers are up to two digits. Long names shrink to fit the namebar. Each hangs on a
+ *  different stall, spread round the room; extras beyond the stall count are left off. */
+export const JERSEYS: { name: string; num: string }[] = [
+  { name: 'PINGER', num: '16' },
+  { name: 'PAPPAS', num: '3' },
+  { name: 'SNIPES', num: '91' },
+  { name: 'CELLY', num: '19' },
+  { name: 'BARDOWN', num: '7' },
+  { name: 'MCDANGLES', num: '88' },
+];
+
+/** Write text in the logo's block face, centred on (cx, baseline), capitals cap px tall (smaller if
+ *  needed to fit maxW): stroked (the border) then filled. */
 function blockText(
   x: CanvasRenderingContext2D,
   text: string,
@@ -88,14 +100,16 @@ function blockText(
   fill: string,
   stroke?: { col: string; w: number },
   track = 0.08,
+  maxW = Infinity,
 ) {
-  const k = cap / BLOCK.capH,
-    gap = BLOCK.capH * track,
+  const gap = BLOCK.capH * track,
     glyphs = text
+      .toUpperCase()
       .split('')
-      .map((c) => BLOCK.glyphs[c])
+      .map((c) => (c === ' ' ? { adv: BLOCK.space, d: '' } : BLOCK.glyphs[c]))
       .filter(Boolean),
-    w = glyphs.reduce((a, g) => a + g.adv, 0) + gap * (glyphs.length - 1);
+    w = glyphs.reduce((a, g) => a + g.adv, 0) + gap * (glyphs.length - 1),
+    k = Math.min(cap / BLOCK.capH, maxW / w);
   x.save();
   x.translate(cx - (w * k) / 2, baseline);
   x.scale(k, k);
@@ -223,8 +237,8 @@ function jerseyTexture(name: string, num: string) {
   // namebar, name and number
   x.fillStyle = JERSEY_COL.bar;
   x.fillRect(CX - 92, 140, 184, 52);
-  blockText(x, name, CX, 184, 36, JERSEY_COL.white, undefined, 0.1);
-  blockText(x, num, CX, 372, 150, JERSEY_COL.white, { col: JERSEY_COL.red, w: 5 }, 0.12);
+  blockText(x, name, CX, 184, 36, JERSEY_COL.white, undefined, 0.1, 172);
+  blockText(x, num, CX, 372, 150, JERSEY_COL.white, { col: JERSEY_COL.red, w: 5 }, 0.12, 250);
   x.restore();
   // a soft dark edge round the outline, like the template's line
   x.strokeStyle = 'rgba(0,0,0,0.45)';
