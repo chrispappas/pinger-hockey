@@ -144,9 +144,7 @@ export function sample(e: PointerSample) {
     }
     if (charge.on && Math.hypot(p.x - charge.at.x, p.y - charge.at.y) > moveTol) {
       const back = p.y - charge.at.y;
-      if (L.throw && back > Math.abs(p.x - charge.at.x)) {
-        // a toss has no slapper: drawing back just keeps the hold charging
-      } else if (back > Math.abs(p.x - charge.at.x) && back <= pullMargin) {
+      if (back > Math.abs(p.x - charge.at.x) && back <= pullMargin) {
         // a short pull-back is a snapshot's little load: the wrist charge keeps building
         charge.snap = true;
       } else if (back > Math.abs(p.x - charge.at.x)) {
