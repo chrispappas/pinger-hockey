@@ -37,10 +37,10 @@ const RIGHT: [number, number][] = [
   [899, 522], // hem corner
 ];
 /** The sleeve: its shoulder seam and the axis it hangs along (template px), for bands across it. */
-const SLEEVE = {
-  seamTop: [905, 92] as const,
-  seamArm: [897, 350] as const,
-  cuffMid: [960, 488] as const,
+const SLEEVE: Record<'seamTop' | 'seamArm' | 'cuffMid', [number, number]> = {
+  seamTop: [905, 92],
+  seamArm: [897, 350],
+  cuffMid: [960, 488],
 };
 const S = JERSEY_H / (HEM - TOP); // metres per template px
 /** Canvas: the template's bounding box, at this many canvas px per template px. */
@@ -50,6 +50,31 @@ const outlinePx = (): [number, number][] => [
   ...RIGHT,
 ];
 
+/** A sleeve's panel (template px): from the shoulder seam out round the cuff to the armpit; side
+ *  1 = right, -1 = left. */
+const sleevePx = (side: number): [number, number][] =>
+  (
+    [
+      [SLEEVE.seamTop[0], SLEEVE.seamTop[1] - 8],
+      [905, 86],
+      [928, 128],
+      [989, 470],
+      [984, 486],
+      [932, 494],
+      SLEEVE.seamArm,
+    ] as [number, number][]
+  ).map(([x, y]) => [CX + side * (x - CX), y]);
+/** The body's panel: collar to hem between the two sleeve seams. */
+const bodyPx = (): [number, number][] => {
+  const r: [number, number][] = [[818, 52], SLEEVE.seamTop, SLEEVE.seamArm, [899, 522]];
+  return [...r.map(([x, y]) => [2 * CX - x, y] as [number, number]).reverse(), ...r];
+};
+function clipTo(x: CanvasRenderingContext2D, pts: [number, number][]) {
+  x.beginPath();
+  pts.forEach(([px, py], i) => (i ? x.lineTo(px, py) : x.moveTo(px, py)));
+  x.closePath();
+  x.clip();
+}
 /** Write text in the logo's block face, centred on (cx, baseline), capitals cap px tall: stroked
  *  (the border) then filled. */
 function blockText(
@@ -148,8 +173,11 @@ function jerseyTexture(name: string, num: string) {
   x.fillStyle = 'rgba(255,255,255,0.03)';
   for (let yy = y0; yy < y1; yy += 3)
     for (let xx = x0 + ((yy / 3) % 2) * 1.5; xx < x1; xx += 3) x.fillRect(xx, yy, 0.8, 0.8);
-  // hem band, straight across the body
+  // hem band, straight across the body (kept off the sleeves hanging beside it)
+  x.save();
+  clipTo(x, bodyPx());
   band(x, 600, 428, 920, 428, 0, 1, 40);
+  x.restore();
   // a band straight across each forearm: square to the sleeve's axis, as on the template
   for (const side of [-1, 1]) {
     const sx = (px: number) => CX + side * (px - CX);
@@ -165,7 +193,11 @@ function jerseyTexture(name: string, num: string) {
       my = ty + ay * 0.6,
       px = -uy,
       py = ux; // across the sleeve
+    // kept to the sleeve: it stops at the seam instead of running into the body
+    x.save();
+    clipTo(x, sleevePx(side));
     band(x, sx(mx - px * 60), my - py * 60, sx(mx + px * 60), my + py * 60, side * ux, uy, 36);
+    x.restore();
   }
   // seams: the yoke across the shoulders, and each sleeve's seam from shoulder to armpit
   x.strokeStyle = JERSEY_COL.seam;
