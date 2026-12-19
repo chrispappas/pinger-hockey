@@ -707,9 +707,15 @@ export const TOSS: Record<
 };
 /** The toss chosen in the scene options (a stale saved value falls back to the tape ball). */
 export const tossId = (): TossId => (S.toss.value in TOSS ? S.toss.value : 'tape');
-/** Turn the level's ball into the chosen toss: its size, weight, material and model. */
-export function dressToss() {
-  const t = TOSS[tossId()];
+/** Air drag on the ball as dressed (per second); applied in flight by the step below. */
+let drag = 0;
+/** The level's own ball, undressed: no extra drag. */
+export const noDrag = () => void (drag = 0);
+/** Turn the level's ball into a TOSS entry (default: the chosen toss): its size, weight, material,
+ *  drag and model. The mini stick's tape ball uses it too. */
+export function dressToss(id: TossId = tossId()) {
+  const t = TOSS[id];
+  drag = t.drag;
   proj.material = M[t.mat];
   proj.mass = t.mass;
   proj.angularDamping = t.spinDamp;
@@ -755,8 +761,8 @@ world.addEventListener('postStep', () => {
     proj.angularVelocity.setZero();
     proj.position.y = HOLD_Y;
   }
-  if (L.throw && proj && state.phase === 'flying')
-    proj.velocity.scale(1 - TOSS[tossId()].drag * STEP, proj.velocity);
+  if ((L.throw || drag) && proj && state.phase === 'flying')
+    proj.velocity.scale(1 - drag * STEP, proj.velocity);
   lockerScore();
 });
 

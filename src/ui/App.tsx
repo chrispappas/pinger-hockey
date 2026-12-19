@@ -4,7 +4,15 @@ import { puckScreen } from '../game/input';
 import { newSpot, rebuildStick, SCENE_SKIN, stickIcon } from '../game/engine';
 import { install, installable } from '../install';
 import wpgLogo from '../assets/wpg-logo.svg?url';
-import { LOCKER_MODES, S, TOSSES, type Hand, type MenuTab, type TossId } from '../store';
+import {
+  LOCKER_MODES,
+  S,
+  STICK_BALLS,
+  TOSSES,
+  type Hand,
+  type MenuTab,
+  type TossId,
+} from '../store';
 import {
   closeMenu,
   currentScene,
@@ -17,6 +25,7 @@ import {
   hasMat,
   hasTargetSize,
   hasTutor,
+  hasBallChoice,
   lockerMini,
   optionsChanged,
 } from '../router';
@@ -35,7 +44,12 @@ function Header() {
     <header>
       <div class="brand">
         {lvl.name}
-        <small>{lockerMini(lvl.id) ? LOCKER_MINI.sub : lvl.sub}</small>
+        <small>
+          {((lockerMini(lvl.id) ? LOCKER_MINI.sub : lvl.sub) ?? '').replace(
+            'foam ball',
+            hasBallChoice(lvl.id) && S.stickBall.value === 'tape' ? 'tape ball' : 'foam ball',
+          )}
+        </small>
       </div>
       <div class="score">
         <div class="stats">
@@ -136,6 +150,22 @@ function SceneFlyout() {
                   }}
                 >
                   {m === 'toss' ? 'Toss' : 'Mini sticks'}
+                </button>
+              ))}
+            </div>
+          )}
+          {hasBallChoice(id) && (
+            <div class="seg">
+              {STICK_BALLS.map((b) => (
+                <button
+                  key={b}
+                  aria-pressed={S.stickBall.value === b}
+                  onClick={() => {
+                    S.stickBall.value = b;
+                    optionsChanged();
+                  }}
+                >
+                  {b === 'ball' ? 'Foam ball' : 'Tape ball'}
                 </button>
               ))}
             </div>
