@@ -1,21 +1,22 @@
 import { LEVELS } from './game/levels';
 import { rebuildLevel, setLevel } from './game/engine';
-import { S, type SceneId } from './store';
+import { S, TOSSES, type SceneId, type TossId } from './store';
 
 // URLs: / (welcome), /basement?dino=on|off&props=on|off,
-// /driveway?net=driveway|nhl&tutor=on|off&props=on|off&mat=on|off&barrier=on|off, /rink?tutor=on|off&barrier=on|off;
+// /driveway?net=driveway|nhl&tutor=on|off&props=on|off&mat=on|off&barrier=on|off, /rink?tutor=on|off&barrier=on|off; /locker?toss=tape|puck|ball;
 // every scene also takes targets=on|off and size=s|m|l for them.
 // Query params override the saved options; the saved options fill in what the URL leaves out.
 
 const sceneIndex = (id: string) => LEVELS.findIndex((l) => l.id === id);
 export const hasNetChoice = (id: SceneId) => id === 'driveway';
-export const hasTutor = (id: SceneId) => id !== 'basement';
+export const hasTutor = (id: SceneId) => id !== 'basement' && id !== 'locker';
 export const hasDino = (id: SceneId) => id === 'basement';
-export const hasProps = (id: SceneId) => id !== 'rink';
+export const hasProps = (id: SceneId) => id === 'basement' || id === 'driveway';
 export const hasMat = (id: SceneId) => id === 'driveway';
 export const hasBarrier = (id: SceneId) => id === 'driveway' || id === 'rink';
 /** every scene offers the target size choice */
-export const hasTargetSize = (_id: SceneId) => true;
+export const hasTargets = (id: SceneId) => id !== 'locker';
+export const hasTargetSize = hasTargets;
 const onOff = (v: boolean) => (v ? 'on' : 'off');
 const isOn = (v: string) => ['on', '1', 'true'].includes(v);
 
@@ -33,7 +34,8 @@ export function sceneUrl(id: SceneId) {
   if (hasProps(id)) q.set('props', onOff(S.propsOn.value));
   if (hasMat(id)) q.set('mat', onOff(S.matOn.value));
   if (hasBarrier(id)) q.set('barrier', onOff(S.barrierOn.value));
-  q.set('targets', onOff(S.targetsOn.value));
+  if (id === 'locker') q.set('toss', S.toss.value);
+  if (hasTargets(id)) q.set('targets', onOff(S.targetsOn.value));
   if (hasTargetSize(id)) q.set('size', S.targetSize.value.toLowerCase());
   const qs = q.toString();
   return `/${id}${qs ? `?${qs}` : ''}`;
@@ -42,6 +44,8 @@ export function sceneUrl(id: SceneId) {
 /** Read options from the query string into the store. */
 function readQuery() {
   const q = new URLSearchParams(location.search);
+  const toss = q.get('toss');
+  if (toss && (TOSSES as readonly string[]).includes(toss)) S.toss.value = toss as TossId;
   const net = q.get('net');
   if (net === 'nhl' || net === 'driveway' || net === 'street') S.nhlOn.value = net === 'nhl'; // street: older links
   for (const [k, sig] of [

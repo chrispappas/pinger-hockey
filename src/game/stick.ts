@@ -163,6 +163,7 @@ export function buildStick() {
   const hosel = new THREE.Mesh(new THREE.BoxGeometry(0.03 * s, bh * 1.2, 0.02 * s), mat);
   hosel.position.set(0, bh * 0.6, 0);
   g.add(heel, toe, hosel);
+  g.visible = !L.throw; // the locker room: you throw, no stick
   levelGroup.add(g);
   stick = {
     g,
@@ -408,6 +409,7 @@ export function miniStickGeo() {
 export const SCENE_SKIN: Record<Level['id'], Skin> = {
   basement: 'composite',
   driveway: 'wood',
+  locker: 'carbon', // hidden: you throw here
   rink: 'carbon',
 };
 export const TAPE = { color: 0xf4f4f0, from: 0.2, to: 0.925 }; // along the blade, heel 0 -> toe 1: bare heel, a sliver of toe
@@ -517,7 +519,7 @@ export function buildModelStick() {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.scale.set(len * HS(), len, len);
   mesh.castShadow = true;
-  mesh.visible = !AD?.bare;
+  mesh.visible = !AD?.bare && !L.throw; // the locker room: you throw, no stick
   const g = new THREE.Group();
   g.add(mesh);
   levelGroup.add(g);

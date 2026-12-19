@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { LEVELS } from '../game/levels';
 import { puckScreen } from '../game/input';
-import { rebuildStick, SCENE_SKIN, stickIcon } from '../game/engine';
+import { newSpot, rebuildStick, SCENE_SKIN, stickIcon } from '../game/engine';
 import { install, installable } from '../install';
 import wpgLogo from '../assets/wpg-logo.svg?url';
-import { S, type Hand, type MenuTab } from '../store';
+import { S, TOSSES, type Hand, type MenuTab, type TossId } from '../store';
 import {
   closeMenu,
   currentScene,
@@ -13,6 +13,7 @@ import {
   hasNetChoice,
   hasProps,
   hasBarrier,
+  hasTargets,
   hasMat,
   hasTargetSize,
   hasTutor,
@@ -91,6 +92,8 @@ function ScenePicker() {
 
 /** Scene options flyout, bottom right: net type, tutor, dino, clutter, mat, targets and shot
  *  guides behind one button, so they don't take up the screen. */
+/** The locker room's toss choices, as the scene options name them. */
+const TOSS_LABEL: Record<TossId, string> = { tape: 'Tape ball', puck: 'Puck', ball: 'Ball' };
 function SceneFlyout() {
   const id = currentScene();
   const [open, setOpen] = useState(false);
@@ -104,7 +107,7 @@ function SceneFlyout() {
     ['Clutter', S.propsOn, hasProps(id)],
     ['Mat', S.matOn, hasMat(id)],
     ['Sauce Barrier', S.barrierOn, hasBarrier(id)],
-    ['Targets', S.targetsOn, true],
+    ['Targets', S.targetsOn, hasTargets(id)],
   ];
   return (
     <nav class={'flyout' + (open ? ' open' : '')} aria-label="Scene options">
@@ -118,6 +121,22 @@ function SceneFlyout() {
               <button aria-pressed={S.nhlOn.value} onClick={() => set(S.nhlOn, true)}>
                 NHL net
               </button>
+            </div>
+          )}
+          {id === 'locker' && (
+            <div class="seg">
+              {TOSSES.map((t) => (
+                <button
+                  key={t}
+                  aria-pressed={S.toss.value === t}
+                  onClick={() => {
+                    S.toss.value = t;
+                    optionsChanged();
+                  }}
+                >
+                  {TOSS_LABEL[t]}
+                </button>
+              ))}
             </div>
           )}
           {toggles
@@ -142,6 +161,14 @@ function SceneFlyout() {
         </div>
       )}
       <div class="flyout-row">
+        <button
+          class="help-btn move-btn"
+          aria-label={id === 'locker' ? 'Move to another stall' : 'Move to a new spot'}
+          title={id === 'locker' ? 'Move to another stall' : 'Move to a new spot'}
+          onClick={newSpot}
+        >
+          ⇄
+        </button>
         <button
           class="help-btn"
           aria-pressed={S.help.value}
@@ -171,6 +198,7 @@ const CARD_COLOURS = {
   basement: ['#ff3b1a', '#fff'],
   driveway: ['#ff2a1f', '#fff'],
   rink: ['#0b1630', '#205888', '#d71920'],
+  locker: ['#1f5fbf', '#fff'],
 };
 const GLOW = ['#0b1630', '#205888'];
 function Card() {

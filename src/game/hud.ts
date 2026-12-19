@@ -1,7 +1,8 @@
+import { SHOTS_PER_SPOT } from './levels';
 // Hint, result card, stats and shot resolution.
 import { CARDS, pick, softPost } from './cards';
 import { S, saveStats } from '../store';
-import { horn, missReaction, whistleAt } from './audio';
+import { horn, missReaction, playClip, whistleAt } from './audio';
 import { L, proj, state } from './level';
 import { moveSpot, resetProj } from './spot';
 
@@ -15,6 +16,7 @@ export function shotName(g: {
   charge: number;
   saucer?: boolean;
 }) {
+  if (L.throw) return g.charge < 0.35 ? 'SOFT TOSS' : g.charge < 0.85 ? 'TOSS' : 'FASTBALL';
   if (g.saucer) return 'SAUCER';
   if (!g.slap) return g.snap ? 'SNAP SHOT' : 'WRIST SHOT';
   if (g.charge <= 0.8) return 'SLAP SHOT';
@@ -91,7 +93,9 @@ export function resolve() {
   state.phase = 'done';
   state.doneAt = performance.now();
   if (state.scored) {
-    {
+    if (state.scoredIn === 'bath')
+      playClip('fog', 0.9); // into the bathroom: the gross foghorn
+    else {
       const w = performance.now() - whistleAt;
       w < 800 ? setTimeout(horn, 800 - w) : horn();
     }
@@ -110,47 +114,52 @@ export function resolve() {
           : state.scoreY > L.goalH * 0.7 && Math.random() < 0.6
             ? pick(CARDS.top)
             : null;
+    const locker = state.scoredIn ? pick(CARDS[state.scoredIn]) : null;
     showCard(
-      bar
-        ? pick(CARDS.bar)
-        : state.hitPost
-          ? pick(CARDS.post)
-          : state.dinoDown
-            ? pick(CARDS.dinoGoal)
-            : hole
-              ? hole
-              : ty === 'slap'
-                ? pick(CARDS.slap)
-                : ty === 'curve'
-                  ? pick(proj.kind === 'ball' ? CARDS.banana : CARDS.snipe)
-                  : state.streak >= 3
-                    ? pick(CARDS.fire)
-                    : pick(CARDS.goal),
+      locker
+        ? locker
+        : bar
+          ? pick(CARDS.bar)
+          : state.hitPost
+            ? pick(CARDS.post)
+            : state.dinoDown
+              ? pick(CARDS.dinoGoal)
+              : hole
+                ? hole
+                : ty === 'slap'
+                  ? pick(CARDS.slap)
+                  : ty === 'curve'
+                    ? pick(proj.kind === 'ball' ? CARDS.banana : CARDS.snipe)
+                    : state.streak >= 3
+                      ? pick(CARDS.fire)
+                      : pick(CARDS.goal),
       `${L.who} · ${state.streak} straight`,
     );
   } else {
     state.streak = 0;
     if (L.id === 'driveway' && !state.hitTutor && !state.netInside) setTimeout(missReaction, 350);
     showCard(
-      state.hitPost
-        ? state.ironY > L.goalH * 0.85
-          ? pick(CARDS.barOut)
-          : state.postSoft
-            ? softPost()
-            : pick(CARDS.ping)
-        : state.noTarget
-          ? pick(CARDS.noTarget)
-          : state.hitTv
-            ? pick(CARDS.tv)
-            : state.dinoDown
-              ? pick(CARDS.dinoDown)
-              : state.hitDino
-                ? pick(CARDS.dinoHit)
-                : state.hitTutor
-                  ? pick(CARDS.tutor)
-                  : state.duffed
-                    ? pick(CARDS.duff)
-                    : pick(MISS),
+      state.hitBottle
+        ? pick(CARDS.bottle)
+        : state.hitPost
+          ? state.ironY > L.goalH * 0.85
+            ? pick(CARDS.barOut)
+            : state.postSoft
+              ? softPost()
+              : pick(CARDS.ping)
+          : state.noTarget
+            ? pick(CARDS.noTarget)
+            : state.hitTv
+              ? pick(CARDS.tv)
+              : state.dinoDown
+                ? pick(CARDS.dinoDown)
+                : state.hitDino
+                  ? pick(CARDS.dinoHit)
+                  : state.hitTutor
+                    ? pick(CARDS.tutor)
+                    : state.duffed
+                      ? pick(CARDS.duff)
+                      : pick(MISS),
       state.hitPost
         ? 'Off the iron'
         : state.noTarget
@@ -169,7 +178,9 @@ export function resolve() {
   updateStats();
   setTimeout(
     () => {
-      if (state.shots % 5 === 0) moveSpot();
+      // a new spot every few shots (the level's shotsPerSpot)
+      const every = L.shotsPerSpot ?? SHOTS_PER_SPOT;
+      if (every > 0 && state.shots % every === 0) moveSpot();
       resetProj();
     },
     state.scored ? 2200 : 1300,

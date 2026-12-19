@@ -3,23 +3,39 @@ import * as THREE from 'three';
 import { S } from '../store';
 import { G, type CollideEvent } from './shared';
 import { drumThump, dullPing, neighbourhood, noise, ping, sfx } from './audio';
-import { camHome, camTarget, resetDino } from './basement';
+import {
+  BASEMENT_FRONT,
+  BASEMENT_NOOK,
+  BASEMENT_OPEN,
+  BASEMENT_RIGHT,
+  BASEMENT_SIDE,
+  camHome,
+  camTarget,
+  resetDino,
+} from './basement';
 import { floorAt, placeMat } from './driveway';
+import { BIN, CAN, HOLD_Y, lockerSeat } from './locker';
+import { resetBottles } from './bottles';
 import { flash } from './hud';
 import { L, groundBody, proj, raw, state } from './level';
 import { wake } from './loop';
 import { RINK_KEEP } from './physics';
 import { camera } from './renderer';
-import { resetClock } from './rink';
+import { RINK, resetClock } from './rink';
 import { netState, puck, tutorKill } from './shot';
 import { stickRest } from './stick';
 import { restockTargets } from './targets';
 
 // ---------- Shooting spot: on an arc around the bottom-middle of the goal mouth (origin) ----------
-// a = angle off straight-on (+ = shooter's right of centre), r = distance; moves every 5 shots
+// a = angle off straight-on (+ = shooter's right of centre), r = distance; moves every shotsPerSpot shots (levels.ts)
 // distance range per scene, m: no point-blank slappers (they could outrun the net's catch), and
 // room to back right out where the scene allows it
-export const SPOT_RANGE = { basement: [2.2, 4.5], driveway: [4, 10], rink: [4.5, 12] },
+export const SPOT_RANGE = {
+    basement: [2.2, 4.5],
+    driveway: [4, 10],
+    rink: [4.5, 12],
+    locker: [1, 4.5], // unused: you sit at a stall (lockerSeat)
+  },
   spotMin = () => SPOT_RANGE[L.id][0],
   SPOT_ANG = Math.PI / 6,
   SPOT_STEP = Math.PI / 18,
@@ -35,6 +51,10 @@ export interface Spot {
   back: number;
   bag?: number[] | null;
   bag0?: boolean;
+  /** locker room: your eyes' x/z and the heading you face (0 = +z), set by lockerSeat */
+  ex?: number;
+  ez?: number;
+  h?: number;
 }
 export const _sp2 = new THREE.Vector3(),
   _sR = new THREE.Vector3();
@@ -47,18 +67,36 @@ export function spotRight() {
   return _sR.set(Math.cos(spot.a), 0, -Math.sin(spot.a));
 }
 export function placeSpot() {
-  spot.x = spot.r * Math.sin(spot.a);
-  spot.z = spot.r * Math.cos(spot.a);
-  spotPt(camHome, 0, spot.cy, spot.r + spot.back);
+  if (L.throw && spot.h !== undefined) {
+    // the locker room: sat at a stall facing heading h, the ball held out in front of you
+    spot.h = keepBinInView(spot.ex!, spot.ez!, spot.h);
+    spot.x = spot.ex! + Math.sin(spot.h) * spot.back;
+    spot.z = spot.ez! + Math.cos(spot.h) * spot.back;
+    spot.a = Math.atan2(spot.x, spot.z);
+    spot.r = Math.hypot(spot.x, spot.z);
+    camHome.set(spot.ex!, spot.cy, spot.ez!);
+  } else {
+    spot.x = spot.r * Math.sin(spot.a);
+    spot.z = spot.r * Math.cos(spot.a);
+    spotPt(camHome, 0, spot.cy, spot.r + spot.back);
+  }
   placeMat();
-  camera.position.copy(camHome);
   frameCamera();
+  G.viewYaw = 0; // a new spot starts from the straight-on view again (the bins in sight)
+  camera.position.copy(viewHome());
   resetProj();
   stickRest(true);
   const deg = Math.round((spot.a * 180) / Math.PI);
   S.spot.value = { deg, r: spot.r };
 }
 export function moveSpot() {
+  if (L.throw) {
+    // the locker room: up and over to another stall
+    Object.assign(spot, lockerSeat(spot));
+    resetBottles(); // the bottles you knocked over are stood back up while you move
+    placeSpot();
+    return;
+  }
   // angles (-30°..+30° in 10° steps; fewer in the basement) come from a shuffled bag: each visited once per cycle
   // the basement's right wall runs past the camera: only up to +20° keeps the camera inside it
   const n = Math.round(spot.a / SPOT_STEP),
@@ -88,12 +126,108 @@ export function moveSpot() {
   placeSpot();
 }
 
+/** Where the held ball sits on screen in the locker room (-1 bottom edge, 1 top): well up from the
+ *  bottom, leaving room below it to pull back and wind up a toss. */
+export const LOCKER_BALL_Y = -0.42;
+/** The camera's vertical field of view, degrees, for this aspect ratio: wider on a portrait screen. */
+export function vfov(asp: number) {
+  const fov = L.throw ? 72 : 42; // seated in a small room: a wider view
+  return asp < 1 ? Math.min(80, fov / Math.max(0.55, asp) ** 0.6) : fov;
+}
+/** Locker room: turn heading h (from eyes at ex, ez) just enough that at least most of the nearer-
+ *  to-centre bin is on screen, given this screen's horizontal field of view. */
+export function keepBinInView(ex: number, ez: number, h: number) {
+  const asp = innerWidth / innerHeight,
+    half = Math.atan(Math.tan(THREE.MathUtils.degToRad(vfov(asp)) / 2) * asp);
+  let best = 0,
+    bestOff = Infinity;
+  for (const b of [
+    { x: CAN.x, z: CAN.z, w: CAN.r },
+    { x: BIN.x, z: BIN.z, w: BIN.w / 2 },
+  ]) {
+    const to = Math.atan2(b.x - ex, b.z - ez),
+      off = Math.atan2(Math.sin(to - h), Math.cos(to - h)),
+      // its centre may sit no further out than the screen edge, less a third of its width and a margin
+      lim = half - Math.atan(b.w / Math.hypot(b.x - ex, b.z - ez)) * 0.35 - 0.06;
+    const excess = Math.abs(off) - lim;
+    if (excess < bestOff) {
+      bestOff = excess;
+      best = Math.sign(off) * Math.max(0, excess);
+    }
+  }
+  return h + best;
+}
+// ---------- Looking around: drag along the top of the scene to orbit the camera round the ball ----------
+G.viewYaw = 0;
+/** The locker room's look-around limit either way, radians; elsewhere the walls set the limit. */
+export const VIEW_YAW_LOCKER = Math.PI / 4,
+  /** elsewhere: never round past the side of the puck to its front, whatever the walls allow */
+  VIEW_YAW_MAX = (75 * Math.PI) / 180;
+/** Rotate a point round the ball (spot) by yaw, in place. A positive yaw turns your heading right. */
+export function orbit(v: THREE.Vector3, yaw: number) {
+  const c = Math.cos(yaw),
+    s = Math.sin(yaw),
+    x = v.x - spot.x,
+    z = v.z - spot.z;
+  return v.set(spot.x + x * c + z * s, v.y, spot.z - x * s + z * c);
+}
+const _vh = new THREE.Vector3();
+/** Where the camera rests after the viewer's orbit. */
+export const viewHome = (out = _vh) => orbit(out.copy(camHome), G.viewYaw);
+/** Whether the camera, orbited by yaw, stays inside the scene: the basement's walls, the width of
+ *  the driveway's garage wall, the rink as far back as it's built; ±VIEW_YAW_LOCKER in the locker
+ *  room. */
+export function viewOk(yaw: number) {
+  if (L.throw) return Math.abs(yaw) <= VIEW_YAW_LOCKER;
+  // the shooting scenes: up to VIEW_YAW_MAX, and the camera kept inside the walls
+  if (Math.abs(yaw) > VIEW_YAW_MAX) return false;
+  const p = orbit(_vh.copy(camHome), yaw);
+  if (L.id === 'basement')
+    return (
+      p.x < BASEMENT_RIGHT - 0.25 &&
+      p.z < BASEMENT_FRONT - 0.25 &&
+      p.x > (p.z < BASEMENT_NOOK ? BASEMENT_SIDE + 0.25 : BASEMENT_OPEN + 0.3)
+    );
+  if (L.id === 'driveway') return !G.garage || Math.abs(p.x) < G.garage.wallW / 2;
+  return Math.abs(p.x) < RINK.halfW - 0.5 && p.z < RINK.far - 0.5 && p.z > RINK.end + 0.5;
+}
+/** Orbit the view toward yaw, as far as the scene allows. */
+export function setViewYaw(yaw: number) {
+  if (viewOk(yaw)) return void (G.viewYaw = yaw);
+  let ok = viewOk(G.viewYaw) ? G.viewYaw : 0,
+    bad = yaw;
+  for (let i = 0; i < 20; i++) {
+    const m = (ok + bad) / 2;
+    if (viewOk(m)) ok = m;
+    else bad = m;
+  }
+  G.viewYaw = ok;
+}
+
 // Aim the camera so the puck sits ~28% above the bottom edge and the goal fits across.
 export function frameCamera() {
   const asp = innerWidth / innerHeight;
   camera.aspect = asp;
-  camera.fov = asp < 1 ? Math.min(70, 42 / Math.max(0.55, asp) ** 0.6) : 42;
+  camera.fov = vfov(asp);
   camera.updateProjectionMatrix();
+  if (L.throw && spot.h !== undefined) {
+    // look along your heading, tilted down until the held ball sits low on screen
+    const P = new THREE.Vector3(spot.x, HOLD_Y, spot.z),
+      sx = Math.sin(spot.h),
+      sz = Math.cos(spot.h);
+    let lo = 0.3,
+      hi = 30;
+    for (let i = 0; i < 30; i++) {
+      const d = (lo + hi) / 2;
+      camTarget.set(spot.ex! + sx * d, 0, spot.ez! + sz * d);
+      camera.position.copy(camHome);
+      camera.lookAt(camTarget);
+      camera.updateMatrixWorld();
+      if (P.clone().project(camera).y < LOCKER_BALL_Y) hi = d;
+      else lo = d;
+    }
+    return;
+  }
   const P = spotPt(new THREE.Vector3(), 0, 0, spot.r);
   let lo = -L.goalD,
     hi = spot.r - 0.05;
@@ -105,7 +239,8 @@ export function frameCamera() {
     camera.lookAt(camTarget);
     camera.updateMatrixWorld();
     const y = P.clone().project(camera).y;
-    if (y < -0.45) lo = z;
+    if (y < -0.45)
+      lo = z; // locker room: ball low, the room's middle in view
     else hi = z;
   }
 }
@@ -118,7 +253,8 @@ export function resetProj() {
   Object.assign(puck, { spin: 0, yaw: 0, wobble: 0, phase: 0 });
   netState.in = false;
   netState.z = proj.position.z;
-  proj.position.set(spot.x, floorAt(spot) + proj.restY + 0.001, spot.z);
+  // the locker room's tape ball is held up in front of you; everywhere else it sits on the floor
+  proj.position.set(spot.x, L.throw ? HOLD_Y : floorAt(spot) + proj.restY + 0.001, spot.z);
   if (G.dino?.down) resetDino();
   resetClock();
   // a knocked-over spare stick stays down; it's stood back up when the level is rebuilt
@@ -129,6 +265,7 @@ export function resetProj() {
     planeY: 0,
     predict: null,
     hitTutor: false,
+    hitBottle: false,
     hitDino: false,
     hitGarage: false,
     hitTv: false,

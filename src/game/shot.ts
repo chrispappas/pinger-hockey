@@ -9,8 +9,10 @@ import { goalPlane, ray, toScreen } from './input';
 import { L, proj, state } from './level';
 import { STEP, puckAsphalt, world } from './physics';
 import { camera } from './renderer';
+import { camHome, camTarget } from './basement';
 import { setClockSpeed, showRotatingAd } from './rink';
-import { markImpact } from './spot';
+import { markImpact, spot } from './spot';
+import { BIN, CAN } from './locker';
 import { HS, stick } from './stick';
 import { targets } from './targets';
 import type { Gesture } from './input';
@@ -110,11 +112,13 @@ export function shoot(g: Gesture) {
   const knee = (g.slap ? 80 : 70) / 2.23694,
     cap = (g.slap ? 110 : 90) / 2.23694;
   if (speed > knee) speed = knee + (cap - knee) * Math.tanh((speed - knee) / (cap - knee));
+  if (L.throw) return lob(g);
   if (g.saucer) return saucer(g);
   // aim: left/right is the stroke's direction, extended from the contact point up to the net's
   // mid-height on screen and projected onto the goal plane. Height is how far the finger carried on
   // past contact: a short flick stays low, a long follow-through lifts it
-  const c = g.contact,
+  const unturn = straightOnCamera(),
+    c = g.contact,
     mid = toScreen(0, L.goalH / 2, 0).y,
     rise = Math.max(1, c.y - g.release.y),
     k = Math.max(0, c.y - mid) / rise,
@@ -125,6 +129,7 @@ export function shoot(g: Gesture) {
   );
   const hit = new THREE.Vector3();
   if (!ray.ray.intersectPlane(goalPlane, hit)) hit.set(0, 0, 0);
+  unturn();
   const follow = Math.hypot(g.release.x - c.x, g.release.y - c.y) / innerHeight;
   hit.y =
     follow > FOLLOW.high
@@ -206,6 +211,7 @@ export function shoot(g: Gesture) {
   let vy = (hit.y - p.y + 0.5 * 9.81 * tt * tt) / tt;
   vy = Math.min(vy, speed * 0.7);
   proj.velocity.set((dx / d) * speed, vy, (dz / d) * speed);
+  turnByView(proj.velocity);
   if (isBall) proj.angularVelocity.set(0, wy, 0);
   else {
     // pucks always leave the blade spinning; harder shots spin faster and wobble less
@@ -232,6 +238,30 @@ export function shoot(g: Gesture) {
   hintShot();
   updateStats();
 }
+/** The viewer may have orbited the camera round the puck (spot.ts setViewYaw). Shots are aimed as
+ *  if from straight on (this puts the camera there for the screen-to-net maths and returns a function
+ *  that puts it back), then turned round the puck by the same angle, so the middle of your aim
+ *  follows the view. */
+export function straightOnCamera() {
+  const pos = camera.position.clone(),
+    q = camera.quaternion.clone();
+  camera.position.copy(camHome);
+  camera.lookAt(camTarget);
+  camera.updateMatrixWorld();
+  return () => {
+    camera.position.copy(pos);
+    camera.quaternion.copy(q);
+    camera.updateMatrixWorld();
+  };
+}
+/** Turn a velocity round the vertical by the view's orbit. */
+export function turnByView(v: CANNON.Vec3) {
+  const c = Math.cos(G.viewYaw),
+    s = Math.sin(G.viewYaw),
+    x = v.x;
+  v.x = x * c + v.z * s;
+  v.z = -x * s + v.z * c;
+}
 /** A saucer: aimed along the push with its heel-side lean taken off, lofted over the clutter on an
  *  arc whose apex grows with the push's length, landing low in the net. Slow, flat and spinning. */
 export function saucer(g: Gesture) {
@@ -242,7 +272,8 @@ export function saucer(g: Gesture) {
   // aimed along the J's forward drive (from where it turned forward to release), out from the puck:
   // the sideways slide moves the finger, not the aim
   const lean = Math.atan2(g.release.x - s0.x, Math.max(1, s0.y - g.release.y));
-  const mid = toScreen(0, L.goalH / 2, 0).y,
+  const unturn = straightOnCamera(),
+    mid = toScreen(0, L.goalH / 2, 0).y,
     ax = c.x + Math.tan(lean) * Math.max(1, c.y - mid);
   ray.setFromCamera(
     new THREE.Vector2((ax / innerWidth) * 2 - 1, -(mid / innerHeight) * 2 + 1),
@@ -250,6 +281,7 @@ export function saucer(g: Gesture) {
   );
   const hit = new THREE.Vector3();
   if (!ray.ray.intersectPlane(goalPlane, hit)) hit.set(0, 0, 0);
+  unturn();
   hit.x = THREE.MathUtils.clamp(
     hit.x + (Math.random() - 0.5) * 2 * ERROR.min * L.goalW,
     -L.goalW * 2,
@@ -273,6 +305,7 @@ export function saucer(g: Gesture) {
     d = Math.hypot(dx, dz),
     vh = (d * THREE.MathUtils.lerp(SAUCER.dist[0], SAUCER.dist[1], g.charge)) / t;
   proj.velocity.set((dx / d) * vh, vy, (dz / d) * vh);
+  turnByView(proj.velocity);
   proj.angularVelocity.set(0, 0, 0);
   // flat and fast-spinning, the way a saucer holds its line
   puck.spin = -HS() * SAUCER.spin;
@@ -290,6 +323,45 @@ export function saucer(g: Gesture) {
   state.shots++;
   if (L.id === 'rink') showRotatingAd();
   setClockSpeed(speed);
+  G.trPts = [];
+  hintShot();
+  updateStats();
+}
+/** LOB: the locker room's toss. Speed (m/s) from no charge to full: up to about what an average
+ *  person throws a baseball (~50 mph), the gauge squared so the slow end has room for gentle lobs;
+ *  launch angle from releasing at the low guide (aimed straight at the base of the bins) to the high
+ *  one (`high`, degrees above level); and how far
+ *  the flick's lean turns it. Air drag is per toss (locker.ts TOSS). */
+export const LOB = { speed: [2.6, 22], high: 62, yaw: 0.9 };
+/** A toss: hold on the ball to charge (input.ts TOSS_CHARGE_MS; no slapper, no saucer), then flick.
+ *  The gauge sets how hard, where you let go between the shot guides how high (a flat toss at the
+ *  low guide, a lob at the high one), and the flick's lean on screen turns it left or right. */
+export function lob(g: Gesture) {
+  const p = proj.position,
+    c = g.contact,
+    lean = Math.atan2(g.release.x - c.x, Math.max(1, c.y - g.release.y)),
+    // straight ahead is where you're looking: your seat's heading turned by the look-around orbit
+    yaw = (spot.h ?? Math.atan2(-p.x, -p.z)) + G.viewYaw - lean * LOB.yaw,
+    rel = (c.y - g.release.y) / innerHeight,
+    up = THREE.MathUtils.clamp((rel - FOLLOW.low) / (FOLLOW.high - FOLLOW.low), 0, 1),
+    // the low guide aims down at the foot of the nearer bin, the high guide lobs
+    low = Math.min(...[CAN, BIN].map((b) => Math.atan2(-p.y, Math.hypot(b.x - p.x, b.z - p.z)))),
+    angle = THREE.MathUtils.lerp(low, THREE.MathUtils.degToRad(LOB.high), up),
+    speed = THREE.MathUtils.lerp(LOB.speed[0], LOB.speed[1], g.charge ** 2),
+    vh = speed * Math.cos(angle),
+    vy = speed * Math.sin(angle);
+  proj.velocity.set(Math.sin(yaw) * vh, vy, Math.cos(yaw) * vh);
+  proj.angularVelocity.set((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, 0);
+  state.duffed = false;
+  state.scoredIn = null;
+  state.shotSpeed = speed;
+  state.predict = null;
+  state.shotType = 'wrist';
+  sfx.shot(proj.kind, speed * 0.5, false);
+  state.phase = 'flying';
+  state.shotT = 0;
+  state.shotAt = performance.now();
+  state.shots++;
   G.trPts = [];
   hintShot();
   updateStats();
@@ -391,7 +463,7 @@ world.addEventListener('postStep', () => {
 export const netState = { in: false, z: 0, e: 0.2, k: 0.85 };
 export let outPrev: Vec3 | null = null; // last step's position, for the outside-of-the-net sweep
 world.addEventListener('postStep', () => {
-  if (!proj || state.phase === 'ready') return void (outPrev = null);
+  if (!proj || state.phase === 'ready' || L.throw) return void (outPrev = null);
   const p = proj.position,
     v = proj.velocity,
     W = L.goalW,

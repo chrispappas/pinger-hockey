@@ -4,8 +4,9 @@ import { G } from './shared';
 import { ctx2d } from './textures';
 import { audio } from './audio';
 import { nudgeHint, showShotTag } from './hud';
-import { proj, state } from './level';
+import { L, proj, state } from './level';
 import { wake } from './loop';
+import { setViewYaw } from './spot';
 import { camera, renderer, stage } from './renderer';
 import { FOLLOW, OVER, SAUCER, shoot } from './shot';
 import { HS, finger, releaseFlex } from './stick';
@@ -82,6 +83,9 @@ export function segDist(
 // as the ring filling clockwise from the bottom. Moving off the touch point locks the charge in
 // and the rest of the stroke is the flick (its direction aims, its length sets height).
 export const CHARGE_MS = 900; // hold this long for a full-power wrister
+/** The locker room's toss charges slower, so there's room to pick a gentle lob. */
+export const TOSS_CHARGE_MS = 1800;
+export const chargeMs = () => (L.throw ? TOSS_CHARGE_MS : CHARGE_MS);
 // px of drift that counts as starting the flick (or a pull-back): a resting fingertip wobbles
 // more than a mouse, and too small a value turned a phone hold into a tiny slapper wind-up
 export const CHARGE_MOVE = { mouse: 12, touch: 26 };
@@ -104,11 +108,15 @@ export const charge = {
 export const windup = { level: 0, top: 0, done: false };
 export const WINDUP_FULL = 0.198; // down-stroke, as a fraction of screen height, for a full wind-up
 export const chargeNow = () =>
-  charge.on ? Math.min(1, (performance.now() - charge.start) / CHARGE_MS) : charge.level;
+  charge.on ? Math.min(1, (performance.now() - charge.start) / chargeMs()) : charge.level;
 export function beginCharge(p: Pt, start = performance.now()) {
   Object.assign(charge, { on: true, wrist: true, snap: false, start, level: 0, at: p });
 }
 
+/** Look-around: drags starting in the top `band` of the screen orbit the view; a full-width drag
+ *  turns it `rate` radians. */
+export const PAN = { band: 0.22, rate: 2.2 };
+let pan: { id: number; x: number; yaw: number } | null = null;
 export let holdTimer: ReturnType<typeof setTimeout> | undefined;
 export function sample(e: PointerSample) {
   finger.x = e.clientX;
@@ -155,6 +163,14 @@ export function sample(e: PointerSample) {
 cvs.addEventListener('pointerdown', (e) => {
   wake();
   if (state.phase !== 'ready' || G.activeId !== null) return;
+  // a drag along the top of the scene (under the header) orbits the view round the ball
+  if (e.clientY < innerHeight * PAN.band) {
+    pan = { id: e.pointerId, x: e.clientX, yaw: G.viewYaw };
+    try {
+      cvs.setPointerCapture(e.pointerId);
+    } catch {}
+    return;
+  }
   audio();
   G.activeId = e.pointerId;
   pts.length = 0;
@@ -169,14 +185,25 @@ cvs.addEventListener('pointerdown', (e) => {
   const ps = puckScreen();
   if (Math.hypot(e.clientX - ps.x, e.clientY - ps.y) < ps.r)
     beginCharge({ x: e.clientX, y: e.clientY, t: e.timeStamp });
+  else if (L.throw) {
+    // a toss starts by holding the ball: a swipe elsewhere does nothing
+    G.activeId = null;
+    nudgeHint();
+    return;
+  }
   sample(e);
   try {
     cvs.setPointerCapture(e.pointerId);
   } catch {}
   clearTimeout(holdTimer);
-  holdTimer = setTimeout(() => finish(), charge.wrist ? CHARGE_MS + 4000 : 1500); // never get stuck
+  holdTimer = setTimeout(() => finish(), charge.wrist ? chargeMs() + 4000 : 1500); // never get stuck
 });
 cvs.addEventListener('pointermove', (e) => {
+  if (pan && e.pointerId === pan.id) {
+    setViewYaw(pan.yaw - ((e.clientX - pan.x) / innerWidth) * PAN.rate);
+    wake();
+    return;
+  }
   if (e.pointerId !== G.activeId) return;
   wake();
   sample(e);
@@ -194,11 +221,13 @@ cvs.addEventListener('pointermove', (e) => {
   }
 });
 cvs.addEventListener('pointerup', (e) => {
+  if (pan && e.pointerId === pan.id) return void (pan = null);
   if (e.pointerId !== G.activeId) return;
   sample(e);
   finish();
 });
 cvs.addEventListener('pointercancel', (e) => {
+  if (pan && e.pointerId === pan.id) pan = null;
   if (e.pointerId === G.activeId) finish();
 });
 cvs.addEventListener('lostpointercapture', (e) => {
@@ -254,7 +283,7 @@ export interface Gesture {
  *  the saucer), or -1. */
 export function saucerJ() {
   const res = { out: -1, stem: -1 };
-  if (!charge.wrist || chargeNow() < SAUCER.hold) return res;
+  if (L.throw || !charge.wrist || chargeNow() < SAUCER.hold) return res; // no saucer toss
   const c = charge.at,
     H = innerHeight;
   for (let i = 0; i < pts.length; i++) {

@@ -11,8 +11,10 @@ import { charge, chargeNow, drawTrail, puckScreen, saucerArmed, toScreen, windup
 import { L, gauge, proj, projMesh, ring, state } from './level';
 import { ROLL, STEP, world } from './physics';
 import { camera, renderer, scene } from './renderer';
-import { shotSettled, spot } from './spot';
+import { orbit, shotSettled, spot, viewHome } from './spot';
 import { SAUCER } from './shot';
+import { updateHand } from './locker';
+import { syncBottles } from './bottles';
 import {
   HS,
   BACKSWING,
@@ -55,7 +57,8 @@ export const moving = (b: CANNON.Body) =>
 export const dinoMoving = () =>
   (!!G.dino && moving(G.dino)) ||
   (!!G.spareStick?.loose && moving(G.spareStick.body)) ||
-  (!!G.speedClock?.body && moving(G.speedClock.body));
+  (!!G.speedClock?.body && moving(G.speedClock.body)) ||
+  G.bottles?.some(moving);
 export function isQuiet() {
   if (
     state.phase !== 'ready' ||
@@ -71,7 +74,7 @@ export function isQuiet() {
   )
     return false;
   if (stick && stick.cur.distanceToSquared(restBlade()) > 1e-8) return false;
-  if (_camErr.copy(camera.position).sub(camHome).lengthSq() > 1e-8) return false;
+  if (_camErr.copy(camera.position).sub(viewHome()).lengthSq() > 1e-8) return false;
   if (dinoMoving()) return false;
   if (bits.length) return false;
   return true;
@@ -218,12 +221,15 @@ export function tick() {
   updateTrail();
   updateBits(dt);
   syncProps();
+  syncBottles();
   updateStick();
+  if (L.throw) updateHand(spot.x, spot.z, spot.a, charge.wrist ? chargeNow() : 0);
   projMesh.position.copy(p);
   projMesh.quaternion.copy(proj.quaternion);
   ring.visible = state.phase === 'ready' && !AD?.bare;
   // sit on the visible floor under the puck (the driveway mat is raised), plus a hair
-  ring.position.set(p.x, floorAt(p) + 0.003, p.z);
+  // round the ball at its middle when it's held up in front of you (locker room), else on the floor
+  ring.position.set(p.x, L.throw && state.phase === 'ready' ? p.y : floorAt(p) + 0.003, p.z);
   ring.material.opacity = 0.35 + 0.3 * Math.sin(performance.now() / 250);
   updateGauge();
   // camera holds still 1.5 s after the shot's first impact
@@ -238,8 +244,11 @@ export function tick() {
   // subtle camera follow
   const followOn = S.followOn.value,
     follow = state.phase === 'flying' && followOn ? 0.12 : 0;
-  const base = _cb.set(camHome.x + (p.x - spot.x) * follow, camHome.y, camHome.z),
-    look = _cl.set(camTarget.x + (p.x - spot.x) * (followOn ? 0.15 : 0), camTarget.y, camTarget.z);
+  const base = orbit(_cb.set(camHome.x + (p.x - spot.x) * follow, camHome.y, camHome.z), G.viewYaw),
+    look = orbit(
+      _cl.set(camTarget.x + (p.x - spot.x) * (followOn ? 0.15 : 0), camTarget.y, camTarget.z),
+      G.viewYaw,
+    );
   // slapper wind-up: ease the camera back and up with the backswing so the stick stays in shot
   const ws = swing / BACKSWING.max;
   if (ws > 0) {
@@ -319,8 +328,8 @@ export function updateGauge() {
   let sc = 1;
   if (gauge.visible) {
     const r1 = (gauge.userData as { r1: number }).r1,
-      a = toScreen(ring.position.x - r1, 0, ring.position.z),
-      b = toScreen(ring.position.x + r1, 0, ring.position.z);
+      a = toScreen(ring.position.x - r1, ring.position.y, ring.position.z),
+      b = toScreen(ring.position.x + r1, ring.position.y, ring.position.z);
     sc = Math.max(1, GAUGE_PX / (Math.abs(b.x - a.x) / 2 || 1));
   }
   ring.scale.setScalar(sc);

@@ -2,8 +2,9 @@
 import * as THREE from 'three';
 import glassUrl from '../assets/window-break.mp3?url';
 import catUrl from '../assets/cat-scream.mp3?url';
+import fogUrl from '../assets/foghorn-gross.mp3?url';
 
-export const CLIPS = { glass: glassUrl, cat: catUrl };
+export const CLIPS = { glass: glassUrl, cat: catUrl, fog: fogUrl };
 export const stage = document.getElementById('stage')!;
 
 // ---------- Renderer / scene ----------
