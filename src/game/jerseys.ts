@@ -262,7 +262,7 @@ function drawFront(x: CanvasRenderingContext2D) {
 }
 /** The crest on the front: the app's P icon itself, square in its red box, centred at (cx, cy) in
  *  template px, size px wide. */
-export const CREST = { src: '/icon-512.png', cx: 760, cy: 285, size: 120 };
+export const CREST = { src: '/icon-512.png', cx: 760, cy: 290, size: 144 };
 let crestImg: HTMLImageElement | null = null;
 /** Draw the crest onto a front canvas once the icon has loaded, then refresh its texture. */
 function drawCrest(c: HTMLCanvasElement, t: THREE.CanvasTexture) {
