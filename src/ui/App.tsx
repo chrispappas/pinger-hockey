@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { LEVELS } from '../game/levels';
+import { LEVELS, LOCKER_MINI } from '../game/levels';
 import { puckScreen } from '../game/input';
 import { newSpot, rebuildStick, SCENE_SKIN, stickIcon } from '../game/engine';
 import { install, installable } from '../install';
 import wpgLogo from '../assets/wpg-logo.svg?url';
-import { S, TOSSES, type Hand, type MenuTab, type TossId } from '../store';
+import { LOCKER_MODES, S, TOSSES, type Hand, type MenuTab, type TossId } from '../store';
 import {
   closeMenu,
   currentScene,
@@ -17,6 +17,7 @@ import {
   hasMat,
   hasTargetSize,
   hasTutor,
+  lockerMini,
   optionsChanged,
 } from '../router';
 
@@ -34,7 +35,7 @@ function Header() {
     <header>
       <div class="brand">
         {lvl.name}
-        <small>{lvl.sub}</small>
+        <small>{lockerMini(lvl.id) ? LOCKER_MINI.sub : lvl.sub}</small>
       </div>
       <div class="score">
         <div class="stats">
@@ -125,6 +126,22 @@ function SceneFlyout() {
           )}
           {id === 'locker' && (
             <div class="seg">
+              {LOCKER_MODES.map((m) => (
+                <button
+                  key={m}
+                  aria-pressed={S.lockerMode.value === m}
+                  onClick={() => {
+                    S.lockerMode.value = m;
+                    optionsChanged();
+                  }}
+                >
+                  {m === 'toss' ? 'Toss' : 'Mini sticks'}
+                </button>
+              ))}
+            </div>
+          )}
+          {id === 'locker' && !lockerMini(id) && (
+            <div class="seg">
               {TOSSES.map((t) => (
                 <button
                   key={t}
@@ -163,8 +180,12 @@ function SceneFlyout() {
       <div class="flyout-row">
         <button
           class="help-btn move-btn"
-          aria-label={id === 'locker' ? 'Move to another stall' : 'Move to a new spot'}
-          title={id === 'locker' ? 'Move to another stall' : 'Move to a new spot'}
+          aria-label={
+            id === 'locker' && !lockerMini(id) ? 'Move to another stall' : 'Move to a new spot'
+          }
+          title={
+            id === 'locker' && !lockerMini(id) ? 'Move to another stall' : 'Move to a new spot'
+          }
           onClick={newSpot}
         >
           ⇄

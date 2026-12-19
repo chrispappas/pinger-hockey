@@ -27,6 +27,9 @@ export type Hand = 'L' | 'R';
 /** Things you can toss in the locker room (locker.ts TOSS has how each one is built). */
 export const TOSSES = ['tape', 'puck', 'ball'] as const;
 export type TossId = (typeof TOSSES)[number];
+/** The locker room's two games: toss things into the bins, or shoot a mini stick into a mini net. */
+export const LOCKER_MODES = ['toss', 'mini'] as const;
+export type LockerMode = (typeof LOCKER_MODES)[number];
 export type SceneId = 'basement' | 'driveway' | 'rink' | 'locker';
 export type MenuTab = 'welcome' | 'settings' | 'scene';
 
@@ -54,6 +57,8 @@ export const S = {
   barrierOn: persisted<boolean>('fs-barrier', false),
   /** what you toss in the locker room */
   toss: persisted<TossId>('fs-toss', 'tape'),
+  /** the locker room's game: tossing into the bins, or mini sticks into a mini net in the corner */
+  lockerMode: persisted<LockerMode>('fs-locker-mode', 'toss'),
   /** bullseye foam targets in the net's corners */
   targetsOn: persisted<boolean>('fs-targets', true),
   targetSize: persisted<TargetSize>('fs-target-size', 'M'),

@@ -34,7 +34,7 @@ export const SPOT_RANGE = {
     basement: [2.2, 4.5],
     driveway: [4, 10],
     rink: [4.5, 12],
-    locker: [1, 4.5], // unused: you sit at a stall (lockerSeat)
+    locker: [2.2, 4.2], // mini sticks; tossing, you sit at a stall instead (lockerSeat)
   },
   spotMin = () => SPOT_RANGE[L.id][0],
   SPOT_ANG = Math.PI / 6,
@@ -189,6 +189,7 @@ export function viewOk(yaw: number) {
       p.x > (p.z < BASEMENT_NOOK ? BASEMENT_SIDE + 0.25 : BASEMENT_OPEN + 0.3)
     );
   if (L.id === 'driveway') return !G.garage || Math.abs(p.x) < G.garage.wallW / 2;
+  if (L.id === 'locker') return true; // mini sticks: shot from out in the room, walls well behind
   return Math.abs(p.x) < RINK.halfW - 0.5 && p.z < RINK.far - 0.5 && p.z > RINK.end + 0.5;
 }
 /** Orbit the view toward yaw, as far as the scene allows. */

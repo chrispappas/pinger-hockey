@@ -1,12 +1,12 @@
 // Level build: scene setup for basement, driveway and rink.
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
-import { LEVELS, type Level } from './levels';
+import { LEVELS, LOCKER_MINI, type Level } from './levels';
 import { loadStats, S } from '../store';
 import { G, type GameBody } from './shared';
 import { buildBasementCorner, buildClutter, buildDino } from './basement';
 import { hasBarrier, hasTutor } from '../router';
-import { buildLocker, dressToss, lockerSeat, placeLockerBottles } from './locker';
+import { buildLocker, dressToss, lockerSeat, miniFrame, placeLockerBottles } from './locker';
 import { buildDrivewayClutter, buildGarage, buildBarrier, buildMat } from './driveway';
 import { AD } from './engine';
 import { buildPipeNet, buildStreetNet } from './nets';
@@ -129,14 +129,26 @@ export function addStatic(
   b.addShape(shape);
   b.position.copy(pos);
   if (quat) b.quaternion.copy(quat);
-  world.addBody(b);
+  roomBody(b);
   raw.set(b, mat);
   return b;
+}
+/** While a room is built in its own frame and placed by one transform (the locker room turned so its
+ *  mini-net corner sits at the goal), static bodies are moved by it too. */
+export const roomXf = { on: false, q: new CANNON.Quaternion(), p: new CANNON.Vec3() };
+/** Add a static body, carried by roomXf while that's on. */
+export function roomBody(b: CANNON.Body) {
+  if (roomXf.on) {
+    b.position.copy(roomXf.q.vmult(b.position).vadd(roomXf.p));
+    b.quaternion.copy(roomXf.q.mult(b.quaternion));
+  }
+  world.addBody(b);
 }
 export function buildLevel(i: number) {
   clearLevel();
   L = LEVELS[i];
   document.body.dataset.scene = L.id; // lets CSS pick text colours that read on this floor
+  if (L.id === 'locker' && S.lockerMode.value === 'mini' && !AD) L = { ...L, ...LOCKER_MINI };
   if (L.id === 'driveway' && S.nhlOn.value && !AD)
     L = { ...L, net: 'nhl', goalW: 1.8288, goalH: 1.2192, goalD: 1.016 }; // NHL net option
   document.getElementById('bg')!.style.background = L.bg;
@@ -147,10 +159,30 @@ export function buildLevel(i: number) {
   // floor (the rink builds its own sheet of ice, lines and boards)
   if (L.floor === 'ice') buildRink();
   else if (L.throw) buildLocker();
-  else buildFloor();
+  else if (L.id === 'locker') {
+    // mini sticks: the room built in its own frame, then turned and moved so the mini-net corner's
+    // goal mouth is at the origin, facing +z like every net
+    const outer = levelGroup,
+      room = new THREE.Group(),
+      f = miniFrame();
+    room.rotation.y = f.ang;
+    room.position.set(f.x, 0, f.z);
+    outer.add(room);
+    levelGroup = room;
+    roomXf.q.setFromEuler(0, f.ang, 0);
+    roomXf.p.set(f.x, 0, f.z);
+    roomXf.on = true;
+    try {
+      buildLocker(true);
+    } finally {
+      roomXf.on = false;
+      levelGroup = outer;
+    }
+  } else buildFloor();
   // indoors under ceiling lights: the outdoor sun's long shadows would stripe the room
-  key.castShadow = !L.throw;
-  key.intensity = L.throw ? 0.9 : 2.4;
+  const indoors = L.id === 'locker';
+  key.castShadow = !indoors;
+  key.intensity = indoors ? 0.9 : 2.4;
   groundBody = addStatic(
     new CANNON.Plane(),
     new CANNON.Vec3(0, 0, 0),
@@ -389,10 +421,10 @@ export function buildGoalAndProps() {
   }
   if (hasBarrier(L.id) && S.barrierOn.value && !AD) buildBarrier();
   if (hasTutor(L.id) && S.tutorOn.value && !AD) buildTutor();
+  if (L.id === 'locker') placeLockerBottles(); // on the benches, either game
   if (L.throw) {
     // the locker room: no stick (you throw, stick.ts hides it), no targets; a crumpled tape ball
     dressToss();
-    placeLockerBottles();
     // buildHand(S.hand.value !== 'L'); // the throwing hand: built but off for now
   } else buildTargets();
   buildSpeedClock();

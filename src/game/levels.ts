@@ -24,6 +24,21 @@ export interface Level {
    *  never on its own (the move button only) */
   shotsPerSpot?: number;
 }
+/** The locker room's mini-sticks setting, laid over its level: the basement's mini net, foam ball and
+ *  stick, shot into the corner by the bathroom door (locker.ts MINI_NET); the bins move aside. */
+export const LOCKER_MINI: Partial<Level> = {
+  sub: 'Mini-stick · foam ball · mini net',
+  who: 'Stall Sniper',
+  proj: 'ball',
+  goalW: 1.2,
+  goalH: 0.75,
+  goalD: 0.45,
+  dist: 3,
+  maxSpeed: 14,
+  frame: 0xe8e8e8,
+  throw: false,
+  shotsPerSpot: undefined,
+};
 /** Shots from one spot before it moves, where a level doesn't set its own shotsPerSpot. */
 export const SHOTS_PER_SPOT = 5;
 
