@@ -88,6 +88,7 @@ export const JERSEYS: { name: string; num: string }[] = [
   { name: 'BARDOWN', num: '7' },
   { name: 'MCDANGLES', num: '88' },
   { name: 'SHORE', num: '69' },
+  { name: 'BUFF', num: '33' },
 ];
 
 /** Write text in the logo's block face, centred on (cx, baseline), capitals cap px tall (smaller if
