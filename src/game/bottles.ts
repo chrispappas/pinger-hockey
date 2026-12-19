@@ -216,7 +216,8 @@ export function bottleMesh(kind: BottleKind) {
 }
 
 /** Stand a bottle of this kind on the floor at (x, z), facing a random way: a knockable prop. */
-export function placeBottle(kind: BottleKind, x: number, z: number) {
+/** A bottle standing at (x, z) on a surface y0 high (0: the floor). */
+export function placeBottle(kind: BottleKind, x: number, z: number, y0 = 0) {
   const { r, h } = BOTTLE[kind];
   const mesh = new THREE.Group(),
     model = bottleMesh(kind);
@@ -230,7 +231,7 @@ export function placeBottle(kind: BottleKind, x: number, z: number) {
     angularDamping: 0.3,
   }) as BottleBody;
   body.addShape(new CANNON.Cylinder(r, r, h, 14));
-  body.position.set(x, h / 2 + 0.001, z);
+  body.position.set(x, y0 + h / 2 + 0.001, z);
   body.quaternion.setFromEuler(0, Math.random() * Math.PI * 2, 0);
   body.prop = 'bottle';
   body.mesh = mesh;

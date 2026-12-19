@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { ctx2d } from './textures';
-import { L, addStatic, levelGroup, proj, projMesh, setProjMesh, state } from './level';
+import { L, addStatic, levelGroup, proj, projMesh, roomBody, setProjMesh, state } from './level';
 import { M, STEP, world, type MaterialName } from './physics';
 import { S, type TossId } from '../store';
 import { BOTTLE_KINDS, placeBottle } from './bottles';
@@ -35,9 +35,33 @@ export const ROOM = {
 };
 /** Where the bathroom is: beyond the east wall, from the room's back corner. */
 export const BATH = { x0: 4.2 * K, x1: 4.2 * K + 2.4, z0: -3.2 * K, z1: -3.2 * K + 3.8 };
-/** The garbage can and the recycling bin in the middle of the room. */
+/** The garbage can and the recycling bin: in the middle of the room for tossing (HOME); for mini
+ *  sticks (MINI_SPOT), moved off to the bathroom wall's other corner, out of the shooting lanes. */
 export const CAN = { x: -0.3, z: 0.1, r: 0.32, h: 0.82 },
   BIN = { x: 0.42, z: 0.05, w: 0.42, d: 0.6, h: 0.62 };
+const BINS_HOME = { can: { x: CAN.x, z: CAN.z }, bin: { x: BIN.x, z: BIN.z } },
+  BINS_MINI = {
+    can: { x: 4.2 * K - 0.42, z: 1.0 * K - 0.42 },
+    bin: { x: 4.2 * K - 0.32, z: 1.0 * K - 1.2 },
+  };
+/** Mini sticks: the net sits in the room corner to the left of the bathroom door (seen from inside),
+ *  square across the corner, its goal mouth d metres out along the corner's diagonal. Stalls within
+ *  clear metres of the corner (or of the moved bins) are left out so the net and bins have room. */
+export const MINI_NET = { corner: 1, d: 1.2, clear: 2.0, binClear: 1.0 };
+/** Where the mini net's goal mouth sits in the room, and the room's turn about it: the transform that
+ *  puts that mouth at the origin facing +z. */
+export function miniFrame() {
+  const [cx, cz] = ROOM.pts[MINI_NET.corner],
+    // into the room along the corner's diagonal (the north-east corner: toward -x, +z)
+    dx = -Math.SQRT1_2,
+    dz = Math.SQRT1_2,
+    mx = cx + dx * MINI_NET.d,
+    mz = cz + dz * MINI_NET.d,
+    ang = Math.atan2(-dx, dz), // turns (dx, dz) onto +z
+    c = Math.cos(ang),
+    s = Math.sin(ang);
+  return { ang, x: -(mx * c + mz * s), z: -(-mx * s + mz * c), mx, mz };
+}
 /** Seat stalls: one every STALL metres along the benches. */
 /** The tape ball, held: this far out in front of your eyes and this high, metres. */
 /** A tape ball's mass, kg. */
@@ -55,6 +79,8 @@ export const SEAT_REACH = 0.5,
   /** The bench's steel frame: tube size, and the most spacing between its diagonal wall braces. */
   FRAME = { tube: 0.04, brace: 2 };
 
+/** Whether the room was last built for mini sticks (turned by miniFrame). */
+let builtMini = false;
 type Seat = { x: number; z: number; nx: number; nz: number };
 export let seats: Seat[] = [];
 
@@ -62,8 +88,18 @@ const wallTex = () => blockTexture('#c9d3dc', '#aeb9c3'),
   bathTex = () => tileTexture('#e9eef0', '#b9c4c8', 0.15);
 
 /** Build the room. */
-export function buildLocker() {
+export function buildLocker(mini = false) {
   seats = [];
+  builtMini = mini;
+  const homes = mini ? BINS_MINI : BINS_HOME;
+  Object.assign(CAN, homes.can);
+  Object.assign(BIN, homes.bin);
+  const net = mini ? miniFrame() : null,
+    [ncx, ncz] = ROOM.pts[MINI_NET.corner],
+    keepClear = (x: number, z: number) =>
+      !!net &&
+      (Math.hypot(x - ncx, z - ncz) < MINI_NET.clear ||
+        Math.hypot(x - (CAN.x + BIN.x) / 2, z - (CAN.z + BIN.z) / 2) < MINI_NET.binClear + 0.5);
   const g = levelGroup,
     H = ROOM.h,
     P = ROOM.pts;
@@ -165,7 +201,8 @@ export function buildLocker() {
         z = az + uz * s + nz * (BENCH.d / 2);
       if (
         (door && Math.abs(s - door.at) < door.w / 2 + STALL * 0.6) ||
-        Math.hypot(x - ROOM.pillar.x, z - ROOM.pillar.z) < 0.7
+        Math.hypot(x - ROOM.pillar.x, z - ROOM.pillar.z) < 0.7 ||
+        keepClear(x, z)
       ) {
         endRun();
         continue;
@@ -519,7 +556,7 @@ function buildCan() {
     );
   }
   body.position.set(x, 0, z);
-  world.addBody(body);
+  roomBody(body);
 }
 
 /** Rectangular blue recycling bin, open at the top. */
@@ -549,7 +586,7 @@ function buildBin() {
   panel(t, h, d, w / 2, h / 2, 0);
   panel(w, t, d, 0, 0.04, 0);
   body.position.set(x, 0, z); // the panels' offsets are from the bin's centre
-  world.addBody(body);
+  roomBody(body);
 }
 
 /** Has the tape ball ended up in the can, the bin or the bathroom? Called every physics step. */
@@ -557,8 +594,26 @@ function buildBin() {
 export const overTop = { shot: 0, can: false, bin: false };
 export function lockerScore() {
   if (L.id !== 'locker' || state.phase !== 'flying' || state.scored || !proj) return;
-  const p = proj.position,
-    rb = proj.radius;
+  const rb = proj.radius;
+  // the ball in the room's own frame (mini sticks turns the whole room about the net)
+  let p: { x: number; y: number; z: number } = proj.position;
+  if (builtMini) {
+    const f = miniFrame(),
+      c = Math.cos(f.ang),
+      s = Math.sin(f.ang),
+      x = p.x - f.x,
+      z = p.z - f.z;
+    p = { x: x * c - z * s, y: p.y, z: x * s + z * c };
+    // mini sticks: the net scores the usual way; the bathroom still counts
+    if (p.x > BATH.x0 + 0.15) {
+      state.scored = state.crossed = true;
+      state.scoreX = p.x;
+      state.scoreY = p.y;
+      state.scoredIn = 'bath';
+      resolve();
+    }
+    return;
+  }
   if (state.shotAt !== overTop.shot)
     Object.assign(overTop, { shot: state.shotAt, can: false, bin: false });
   const inCan = Math.hypot(p.x - CAN.x, p.z - CAN.z) < CAN.r * 0.88 - rb,
@@ -596,18 +651,24 @@ export function lockerSeat(cur: { x: number; z: number }) {
 
 /** One of each water bottle, stood on the floor in front of random stalls (a seat's width from the
  *  bench, nudged sideways), clear of the bins and of each other. */
+/** One of each bottle stood on a bench, on stalls well apart round the room. Built in the room's
+ *  frame; for mini sticks moved by the same turn as the room (miniFrame). */
 export function placeLockerBottles() {
-  const used: { x: number; z: number }[] = [{ x: (CAN.x + BIN.x) / 2, z: CAN.z }];
+  const f = builtMini ? miniFrame() : null,
+    c = f ? Math.cos(f.ang) : 1,
+    s = f ? Math.sin(f.ang) : 0;
+  const used: { x: number; z: number }[] = [];
   for (const kind of BOTTLE_KINDS) {
     for (let tries = 0; tries < 40; tries++) {
-      const s = seats[(Math.random() * seats.length) | 0],
-        side = (Math.random() - 0.5) * 0.5,
-        out = 0.35 + Math.random() * 0.5,
-        x = s.x + s.nx * out - s.nz * side,
-        z = s.z + s.nz * out + s.nx * side;
-      if (used.some((u) => Math.hypot(u.x - x, u.z - z) < 0.9)) continue;
+      const st = seats[(Math.random() * seats.length) | 0],
+        along = (Math.random() - 0.5) * 0.45,
+        // the seat's middle: back from where you'd sit, a little either side
+        x = st.x - st.nx * 0.25 - st.nz * along,
+        z = st.z - st.nz * 0.25 + st.nx * along;
+      if (used.some((u) => Math.hypot(u.x - x, u.z - z) < 1.5)) continue;
       used.push({ x, z });
-      placeBottle(kind, x, z);
+      if (f) placeBottle(kind, x * c + z * s + f.x, -x * s + z * c + f.z, BENCH.h + 0.025);
+      else placeBottle(kind, x, z, BENCH.h + 0.025); // on the seat slab
       break;
     }
   }
@@ -664,9 +725,15 @@ export const TOSS: Record<
 };
 /** The toss chosen in the scene options (a stale saved value falls back to the tape ball). */
 export const tossId = (): TossId => (S.toss.value in TOSS ? S.toss.value : 'tape');
-/** Turn the level's ball into the chosen toss: its size, weight, material and model. */
-export function dressToss() {
-  const t = TOSS[tossId()];
+/** Air drag on the ball as dressed (per second); applied in flight by the step below. */
+let drag = 0;
+/** The level's own ball, undressed: no extra drag. */
+export const noDrag = () => void (drag = 0);
+/** Turn the level's ball into a TOSS entry (default: the chosen toss): its size, weight, material,
+ *  drag and model. The mini stick's tape ball uses it too. */
+export function dressToss(id: TossId = tossId()) {
+  const t = TOSS[id];
+  drag = t.drag;
   proj.material = M[t.mat];
   proj.mass = t.mass;
   proj.angularDamping = t.spinDamp;
@@ -712,8 +779,8 @@ world.addEventListener('postStep', () => {
     proj.angularVelocity.setZero();
     proj.position.y = HOLD_Y;
   }
-  if (L.throw && proj && state.phase === 'flying')
-    proj.velocity.scale(1 - TOSS[tossId()].drag * STEP, proj.velocity);
+  if ((L.throw || drag) && proj && state.phase === 'flying')
+    proj.velocity.scale(1 - drag * STEP, proj.velocity);
   lockerScore();
 });
 

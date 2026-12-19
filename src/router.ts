@@ -1,9 +1,18 @@
 import { LEVELS } from './game/levels';
 import { rebuildLevel, setLevel } from './game/engine';
-import { S, TOSSES, type SceneId, type TossId } from './store';
+import {
+  LOCKER_MODES,
+  S,
+  STICK_BALLS,
+  TOSSES,
+  type LockerMode,
+  type SceneId,
+  type StickBall,
+  type TossId,
+} from './store';
 
 // URLs: / (welcome), /basement?dino=on|off&props=on|off,
-// /driveway?net=driveway|nhl&tutor=on|off&props=on|off&mat=on|off&barrier=on|off, /rink?tutor=on|off&barrier=on|off; /locker?toss=tape|puck|ball;
+// /driveway?net=driveway|nhl&tutor=on|off&props=on|off&mat=on|off&barrier=on|off, /rink?tutor=on|off&barrier=on|off; /locker?mode=toss|mini&toss=tape|puck|ball; basement and locker mini sticks: ball=foam|tape;
 // every scene also takes targets=on|off and size=s|m|l for them.
 // Query params override the saved options; the saved options fill in what the URL leaves out.
 
@@ -15,7 +24,11 @@ export const hasProps = (id: SceneId) => id === 'basement' || id === 'driveway';
 export const hasMat = (id: SceneId) => id === 'driveway';
 export const hasBarrier = (id: SceneId) => id === 'driveway' || id === 'rink';
 /** every scene offers the target size choice */
-export const hasTargets = (id: SceneId) => id !== 'locker';
+/** the locker room's mini-sticks setting: a mini net in the corner instead of tossing at the bins */
+export const lockerMini = (id: SceneId) => id === 'locker' && S.lockerMode.value === 'mini';
+/** mini-stick scenes: shoot the foam ball or a tape ball */
+export const hasBallChoice = (id: SceneId) => id === 'basement' || lockerMini(id);
+export const hasTargets = (id: SceneId) => id !== 'locker' || lockerMini(id);
 export const hasTargetSize = hasTargets;
 const onOff = (v: boolean) => (v ? 'on' : 'off');
 const isOn = (v: string) => ['on', '1', 'true'].includes(v);
@@ -34,7 +47,9 @@ export function sceneUrl(id: SceneId) {
   if (hasProps(id)) q.set('props', onOff(S.propsOn.value));
   if (hasMat(id)) q.set('mat', onOff(S.matOn.value));
   if (hasBarrier(id)) q.set('barrier', onOff(S.barrierOn.value));
-  if (id === 'locker') q.set('toss', S.toss.value);
+  if (id === 'locker') q.set('mode', S.lockerMode.value);
+  if (id === 'locker' && !lockerMini(id)) q.set('toss', S.toss.value);
+  if (hasBallChoice(id)) q.set('ball', S.stickBall.value === 'tape' ? 'tape' : 'foam');
   if (hasTargets(id)) q.set('targets', onOff(S.targetsOn.value));
   if (hasTargetSize(id)) q.set('size', S.targetSize.value.toLowerCase());
   const qs = q.toString();
@@ -46,6 +61,12 @@ function readQuery() {
   const q = new URLSearchParams(location.search);
   const toss = q.get('toss');
   if (toss && (TOSSES as readonly string[]).includes(toss)) S.toss.value = toss as TossId;
+  const mode = q.get('mode');
+  if (mode && (LOCKER_MODES as readonly string[]).includes(mode))
+    S.lockerMode.value = mode as LockerMode;
+  const ball = q.get('ball') === 'foam' ? 'ball' : q.get('ball');
+  if (ball && (STICK_BALLS as readonly string[]).includes(ball))
+    S.stickBall.value = ball as StickBall;
   const net = q.get('net');
   if (net === 'nhl' || net === 'driveway' || net === 'street') S.nhlOn.value = net === 'nhl'; // street: older links
   for (const [k, sig] of [
