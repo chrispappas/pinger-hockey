@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ctx2d } from './textures';
-import { G, type CollideEvent, type DinoBody, type SpareStick } from './shared';
+import { G, SHOWCASE, type CollideEvent, type DinoBody, type SpareStick } from './shared';
 import { noise, whistle } from './audio';
 import { L, addStatic, levelGroup, proj, state } from './level';
 import { wake } from './loop';
@@ -385,6 +385,8 @@ export function restSpareStick() {
   st.mesh.position.copy(b.position);
   st.mesh.quaternion.copy(b.quaternion);
 }
+/** Captures (SHOWCASE): the dino stands out front of the net, turned toward the camera. */
+export const DINO_SHOWCASE = { x: -0.15, z: 1.9, yaw: -1.2 };
 export function buildDino() {
   const green = new THREE.MeshStandardMaterial({ color: 0x3fbf4f, roughness: 0.45 }),
     dark = new THREE.MeshStandardMaterial({ color: 0x111111 });
@@ -442,7 +444,9 @@ export function buildDino() {
     new CANNON.Quaternion().setFromEuler(0, 0, 0.35),
   );
   sh(new CANNON.Box(new CANNON.Vec3(0.05, 0.07, 0.045)), 0, 0.07, 0);
-  G.dino.home = new CANNON.Vec3(-L.goalW / 2 + 0.22, COM + 0.002, 0.5); // in front of the left half of the mouth
+  G.dino.home = SHOWCASE
+    ? new CANNON.Vec3(DINO_SHOWCASE.x, COM + 0.002, DINO_SHOWCASE.z)
+    : new CANNON.Vec3(-L.goalW / 2 + 0.22, COM + 0.002, 0.5); // in front of the left half of the mouth
   world.addBody(G.dino);
   resetDino();
   G.dino.addEventListener('collide', (e: CollideEvent) => {
@@ -460,7 +464,7 @@ export function resetDino() {
   G.dino.position.copy(G.dino.home);
   G.dino.velocity.setZero();
   G.dino.angularVelocity.setZero();
-  G.dino.quaternion.setFromEuler(0, 0.5, 0);
+  G.dino.quaternion.setFromEuler(0, SHOWCASE ? DINO_SHOWCASE.yaw : 0.5, 0);
   G.dino.down = false;
 }
 export const _up = new CANNON.Vec3();

@@ -147,7 +147,7 @@ function clipTo(x: CanvasRenderingContext2D, pts: [number, number][]) {
  *  different stall, spread round the room; extras beyond the stall count are left off. */
 export const JERSEYS: { name: string; num: string; front?: boolean; kit?: keyof typeof KITS }[] = [
   { name: 'PINGER', num: '16' },
-  { name: 'PAPPAS', num: '3' },
+  { name: 'PAPPAS', num: '3', kit: 'white' },
   { name: 'SNIPES', num: '91' },
   { name: 'CELLY', num: '19' },
   { name: 'BARDOWN', num: '7' },
