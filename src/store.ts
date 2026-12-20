@@ -1,8 +1,12 @@
 import { signal, effect, type Signal } from '@preact/signals';
 
+/** ?ad (captures, the wpghockey.ca banner): settings start at their defaults, then the URL's
+ *  options, and nothing is saved, so the player's own settings neither leak in nor get overwritten. */
+const AD_MODE = new URLSearchParams(location.search).has('ad');
 /** A boolean or string setting persisted in localStorage under `key`. */
 function persisted<T extends string | boolean>(key: string, initial: T): Signal<T> {
   let v = initial;
+  if (AD_MODE) return signal<T>(v);
   try {
     const raw = localStorage.getItem(key);
     if (raw !== null) v = (typeof initial === 'boolean' ? raw === '1' : raw) as T;
@@ -69,7 +73,7 @@ export const S = {
   targetSize: persisted<TargetSize>('fs-target-size', 'M'),
   hand: persisted<Hand>('fs-hand', 'R'),
   /** shot guides: the LOW/HIGH follow-through arcs around the puck and their slider */
-  guidesOn: persisted<boolean>('fs-guides', true),
+  guidesOn: persisted<boolean>('fs-guides', false),
   /** camera follows the shot (the subtle pan and the slapper chase cam); off = it never moves */
   followOn: persisted<boolean>('fs-follow', true),
   /** the how-to-shoot overlay (HelpOverlay): guides and a demo gauge show under it */

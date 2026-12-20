@@ -15,7 +15,6 @@ import {
   placeLockerBottles,
 } from './locker';
 import { buildDrivewayClutter, buildGarage, buildBarrier, buildMat } from './driveway';
-import { AD } from './engine';
 import { buildPipeNet, buildStreetNet } from './nets';
 import { M, world, type MaterialName } from './physics';
 import { buildTutor } from './props';
@@ -155,8 +154,8 @@ export function buildLevel(i: number) {
   clearLevel();
   L = LEVELS[i];
   document.body.dataset.scene = L.id; // lets CSS pick text colours that read on this floor
-  if (L.id === 'locker' && S.lockerMode.value === 'mini' && !AD) L = { ...L, ...LOCKER_MINI };
-  if (L.id === 'driveway' && S.nhlOn.value && !AD)
+  if (L.id === 'locker' && S.lockerMode.value === 'mini') L = { ...L, ...LOCKER_MINI };
+  if (L.id === 'driveway' && S.nhlOn.value)
     L = { ...L, net: 'nhl', goalW: 1.8288, goalH: 1.2192, goalD: 1.016 }; // NHL net option
   document.getElementById('bg')!.style.background = L.bg;
   S.level.value = i;
@@ -415,8 +414,8 @@ export function buildGoalAndProps() {
   G.mat = null;
   buildStick();
   // the dino and the loose props are options (the room itself always stays); the ad shows them all
-  const dinoOn = S.dinoOn.value || !!AD,
-    propsOn = S.propsOn.value || !!AD;
+  const dinoOn = S.dinoOn.value,
+    propsOn = S.propsOn.value;
   if (L.id === 'basement') {
     buildBasementCorner();
     if (dinoOn) buildDino();
@@ -424,10 +423,10 @@ export function buildGoalAndProps() {
   } else if (L.id === 'driveway') {
     buildGarage(-L.goalD - 2.6); // the house always stays; the tire leans on its wall
     if (propsOn) buildDrivewayClutter();
-    if (S.matOn.value || AD) buildMat();
+    if (S.matOn.value) buildMat();
   }
-  if (hasBarrier(L.id) && S.barrierOn.value && !AD) buildBarrier();
-  if (hasTutor(L.id) && S.tutorOn.value && !AD) buildTutor();
+  if (hasBarrier(L.id) && S.barrierOn.value) buildBarrier();
+  if (hasTutor(L.id) && S.tutorOn.value) buildTutor();
   if (L.id === 'locker') placeLockerBottles(); // on the benches, either game
   if (L.throw) {
     // the locker room: no stick (you throw, stick.ts hides it), no targets; a crumpled tape ball
@@ -435,7 +434,7 @@ export function buildGoalAndProps() {
     // buildHand(S.hand.value !== 'L'); // the throwing hand: built but off for now
   } else {
     // a mini stick can shoot a tape ball instead of the foam ball
-    if (hasBallChoice(L.id) && S.stickBall.value === 'tape' && !AD) dressToss('tape');
+    if (hasBallChoice(L.id) && S.stickBall.value === 'tape') dressToss('tape');
     else noDrag();
     buildTargets();
   }

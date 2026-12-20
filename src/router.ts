@@ -57,7 +57,7 @@ export function sceneUrl(id: SceneId) {
 }
 
 /** Read options from the query string into the store. */
-function readQuery() {
+export function readQuery() {
   const q = new URLSearchParams(location.search);
   const toss = q.get('toss');
   if (toss && (TOSSES as readonly string[]).includes(toss)) S.toss.value = toss as TossId;
@@ -124,7 +124,10 @@ export const currentScene = () => LEVELS[S.level.value].id as SceneId;
 
 /** Call once, before the engine starts. Returns false in ?ad mode (no routing). */
 export function initRouter() {
-  if (new URLSearchParams(location.search).has('ad')) return false;
+  if (new URLSearchParams(location.search).has('ad')) {
+    readQuery(); // scene options for captures
+    return false;
+  }
   apply();
   addEventListener('popstate', apply);
   return true;

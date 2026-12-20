@@ -16,14 +16,17 @@ shot() { # url out.png
     --hide-scrollbars --window-size=900,1100 --virtual-time-budget=500 --screenshot="$2" "$1" 2>/dev/null
 }
 # card crop: 900x300 strip whose centre is the net's (y in the 900x1100 frame)
-declare -A NETY=([basement]=120 [driveway]=175 [rink]=165)
+declare -A NETY=([basement]=120 [driveway]=175 [rink]=165 [locker]=340)
+# scene options shown in each picture (router.ts query params)
+declare -A OPTS=([basement]='targets=off&dino=on' [driveway]='targets=off&tutor=on&barrier=on'
+  [rink]='targets=on' [locker]='mode=toss')
 i=0
-for s in basement driveway rink; do
+for s in basement driveway rink locker; do
   for h in L R; do
-    shot "$URL/?ad=$i&hand=$h" "$TMP/$s-$h.png"
+    shot "$URL/?ad=$i&hand=$h&${OPTS[$s]}" "$TMP/$s-$h.png"
     ffmpeg -loglevel error -y -i "$TMP/$s-$h.png" -vf scale=600:-1 -q:v 5 "public/scenes/$s-$h.jpg"
   done
-  shot "$URL/?ad=$i&bare" "$TMP/$s-bare.png"
+  shot "$URL/?ad=$i&bare&${OPTS[$s]}" "$TMP/$s-bare.png"
   y=$((NETY[$s] - 150)); ((y < 0)) && y=0
   ffmpeg -loglevel error -y -i "$TMP/$s-bare.png" -vf "crop=900:300:0:$y,scale=540:-1" -q:v 4 \
     "public/scenes/$s-card.jpg"

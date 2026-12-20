@@ -11,6 +11,7 @@ import { S, type TossId } from '../store';
 import { BOTTLE_KINDS, placeBottle } from './bottles';
 import { resolve } from './hud';
 import { JERSEYS, KITS, hangJersey } from './jerseys';
+import { SHOWCASE } from './shared';
 
 /** The room's size against its first layout: ×√1.1 each way, 10% more floor. */
 export const ROOM_SCALE = Math.sqrt(1.1);
@@ -62,6 +63,9 @@ export function miniFrame() {
     s = Math.sin(ang);
   return { ang, x: -(mx * c + mz * s), z: -(-mx * s + mz * c), mx, mz };
 }
+/** Captures (SHOWCASE): the camera sits across the room looking at the corner beside the rink door
+ *  (room corner index), and these jerseys (JERSEYS indices) hang on the stalls nearest it. */
+export const LOCKER_SHOWCASE = { corner: 5, jerseys: [1, 8, 9, 10] };
 /** Seat stalls: one every STALL metres along the benches. */
 /** The tape ball, held: this far out in front of your eyes and this high, metres. */
 /** A tape ball's mass, kg. */
@@ -237,9 +241,25 @@ export function buildLocker(mini = false) {
   }
   // the jerseys, one per stall, spread evenly round the room from a random start
   const n = Math.min(JERSEYS.length, seats.length),
-    start = (Math.random() * seats.length) | 0;
+    start = (Math.random() * seats.length) | 0,
+    slots = JERSEYS.slice(0, n).map(
+      (_, i) => seats[(start + Math.round((i * seats.length) / n)) % seats.length],
+    );
+  if (SHOWCASE) {
+    // swap the featured jerseys onto the spread's stalls nearest the showcase corner
+    const [cx, cz] = ROOM.pts[LOCKER_SHOWCASE.corner],
+      d = (s: Seat) => Math.hypot(s.x - cx, s.z - cz),
+      byNear = slots.map((_, i) => i).sort((a, b) => d(slots[a]) - d(slots[b])),
+      who = slots.map((_, i) => i);
+    LOCKER_SHOWCASE.jerseys.forEach((j, k) => {
+      const at = who.indexOf(j),
+        to = byNear[k];
+      [who[at], who[to]] = [who[to], who[at]];
+    });
+    slots.splice(0, n, ...who.map((_, i) => slots[who.indexOf(i)]));
+  }
   for (let i = 0; i < n; i++) {
-    const s = seats[(start + Math.round((i * seats.length) / n)) % seats.length],
+    const s = slots[i],
       { name, num, front, kit } = JERSEYS[i];
     // on the stall's right-hand coat hook: the wall behind the seat, along the wall to the hook
     const back = 0.25 + BENCH.d / 2,
@@ -635,6 +655,13 @@ export function lockerScore() {
 
 /** A random stall that isn't the current one: ball on the floor in front, camera where you sit. */
 export function lockerSeat(cur: { x: number; z: number }) {
+  if (SHOWCASE) {
+    // the seat farthest from the showcase corner, looking straight at it
+    const [cx, cz] = ROOM.pts[LOCKER_SHOWCASE.corner],
+      d = (s: Seat) => Math.hypot(s.x - cx, s.z - cz),
+      s = seats.reduce((a, b) => (d(b) > d(a) ? b : a));
+    return { ex: s.x, ez: s.z, h: Math.atan2(cx - s.x, cz - s.z), back: SEAT_REACH };
+  }
   const opts = seats.filter((s) => Math.hypot(s.x - cur.x, s.z - cur.z) > 1.5);
   const s = opts[(Math.random() * opts.length) | 0] ?? seats[0];
   // you face out from the wall behind you, turned partway toward the bins so they're tossable but

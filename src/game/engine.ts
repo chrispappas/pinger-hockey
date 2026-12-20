@@ -1,6 +1,7 @@
 // Public API used by the UI, and ?ad auto-play.
 import { S } from '../store';
 import { G } from './shared';
+import { LEVELS } from './levels';
 import { updateStats } from './hud';
 import { CHARGE_MS, beginCharge, charge, finish, pts, puckScreen, sample, toScreen } from './input';
 import { FOLLOW, HIGH_Y } from './shot';
@@ -67,7 +68,7 @@ export const AD = (() => {
   return q === null
     ? null
     : {
-        level: Math.max(0, Math.min(2, +q || 0)),
+        level: Math.max(0, Math.min(LEVELS.length - 1, +q || 0)),
         tilt: +(new URLSearchParams(location.search).get('tilt') ?? 0) || 0,
         hand: new URLSearchParams(location.search).get('hand'), // ?hand=L|R: for scene captures
         bare: new URLSearchParams(location.search).has('bare'), // ?bare: no stick or puck (menu cards)

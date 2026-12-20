@@ -2,7 +2,6 @@
 import * as THREE from 'three';
 import { S } from '../store';
 import { noise, sfx } from './audio';
-import { AD } from './engine';
 import { ctx2d } from './textures';
 import { L, levelGroup, proj, state } from './level';
 import { wake } from './loop';
@@ -76,7 +75,7 @@ export function targetSpots() {
 export function buildTargets() {
   targets = [];
   bits = [];
-  if (!(S.targetsOn.value || AD)) return;
+  if (!S.targetsOn.value) return;
   const { r, spots } = targetSpots(),
     face = new THREE.MeshStandardMaterial({ map: targetTexture(), roughness: 0.8 }),
     foam = new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.95 });

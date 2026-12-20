@@ -86,3 +86,6 @@ export interface Shared {
   } | null;
 }
 export const G = {} as Shared;
+/** ?ad capture mode (menu pictures, ads): scenes are staged for the camera (basement dino forward,
+ *  locker room seat and jerseys fixed) instead of placed at random. */
+export const SHOWCASE = new URLSearchParams(location.search).has('ad');
