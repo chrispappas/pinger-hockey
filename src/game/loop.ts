@@ -7,10 +7,19 @@ import { camHome, camTarget, syncProps } from './basement';
 import { MAT, clampToGarage, floorAt, onMat } from './driveway';
 import { AD } from './engine';
 import { resolve } from './hud';
-import { charge, chargeNow, drawTrail, puckScreen, saucerArmed, toScreen, windup } from './input';
+import {
+  charge,
+  chargeNow,
+  drawTrail,
+  kindNow,
+  puckScreen,
+  saucerArmed,
+  toScreen,
+  windup,
+} from './input';
 import { L, gauge, proj, projMesh, ring, state, sweetBand } from './level';
 import { ROLL, STEP, world } from './physics';
-import { camera, renderer, scene } from './renderer';
+import { camera } from './renderer';
 import { orbit, shotSettled, spot, viewHome } from './spot';
 import { SAUCER } from './shot';
 import { updateHand } from './locker';
@@ -27,7 +36,8 @@ import {
   updateStick,
 } from './stick';
 import { bits, updateBits } from './targets';
-import { inSweet } from './sweet';
+import { BUZZ, buzz, draw, frozen } from './punch';
+import { KINDS, inSweet } from './sweet';
 import { updateMark } from './mark';
 import { updateTrail } from './trail';
 
@@ -51,6 +61,13 @@ export function wake() {
   running = true;
   clock.getDelta(); // don't count the sleep as one huge frame
   requestAnimationFrame(tick);
+}
+/** Straight back to the set-up view: the next shot is starting now (skipToNext, hud.ts). */
+export function cutCamera() {
+  chase.w = sideCam.w = lobLook = 0;
+  camera.position.copy(viewHome());
+  camera.lookAt(orbit(_cl.copy(camTarget), G.viewYaw));
+  camera.updateMatrixWorld();
 }
 export const _camErr = new THREE.Vector3();
 // a resting body jitters ~0.01 m/s in contact; below these it counts as settled
@@ -86,7 +103,7 @@ export function next() {
   if (quietFrames > 20) {
     running = false;
     ring.material.opacity = 0.6; // freeze the pulse at a visible level
-    renderer.render(scene, camera);
+    draw();
     return;
   }
   requestAnimationFrame(tick);
@@ -165,13 +182,16 @@ export function perfFrame(raw: number, ms: number, dt: number) {
 // time: ~1 ms at 960 Hz, so it dropped most of every frame and shots crawled at a fraction of their
 // real speed, worst on phones.) Capped at 0.1 s of game time per frame.
 export let physAcc = 0;
+// A freeze (punch.ts) stops it short and drops the time it lasts, so the shot carries on from there.
 export function stepWorld(dt: number) {
+  if (frozen()) return void (physAcc = 0);
   physAcc += dt;
   let n = 0;
   while (physAcc >= STEP && n < 104) {
     world.step(STEP);
     physAcc -= STEP;
     n++;
+    if (frozen()) physAcc = 0; // rang the iron
   }
   if (n >= 104) physAcc = 0;
 }
@@ -217,6 +237,13 @@ export function tick() {
     else if (state.hitPost && !state.scored && (v.z > 0.5 || state.shotT - state.postT > 0.3))
       resolve();
     else if (!state.scored && state.shotT > 0.6 && sp < 0.15) resolve();
+    // a run doesn't wait for a clear miss to play out
+    else if (
+      S.run.value &&
+      !state.hitPost &&
+      (state.softTarget || (state.planeAt && performance.now() - state.planeAt > 60))
+    )
+      resolve();
     else if (shotSettled()) resolve();
   }
   drawTrail();
@@ -240,7 +267,7 @@ export function tick() {
   if (state.phase === 'ready') camT = 0;
   else camT += dt;
   if ((state.phase === 'done' && !state.scored) || (state.phase !== 'ready' && shotSettled())) {
-    renderer.render(scene, camera);
+    draw();
     next();
     return;
   }
@@ -297,10 +324,17 @@ export function tick() {
     base.lerp(_cp, chase.w);
     look.lerp(_ct, chase.w);
   }
+  // a lob leaves the top of the screen: tip the view up after it, and back down with it to the net
+  const up =
+    followOn && state.shotType === 'lob' && state.phase === 'flying' && !state.planeAt
+      ? Math.max(0, p.y - LOB_CAM.from)
+      : 0;
+  lobLook += (up - lobLook) * 0.12;
+  if (lobLook > 0.01) look.y += lobLook * LOB_CAM.tip;
   camera.position.lerp(base, chase.w > 0.001 ? 0.35 : 0.08);
   camera.lookAt(look);
   if (AD?.tilt) camera.rotateX(AD.tilt); // ?tilt=: pitch the ad camera (negative looks down)
-  renderer.render(scene, camera);
+  draw();
   next();
 }
 
@@ -313,11 +347,15 @@ const _cold = new THREE.Color(0x1e78ff),
   _hot = new THREE.Color(0xff2020),
   _max = new THREE.Color(0xff0a00),
   _saucer = new THREE.Color(0x22dd66),
+  _lob = new THREE.Color(0xb06cff),
   _sweet = new THREE.Color(0xffd400);
 // the saucer cue: the gauge turns green and this label floats over the puck while one is armed
 let sauceEl: HTMLDivElement | null = null,
   // ...and while a wrister is held, a faint arrow shows which way to slide out for one
-  heelEl: HTMLDivElement | null = null;
+  heelEl: HTMLDivElement | null = null,
+  // ...and the other way for a lob
+  lobEl: HTMLDivElement | null = null;
+let wasGold = false;
 export function updateGauge() {
   // the help overlay shows a demo: a fill that loops, holding full (and shaking) for a beat
   const lv = S.help.value
@@ -340,11 +378,27 @@ export function updateGauge() {
   gauge.scale.setScalar(sc);
   sweetBand.scale.setScalar(sc);
   sweetBand.visible = gauge.visible && !L.throw;
+  const kind = S.help.value ? 'wrist' : kindNow(),
+    b = sweetBand.userData as { r0: number; r1: number; kind: string };
+  if (b.kind !== kind) {
+    b.kind = kind;
+    const { lo, hi } = KINDS[kind];
+    sweetBand.geometry.dispose();
+    sweetBand.geometry = new THREE.RingGeometry(
+      b.r0,
+      b.r1,
+      16,
+      1,
+      (1.5 - hi * 2) * Math.PI,
+      (hi - lo) * 2 * Math.PI,
+    );
+  }
   sweetBand.position.copy(ring.position);
   sweetBand.position.y += 0.001;
   if (!gauge.visible) {
     sauceEl?.classList.remove('on');
     heelEl?.classList.remove('on');
+    lobEl?.classList.remove('on');
     return;
   }
   const u = gauge.userData as { r0: number; r1: number; fill: number };
@@ -358,31 +412,42 @@ export function updateGauge() {
   }
   gauge.material.color.copy(_cold).lerp(_hot, Math.min(1, lv / GAUGE_SHAKE));
   if (lv >= 1) gauge.material.color.copy(_max);
-  if (inSweet(lv)) gauge.material.color.copy(_sweet);
-  const armed = G.activeId !== null && saucerArmed();
+  const gold = inSweet(lv, kind);
+  if (gold) gauge.material.color.copy(_sweet);
+  const armed = G.activeId !== null ? saucerArmed() : null;
   if (armed) {
-    gauge.material.color.copy(_saucer);
+    gauge.material.color.copy(armed === 'lob' ? _lob : _saucer);
     sweetBand.visible = false; // a saucer's gauge is its distance
   }
+  // felt as well as seen: a thumb covers most of the ring
+  if (gold && !wasGold && !armed && G.activeId !== null) buzz(BUZZ.band);
+  wasGold = gold;
   if (armed || sauceEl) {
     if (!sauceEl) {
       sauceEl = document.createElement('div');
       sauceEl.id = 'saucer-cue';
-      sauceEl.textContent = 'SAUCER';
       document.body.appendChild(sauceEl);
     }
     const ps = puckScreen();
     sauceEl.style.left = `${ps.x}px`;
     sauceEl.style.top = `${ps.y - GAUGE_PX - 30}px`;
-    sauceEl.classList.toggle('on', armed);
+    if (armed) {
+      sauceEl.textContent = armed.toUpperCase();
+      sauceEl.classList.toggle('lob', armed === 'lob');
+    }
+    sauceEl.classList.toggle('on', !!armed);
   }
   const holding = G.activeId !== null && charge.on && charge.wrist && lv >= SAUCER.hold;
   if (holding || heelEl) {
     if (!heelEl) {
       heelEl = document.createElement('div');
-      heelEl.id = 'heel-arrow';
+      heelEl.className = 'heel-arrow';
       heelEl.innerHTML = '<span>↑</span><small>saucer</small>';
       document.body.appendChild(heelEl);
+      lobEl = document.createElement('div');
+      lobEl.className = 'heel-arrow lob';
+      lobEl.innerHTML = '<span>↑</span><small>lob</small>';
+      document.body.appendChild(lobEl);
     }
     const ps = puckScreen(),
       a = HS() * (Math.PI / 2), // slide out this way, then hook forward (saucerJ)
@@ -390,7 +455,11 @@ export function updateGauge() {
     heelEl.style.left = `${ps.x + Math.sin(a) * d}px`;
     heelEl.style.top = `${ps.y - Math.cos(a) * d}px`;
     heelEl.style.setProperty('--rot', `${a}rad`);
-    heelEl.classList.toggle('on', holding);
+    heelEl.classList.toggle('on', holding && !L.throw);
+    lobEl!.style.left = `${ps.x - Math.sin(a) * d}px`;
+    lobEl!.style.top = `${ps.y - Math.cos(a) * d}px`;
+    lobEl!.style.setProperty('--rot', `${-a}rad`);
+    lobEl!.classList.toggle('on', holding && proj.kind === 'puck' && !L.throw);
   }
   gauge.material.opacity = 0.95;
   gauge.position.copy(ring.position);
@@ -412,4 +481,7 @@ export const WINDUP_CAM = { back: 0.9, up: 0.45 };
  *  (metres) and follows it sideways (fraction of `side`). */
 export const SAUCER_CAM = { side: 1.4, up: 0.35, lookUp: 0.15, lookSide: 0.6 };
 export const sideCam = { w: 0 };
+/** Lob: above `from` metres the camera looks up by `tip` of the extra height. */
+export const LOB_CAM = { from: 1, tip: 1.1 };
+let lobLook = 0;
 export const _cw = new THREE.Vector3();

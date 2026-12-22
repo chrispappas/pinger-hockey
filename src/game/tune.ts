@@ -22,7 +22,8 @@ export function drawBounds(g: CanvasRenderingContext2D, x: number, y: number, sw
   if (box) {
     box.style.opacity = String(a);
     // above the help overlay, and shown under it even when guides are off
-    box.style.display = S.guidesOn.value || help ? '' : 'none';
+    // (not in a run: the arcs are enough, and the track would cross the run bar)
+    box.style.display = (S.guidesOn.value || help) && !S.run.value ? '' : 'none';
     if (Math.abs(y - puckY) > 0.5) {
       puckY = y;
       box.style.height = `${y}px`;

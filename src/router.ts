@@ -1,10 +1,13 @@
 import { LEVELS } from './game/levels';
 import { rebuildLevel, setLevel } from './game/engine';
+import { endRun } from './game/run';
 import {
   LOCKER_MODES,
+  DISTANCES,
   S,
   STICK_BALLS,
   TOSSES,
+  type Distance,
   type LockerMode,
   type SceneId,
   type StickBall,
@@ -13,6 +16,7 @@ import {
 
 // URLs: / (welcome), /basement?dino=on|off&props=on|off,
 // /driveway?net=driveway|nhl&tutor=on|off&props=on|off&mat=on|off&barrier=on|off, /rink?tutor=on|off&barrier=on|off; /locker?mode=toss|mini&toss=tape|puck|ball; basement and locker mini sticks: ball=foam|tape;
+// scenes with a net take dist=close|mid|far (and long on the rink); /daily opens the daily challenge.
 // every scene also takes targets=on|off and size=s|m|l for them.
 // Query params override the saved options; the saved options fill in what the URL leaves out.
 
@@ -30,6 +34,12 @@ export const lockerMini = (id: SceneId) => id === 'locker' && S.lockerMode.value
 export const hasBallChoice = (id: SceneId) => id === 'basement' || lockerMini(id);
 export const hasTargets = (id: SceneId) => id !== 'locker' || lockerMini(id);
 export const hasTargetSize = hasTargets;
+/** every net to shoot at has a choice of distances; only the rink has room for the longest */
+export const hasDistance = hasTargets;
+export const distancesIn = (id: SceneId) => DISTANCES.filter((d) => d !== 'long' || id === 'rink');
+/** The distance this scene plays at. */
+export const distanceIn = (id: SceneId): Distance =>
+  distancesIn(id).includes(S.distance.value) ? S.distance.value : 'far';
 const onOff = (v: boolean) => (v ? 'on' : 'off');
 const isOn = (v: string) => ['on', '1', 'true'].includes(v);
 
@@ -42,6 +52,7 @@ function sceneFromPath(): SceneId | null {
 export function sceneUrl(id: SceneId) {
   const q = new URLSearchParams();
   if (hasNetChoice(id)) q.set('net', S.nhlOn.value ? 'nhl' : 'driveway');
+  if (hasDistance(id)) q.set('dist', distanceIn(id));
   if (hasTutor(id)) q.set('tutor', onOff(S.tutorOn.value));
   if (hasDino(id)) q.set('dino', onOff(S.dinoOn.value));
   if (hasProps(id)) q.set('props', onOff(S.propsOn.value));
@@ -67,6 +78,8 @@ export function readQuery() {
   const ball = q.get('ball') === 'foam' ? 'ball' : q.get('ball');
   if (ball && (STICK_BALLS as readonly string[]).includes(ball))
     S.stickBall.value = ball as StickBall;
+  const dist = q.get('dist');
+  if (dist && (DISTANCES as readonly string[]).includes(dist)) S.distance.value = dist as Distance;
   const net = q.get('net');
   if (net === 'nhl' || net === 'driveway' || net === 'street') S.nhlOn.value = net === 'nhl'; // street: older links
   for (const [k, sig] of [
@@ -87,6 +100,7 @@ export function readQuery() {
 let started = false;
 /** Make the game match the URL. Before the engine starts, only set what it will build. */
 function apply() {
+  if (started) endRun(false); // its options must be put back before the URL's are read
   readQuery();
   const id = sceneFromPath();
   const scene = id ?? S.lastScene.value;
@@ -95,7 +109,12 @@ function apply() {
     S.lastScene.value = id;
     S.menu.value = null;
     history.replaceState(null, '', sceneUrl(id)); // fill in the options the URL left out
-  } else S.menu.value = 'welcome';
+  } else {
+    // /daily: what a shared daily score links to
+    const daily = location.pathname.replace(/\/+$/, '') === '/daily';
+    if (daily) history.replaceState(null, '', '/');
+    S.menu.value = daily ? 'play' : 'welcome';
+  }
   if (!started) S.level.value = i;
   else if (i !== S.level.value) setLevel(i);
   else rebuildLevel(); // same scene, options may have changed

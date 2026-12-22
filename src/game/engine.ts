@@ -2,7 +2,7 @@
 import { S } from '../store';
 import { G } from './shared';
 import { LEVELS } from './levels';
-import { updateStats } from './hud';
+import { skipToNext, updateStats } from './hud';
 import { CHARGE_MS, beginCharge, charge, finish, pts, puckScreen, sample, toScreen } from './input';
 import { FOLLOW, HIGH_Y } from './shot';
 import { L, buildLevel, levelGroup, projMesh, state } from './level';
@@ -21,7 +21,7 @@ export function setLevel(i: number) {
 }
 /** The move button: go to a new spot (a new stall in the locker room) between shots. */
 export function newSpot() {
-  if (state.phase !== 'ready' || G.activeId !== null) return;
+  if (state.phase !== 'ready' || G.activeId !== null || S.run.value) return;
   moveSpot();
   wake();
 }
@@ -36,7 +36,9 @@ export function rebuildStick() {
 }
 export function start() {
   addEventListener('keydown', (e) => {
-    if (e.key === ' ' || e.key === 'r') resetProj();
+    if (e.key !== ' ' && e.key !== 'r') return;
+    if (state.phase !== 'ready') skipToNext();
+    if (state.phase === 'ready' || (state.phase === 'flying' && !S.run.value)) resetProj();
   });
   addEventListener('resize', () => {
     renderer.setSize(innerWidth, innerHeight);

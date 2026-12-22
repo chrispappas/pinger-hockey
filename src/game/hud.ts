@@ -5,7 +5,11 @@ import { S, saveStats } from '../store';
 import { horn, missReaction, playClip, whistleAt } from './audio';
 import { L, proj, state } from './level';
 import { missCue } from './mark';
+import { cutCamera } from './loop';
 import { moveSpot, resetProj } from './spot';
+import { CRISP } from './sweet';
+import { recordGoal } from './records';
+import { RUN_NEXT, runCalled, runNext } from './run';
 
 // ---------- Shot tag ----------
 // After a shot, a small label under the puck: what kind of shot and how full the gauge was.
@@ -16,10 +20,12 @@ export function shotName(g: {
   slap: boolean;
   charge: number;
   saucer?: boolean;
+  lob?: boolean;
   pure: boolean;
 }) {
   if (L.throw) return g.charge < 0.35 ? 'SOFT TOSS' : g.charge < 0.85 ? 'TOSS' : 'FASTBALL';
   if (g.saucer) return 'SAUCER';
+  if (g.lob) return 'LOB';
   if (!g.slap) return g.snap ? 'SNAP SHOT' : 'WRIST SHOT';
   if (g.pure) return ROCKETS[Math.floor(Math.random() * ROCKETS.length)];
   return g.charge <= 0.8 ? 'SLAP SHOT' : 'CLAPPER';
@@ -33,7 +39,9 @@ export function showShotTag(
     slap: boolean;
     charge: number;
     saucer?: boolean;
+    lob?: boolean;
     pure: boolean;
+    crisp: number;
   },
   x: number,
   y: number,
@@ -43,7 +51,8 @@ export function showShotTag(
     tagEl.id = 'shot-tag';
     document.body.appendChild(tagEl);
   }
-  tagEl.innerHTML = `<b>${g.pure ? 'PURE ' : ''}${shotName(g)}</b> <span>${Math.round(g.charge * 100)}%</span>`;
+  const crisp = !L.throw && !g.saucer && !g.lob && g.crisp >= CRISP.label;
+  tagEl.innerHTML = `<b>${g.pure ? 'PURE ' : ''}${shotName(g)}</b> <span>${Math.round(g.charge * 100)}%${crisp ? ' · CRISP' : ''}</span>`;
   tagEl.className = g.pure ? 'pure' : '';
   tagEl.style.left = `${x}px`;
   tagEl.style.top = `${Math.min(y, innerHeight - 70)}px`;
@@ -109,6 +118,7 @@ export function resolve() {
     flash();
     state.goals++;
     state.streak++;
+    const news = recordGoal();
     const bar = state.hitPost && state.scoreY > L.goalH * 0.75;
     const ty = state.shotType,
       hole =
@@ -131,16 +141,18 @@ export function resolve() {
             ? pick(CARDS.post)
             : state.dinoDown
               ? pick(CARDS.dinoGoal)
-              : hole
-                ? hole
-                : ty === 'slap'
-                  ? pick(CARDS.slap)
-                  : ty === 'curve'
-                    ? pick(proj.kind === 'ball' ? CARDS.banana : CARDS.snipe)
-                    : state.streak >= 3
-                      ? pick(CARDS.fire)
-                      : pick(CARDS.goal),
-      `${state.pure ? 'Pure' : L.who} · ${state.streak} straight`,
+              : ty === 'lob'
+                ? pick(CARDS.lob)
+                : hole
+                  ? hole
+                  : ty === 'slap'
+                    ? pick(CARDS.slap)
+                    : ty === 'curve'
+                      ? pick(proj.kind === 'ball' ? CARDS.banana : CARDS.snipe)
+                      : state.streak >= 3
+                        ? pick(CARDS.fire)
+                        : pick(CARDS.goal),
+      news ?? `${state.pure ? 'Pure' : L.who} · ${state.streak} straight`,
     );
   } else {
     const cue = missCue();
@@ -192,13 +204,39 @@ export function resolve() {
     );
   }
   updateStats();
-  setTimeout(
-    () => {
-      // a new spot every few shots (the level's shotsPerSpot)
-      const every = L.shotsPerSpot ?? SHOTS_PER_SPOT;
-      if (every > 0 && state.shots % every === 0) moveSpot();
-      resetProj();
-    },
-    state.scored ? 2200 : 1300,
+  runCalled();
+  const quick = S.run.value && S.run.value.mode !== 'lesson';
+  clearTimeout(nextT);
+  nextT = setTimeout(
+    nextShot,
+    state.scored ? (quick ? RUN_NEXT.goal : 2200) : quick ? RUN_NEXT.miss : 1300,
   );
+}
+let nextT: ReturnType<typeof setTimeout> | undefined;
+function nextShot() {
+  clearTimeout(nextT);
+  if (state.phase !== 'done') return; // already set up again (R, or a new scene)
+  if (runNext()) return;
+  // a new spot every few shots (the level's shotsPerSpot)
+  const every = L.shotsPerSpot ?? SHOTS_PER_SPOT;
+  if (every > 0 && state.shots % every === 0) moveSpot();
+  resetProj();
+}
+/** ms after the call before a touch can skip ahead: a finger still bouncing off the last flick can't. */
+export const SKIP_AFTER = 120;
+/** A touch while the last shot plays out: set the next one up now, so the same touch can start it. Only
+ *  once the shot is decided: called already, or past the net or stopped by a target, with no iron in it
+ *  that could still send it in. */
+export function skipToNext() {
+  if (S.run.value?.over) return;
+  if (
+    state.phase === 'flying' &&
+    !state.hitPost &&
+    !L.throw &&
+    (state.planeAt || state.noTarget || state.softTarget)
+  )
+    resolve();
+  else if (state.phase !== 'done' || performance.now() - state.doneAt < SKIP_AFTER) return;
+  nextShot();
+  cutCamera();
 }

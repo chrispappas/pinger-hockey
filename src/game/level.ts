@@ -20,9 +20,10 @@ import { M, world, type MaterialName } from './physics';
 import { buildTutor } from './props';
 import { key, scene } from './renderer';
 import { buildRink, buildSpeedClock } from './rink';
-import { onCollide, placeSpot, spot, spotMax } from './spot';
+import { onCollide, placeSpot, spot, spotMax, spotMin } from './spot';
 import { buildStick } from './stick';
-import { SWEET } from './sweet';
+import { findIron } from './shot';
+import type { ShotKind } from './sweet';
 import { buildTargets } from './targets';
 import { floorTexture, netTexture } from './textures';
 
@@ -33,7 +34,7 @@ export let ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>,
   /** Wrist-shot charge arc drawn over the ring; geometry rebuilt by loop as it fills. */
   gauge: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>,
   /** The gauge's gold band: let go inside it for a pure shot (sweet.ts). */
-  sweetBand: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>,
+  sweetBand: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>,
   L: Level,
   groundBody: CANNON.Body,
   proj: Projectile,
@@ -44,7 +45,7 @@ export let ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>,
 export function setProjMesh(m: typeof projMesh) {
   projMesh = m;
 }
-export type ShotType = 'wrist' | 'curve' | 'slap' | 'saucer';
+export type ShotType = 'wrist' | 'curve' | 'slap' | 'saucer' | 'lob';
 /** Session stats plus everything about the shot in progress (reset in resetProj). */
 export interface GameState {
   goals: number;
@@ -58,6 +59,9 @@ export interface GameState {
   duffed: boolean;
   /** Let go in the gauge's gold band. */
   pure: boolean;
+  /** Which gauge the shot was loaded on (null: a saucer, lob or toss), and how full it was. */
+  kind: ShotKind | null;
+  gauge: number;
   /** Where it reached the net, iron, target or tutor (mark.ts). */
   mark: { x: number; y: number; z: number; clean: boolean } | null;
   /** Hit a target too softly to break it. */
@@ -106,6 +110,8 @@ export const state: GameState = {
   shotSpeed: 0,
   duffed: false,
   pure: false,
+  kind: null,
+  gauge: 0,
   mark: null,
   softTarget: false,
   predict: null,
@@ -208,6 +214,7 @@ export function buildLevel(i: number) {
     new CANNON.Quaternion().setFromEuler(-Math.PI / 2, 0, 0),
   );
   buildGoalAndProps();
+  findIron();
 }
 export function buildFloor() {
   const tex = floorTexture(L.floor),
@@ -419,14 +426,7 @@ export function buildGoalAndProps() {
   levelGroup.add(gauge);
   // a touch wider than the gauge and under it, so its edges still show once the fill passes over
   sweetBand = new THREE.Mesh(
-    new THREE.RingGeometry(
-      pr * 1.52,
-      pr * 2.24,
-      16,
-      1,
-      1.5 * Math.PI - SWEET.hi * 2 * Math.PI,
-      (SWEET.hi - SWEET.lo) * 2 * Math.PI,
-    ),
+    new THREE.BufferGeometry(), // drawn for the shot being loaded (updateGauge, loop.ts)
     new THREE.MeshBasicMaterial({
       color: 0xffc400,
       transparent: true,
@@ -436,6 +436,7 @@ export function buildGoalAndProps() {
       polygonOffsetUnits: -5,
     }),
   );
+  sweetBand.userData = { r0: pr * 1.52, r1: pr * 2.24, kind: '' };
   sweetBand.rotation.x = -Math.PI / 2;
   sweetBand.visible = false;
   levelGroup.add(sweetBand);
@@ -477,7 +478,7 @@ export function buildGoalAndProps() {
   // camera
   const cz = L.dist + (isBall ? 1.4 : 2.2),
     cy = isBall ? 0.9 : 1.45;
-  spot.r = Math.min(L.dist, spotMax());
+  spot.r = THREE.MathUtils.clamp(L.dist, spotMin(), spotMax());
   spot.a = 0;
   spot.bag = null;
   spot.bag0 = true;

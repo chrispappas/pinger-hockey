@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import logoUrl from '../assets/wpg-logo.svg?url';
 import hawksUrl from '../assets/winterhawks-logo.jpg?url';
+import { S } from '../store';
 import { G, type ClockBody, type CollideEvent } from './shared';
 import { ctx2d } from './textures';
 
@@ -48,7 +49,10 @@ export const RINK = {
   kickH: 0.25,
   glassH: 1.8,
 };
+/** How far back the ice is built: a full-length shot needs the neutral zone and beyond. */
+export const RINK_FAR = { usual: 26, long: 46 };
 export function buildRink() {
+  RINK.far = S.distance.value === 'long' ? RINK_FAR.long : RINK_FAR.usual;
   const { halfW, end, cornerR, far, boardH, kickH, glassH } = RINK,
     cx = halfW - cornerR,
     cz = end + cornerR;
@@ -621,6 +625,12 @@ export function buildRinkMarkings() {
   }
   // blue line, 64 ft out (1 ft wide)
   seg(-halfW, 19.507, halfW, 19.507, 0.305, blue);
+  if (RINK.far > 40) {
+    // centre ice (89 ft out) with its circle, and the other blue line
+    seg(-halfW, 27.127, halfW, 27.127, 0.305);
+    flat(new THREE.RingGeometry(4.572 - LW / 2, 4.572 + LW / 2, 192), blue, 0, 27.127);
+    seg(-halfW, 34.747, halfW, 34.747, 0.305, blue);
+  }
 }
 export function rinkTexture() {
   const { halfW, end, far } = RINK,
@@ -636,7 +646,7 @@ export function rinkTexture() {
   g.fillRect(0, 0, w, h);
   g.strokeStyle = 'rgba(255,255,255,.35)';
   g.lineWidth = 1;
-  for (let k = 0; k < 900; k++) {
+  for (let k = 0; k < (900 * (far - end)) / 29; k++) {
     const x = Math.random() * w,
       y = Math.random() * h,
       a = Math.random() * Math.PI,

@@ -365,7 +365,9 @@ export const sfx = {
     noise(0.09, 1800, 0.45, 'bandpass');
     noise(0.25, 5000, 0.12, 'highpass');
   },
-  shot(kind: 'ball' | 'puck', v: number, slap: boolean) {
+  /** `quality` 0..1: a well-timed, crisp shot snaps off the blade brighter and louder. */
+  shot(kind: 'ball' | 'puck', v: number, slap: boolean, quality: number) {
+    noise(0.03, 1400 + 3000 * quality, 0.7 * quality ** 1.5, 'bandpass');
     noise(0.06, kind === 'puck' ? 2500 : 1200, 0.25 + v * 0.02);
     if (kind === 'puck') noise(0.02, 800, 0.5);
     if (slap) {

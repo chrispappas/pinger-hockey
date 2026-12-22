@@ -746,7 +746,7 @@ body.ad #saucer-cue {
 }
 
 /* heel-side arrow while a wrister is held: push this way for a saucer (loop.ts updateGauge) */
-#heel-arrow {
+.heel-arrow {
   position: fixed;
   transform: translate(-50%, -50%) rotate(var(--rot, 0rad));
   display: flex;
@@ -763,21 +763,227 @@ body.ad #saucer-cue {
   opacity: 0;
   transition: opacity 0.2s;
 }
-#heel-arrow span {
+.heel-arrow span {
   font:
     800 40px/1 Archivo,
     sans-serif;
 }
-#heel-arrow small {
+.heel-arrow small {
   font:
     800 12px Archivo,
     sans-serif;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-#heel-arrow.on {
+.heel-arrow.on {
   opacity: 0.9;
 }
-body.ad #heel-arrow {
+.heel-arrow.lob {
+  color: #c79bff;
+}
+#saucer-cue.lob {
+  background: rgba(110, 50, 190, 0.88);
+}
+body.ad .heel-arrow {
   display: none;
+}
+
+/* ---------- Runs: the 60-second run, the daily challenge and the lesson (Runs.tsx) ---------- */
+body.run #hint {
+  display: none !important;
+}
+#run-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 12px 14px 10px;
+  color: #fff;
+  background: rgba(11, 22, 48, 0.86);
+  pointer-events: none;
+}
+#run-bar button {
+  pointer-events: auto;
+  order: 1;
+  font:
+    800 14px Archivo,
+    sans-serif;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+  border: 0;
+  border-radius: 999px;
+  padding: 0 16px;
+  min-height: 44px;
+  cursor: pointer;
+}
+#run-bar button:focus-visible,
+#run-result button:focus-visible,
+.help-lesson:focus-visible {
+  outline: 3px solid #ffd400;
+  outline-offset: 2px;
+}
+.run-stats {
+  display: flex;
+  gap: 24px;
+}
+.run-stats b {
+  display: block;
+  min-width: 2ch;
+  font:
+    400 32px/1 Anton,
+    Impact,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.run-stats b.late {
+  color: #ff5a3c;
+}
+.run-stats span {
+  font-size: 13px;
+  font-weight: 800;
+  opacity: 0.8;
+}
+.run-note {
+  order: 2;
+  width: 100%;
+  min-height: 18px;
+  margin: 0;
+  font:
+    700 13px/18px Archivo,
+    sans-serif;
+}
+#run-bar .lesson {
+  flex: 1;
+  min-width: 0;
+  max-width: 560px;
+}
+.lesson small {
+  font:
+    800 12px Archivo,
+    sans-serif;
+  opacity: 0.75;
+}
+.lesson b {
+  display: block;
+  font:
+    400 24px/1.15 Anton,
+    Impact,
+    sans-serif;
+}
+.lesson p {
+  margin: 2px 0 0;
+  font:
+    600 14px/1.35 Archivo,
+    sans-serif;
+}
+.lesson .tip {
+  min-height: 19px;
+  color: #ffd400;
+  font-weight: 800;
+}
+.lesson .tip.good {
+  color: #3fe07f;
+}
+#run-result {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(4, 10, 24, 0.55);
+}
+#run-result .panel {
+  width: min(380px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 20px;
+  text-align: center;
+  color: #fff;
+  background: #0b1630;
+  border-radius: 20px;
+  font:
+    600 15px/1.4 Archivo,
+    sans-serif;
+}
+#run-result h2 {
+  margin: 0;
+  font:
+    400 28px/1.1 Anton,
+    Impact,
+    sans-serif;
+}
+.big-score {
+  font:
+    400 84px/1.05 Anton,
+    Impact,
+    sans-serif;
+  color: #ffd400;
+}
+.marks {
+  margin: 8px 0;
+  font-size: 20px;
+  letter-spacing: 2px;
+}
+#run-result button,
+#menu .quiet,
+.help-lesson {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 10px;
+  font:
+    800 16px Archivo,
+    sans-serif;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  border: 0;
+  border-radius: 14px;
+  cursor: pointer;
+}
+#run-result button.play {
+  background: #d71920;
+}
+.records {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.records th,
+.records td {
+  padding: 6px 4px;
+  white-space: nowrap;
+  text-align: right;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+.records tbody th {
+  text-align: left;
+  font-weight: 700;
+}
+/* a phone on its side: the net is at the top middle, so the bar sits beside it */
+@media (max-height: 500px) and (min-width: 600px) {
+  #run-bar {
+    right: auto;
+    width: min(270px, 34vw);
+    border-radius: 0 0 16px 0;
+  }
+  #run-bar .lesson {
+    flex-basis: 100%;
+  }
+  #run-bar.lesson button {
+    order: 2;
+  }
+  .run-stats {
+    gap: 16px;
+  }
+  .run-stats b {
+    font-size: 26px;
+  }
 }
