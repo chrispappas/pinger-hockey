@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { BUZZ, FREEZE, KICK, buzz, freeze, kick } from './punch';
 import { clearMark, markShot, showGhost } from './mark';
+import { garageBanged } from './eggs';
+import { touchMark } from './progress';
 import { S, type Distance } from '../store';
 import type { Level } from './levels';
 import { G, type CollideEvent } from './shared';
@@ -14,6 +16,7 @@ import {
   BASEMENT_SIDE,
   camHome,
   camTarget,
+  dinoTurn,
   resetDino,
 } from './basement';
 import { floorAt, placeMat } from './driveway';
@@ -272,6 +275,7 @@ export function resetProj() {
   netState.z = proj.position.z;
   // the locker room's tape ball is held up in front of you; everywhere else it sits on the floor
   proj.position.set(spot.x, L.throw ? HOLD_Y : floorAt(spot) + proj.restY + 0.001, spot.z);
+  dinoTurn();
   if (G.dino?.down) resetDino();
   resetClock();
   // a knocked-over spare stick stays down; it's stood back up when the level is rebuilt
@@ -284,6 +288,10 @@ export function resetProj() {
     hitTutor: false,
     hitBottle: false,
     hitDino: false,
+    hitClock: false,
+    through: 0,
+    hitTire: false,
+    egg: null,
     hitGarage: false,
     hitTv: false,
     hitTargets: 0,
@@ -293,6 +301,7 @@ export function resetProj() {
     phase: 'ready',
     scored: false,
     hitPost: false,
+    hitMark: false,
     crossed: false,
     lastNet: 0,
     mark: null,
@@ -334,7 +343,10 @@ export function hitIron(v: number) {
       kick(KICK.post * hard);
       if (v >= thr) buzz(BUZZ.post);
     }
-    if (first) state.hitPost = true;
+    if (first) {
+      state.hitPost = true;
+      touchMark();
+    }
     flash();
   }
 }
@@ -349,7 +361,10 @@ export function onCollide(e: CollideEvent) {
   else if (other.prop === 'garage') {
     // the door booms on a real hit, just rattles on a dribbler
     if (v > 3) {
-      if (!state.hitGarage) neighbourhood.garage();
+      if (!state.hitGarage) {
+        neighbourhood.garage();
+        garageBanged();
+      }
       state.hitGarage = true;
     } else if (v > 0.3) noise(0.08, 500, Math.min(0.4, v * 0.1));
   } else if (other.prop === 'tv') {

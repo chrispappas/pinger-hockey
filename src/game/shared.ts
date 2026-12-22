@@ -37,7 +37,11 @@ export interface TutorHole {
 /** The speed clock's body: where it stands in the shooter's frame, and its half-width. */
 export type ClockBody = CANNON.Body & { home: CANNON.Vec3; homeRot: number; halfW: number };
 /** The toy T-Rex: stands back up at home after each shot. */
-export type DinoBody = GameBody & { home: CANNON.Vec3 };
+export type DinoBody = GameBody & {
+  home: CANNON.Vec3;
+  /** The big one, in net (eggs.ts). */
+  mad: boolean;
+};
 /** The spare stick leaning in the basement corner: home pose, and its topple once knocked loose. */
 export interface SpareStick {
   mesh: THREE.Object3D;
@@ -58,7 +62,14 @@ export interface Shared {
   netBack: ((x: number, y: number) => number) | null;
   /** Driveway shooter-tutor board: z, thickness and its holes. */
   tutor: { Z: number; T: number; holes: TutorHole[] } | null;
-  garage: { z: number; wallW: number; wallH: number; doorW: number; doorH: number } | null;
+  garage: {
+    z: number;
+    wallW: number;
+    wallH: number;
+    doorW: number;
+    doorH: number;
+    lights: THREE.Group;
+  } | null;
   mat: THREE.Mesh | null;
   dino: DinoBody | null;
   /** The viewer's orbit of the camera round the ball or puck, radians (spot.ts setViewYaw). */
@@ -82,6 +93,8 @@ export interface Shared {
     body: ClockBody;
     ms: number | null;
     mph: boolean;
+    /** Whacked once too often (eggs.ts). */
+    broken?: boolean;
     swapAt?: number;
   } | null;
 }

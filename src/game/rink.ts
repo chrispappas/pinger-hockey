@@ -29,6 +29,7 @@ export type BoardAd =
     };
 import { noise } from './audio';
 import { camHome, camTarget } from './basement';
+import { clockWhacked } from './eggs';
 import { AD } from './engine';
 import { L, levelGroup, proj, state } from './level';
 import { wake } from './loop';
@@ -288,7 +289,7 @@ export function drawClock() {
   g.fillRect(0, 0, W, H);
   const mph = k.mph,
     v = k.ms == null ? null : Math.round(k.ms * (mph ? 2.23694 : 3.6)),
-    s = v == null ? '---' : String(Math.min(v, 999)).padStart(3, ' ');
+    s = k.broken ? '999' : v == null ? '---' : String(Math.min(v, 999)).padStart(3, ' ');
   // three big digits on the left, the unit beside them
   const dw = H * 0.4,
     dh = H * 0.72,
@@ -399,7 +400,13 @@ export function buildSpeedClock() {
   body.addEventListener('collide', (e: CollideEvent) => {
     if (e.body !== proj) return;
     const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
-    if (v > 0.3) noise(0.06, 700, Math.min(0.7, v * 0.05), 'bandpass');
+    if (v > 0.3) {
+      noise(0.06, 700, Math.min(0.7, v * 0.05), 'bandpass');
+      if (!state.hitClock) {
+        state.hitClock = true;
+        clockWhacked();
+      }
+    }
     markImpact();
   });
   levelGroup.add(grp);
@@ -462,6 +469,7 @@ export function syncClock() {
 export function setClockSpeed(ms: number) {
   if (!G.speedClock) return;
   G.speedClock.ms = ms;
+  G.speedClock.broken = false;
   G.speedClock.mph = false;
   G.speedClock.swapAt = performance.now();
   drawClock();

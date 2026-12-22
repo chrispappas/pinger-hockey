@@ -23,6 +23,8 @@ import { buildRink, buildSpeedClock } from './rink';
 import { onCollide, placeSpot, spot, spotMax, spotMin } from './spot';
 import { buildStick } from './stick';
 import { findIron } from './shot';
+import { buildTires, clearTires } from './tires';
+import { refreshMark, tutorUp } from './progress';
 import type { ShotKind } from './sweet';
 import { buildTargets } from './targets';
 import { floorTexture, netTexture } from './textures';
@@ -75,6 +77,8 @@ export interface GameState {
   scoreX: number;
   scoreY: number;
   hitPost: boolean;
+  /** Rang the glowing post (progress.ts). */
+  hitMark: boolean;
   postT: number;
   postSoft: boolean;
   ironY: number;
@@ -88,6 +92,12 @@ export interface GameState {
   /** the toss hit a water bottle */
   hitBottle?: boolean;
   hitDino: boolean;
+  hitClock: boolean;
+  /** Swinging tires this shot went through, and whether it hit one (tires.ts). */
+  through: number;
+  hitTire: boolean;
+  /** An easter egg went off: the card's second line (eggs.ts). */
+  egg: string | null;
   hitGarage: boolean;
   hitTv: boolean;
   /** Targets popped this shot (only the first can break). */
@@ -104,6 +114,7 @@ export const state: GameState = {
   scored: false,
   scoredIn: null,
   hitPost: false,
+  hitMark: false,
   crossed: false,
   hitTargets: 0,
   shotAt: 0,
@@ -127,6 +138,10 @@ export const state: GameState = {
   planeY: 0,
   hitTutor: false,
   hitDino: false,
+  hitClock: false,
+  through: 0,
+  hitTire: false,
+  egg: null,
   hitGarage: false,
   hitTv: false,
   noTarget: false,
@@ -215,6 +230,7 @@ export function buildLevel(i: number) {
   );
   buildGoalAndProps();
   findIron();
+  refreshMark();
 }
 export function buildFloor() {
   const tex = floorTexture(L.floor),
@@ -461,7 +477,7 @@ export function buildGoalAndProps() {
     if (S.matOn.value) buildMat();
   }
   if (hasBarrier(L.id) && S.barrierOn.value) buildBarrier();
-  if (hasTutor(L.id) && S.tutorOn.value) buildTutor();
+  if (hasTutor(L.id) && tutorUp()) buildTutor();
   if (L.id === 'locker') placeLockerBottles(); // on the benches, either game
   if (L.throw) {
     // the locker room: no stick (you throw, stick.ts hides it), no targets; a crumpled tape ball
@@ -474,6 +490,8 @@ export function buildGoalAndProps() {
     buildTargets();
   }
   buildSpeedClock();
+  clearTires();
+  if (S.run.value?.mode === 'tires') buildTires(S.run.value.step);
 
   // camera
   const cz = L.dist + (isBall ? 1.4 : 2.2),

@@ -1,4 +1,4 @@
-// Runs: the 60-second target run, the daily challenge and the basement lesson. Each plays under set
+// Runs: the 60-second target run, the daily challenge, the swinging tires and the basement lesson. Each plays under set
 // conditions, laid over the player's own options (which aren't saved over, and come back after), and
 // takes over what happens between shots. The UI draws S.run.
 import type { Signal } from '@preact/signals';
@@ -10,6 +10,8 @@ import { wake } from './loop';
 import { missCue } from './mark';
 import { sceneKey } from './records';
 import { G } from './shared';
+import { resolve } from './hud';
+import { TIRES, buildTires, whenThrough } from './tires';
 import { moveSpot, resetProj, setSpot, SPOT_RANGE } from './spot';
 import { KINDS } from './sweet';
 
@@ -147,20 +149,24 @@ export function startRun(mode: RunMode) {
   day = today();
   lastDaily = S.daily.value;
   plan = mode === 'daily' ? dailyPlan(day) : null;
-  lay(S.targetsOn, mode !== 'lesson');
+  lay(S.targetsOn, mode === 'sprint' || mode === 'daily');
   lay(S.targetSize, 'M');
   lay(S.tutorOn, false);
   lay(S.barrierOn, false);
   lay(S.dinoOn, false);
   lay(S.nhlOn, false);
-  lay(S.propsOn, true);
+  lay(S.propsOn, mode !== 'tires');
   lay(S.matOn, true);
   lay(S.stickBall, 'ball');
   lay(S.lockerMode, 'mini');
   lay(S.distance, 'mid');
   if (mode === 'lesson') lay(S.guidesOn, true);
   const scene: SceneId =
-    mode === 'lesson' ? 'basement' : (plan?.scene ?? (LEVELS[S.level.value].id as SceneId));
+    mode === 'lesson'
+      ? 'basement'
+      : mode === 'tires'
+        ? 'driveway'
+        : (plan?.scene ?? (LEVELS[S.level.value].id as SceneId));
   startShots = state.shots;
   startedAt = chain = 0;
   passed = false;
@@ -178,7 +184,8 @@ export function startRun(mode: RunMode) {
     newBest: false,
     counts: mode === 'daily' && !dailyFor(day),
     day: dayNumber(day),
-    step: 0,
+    step: mode === 'tires' ? TIRES.first : 0,
+    tries: TIRES.tries,
     steps: LESSON.length,
     title: LESSON[0].title,
     text: LESSON[0].text,
@@ -186,6 +193,11 @@ export function startRun(mode: RunMode) {
   };
   setLevel(LEVELS.findIndex((l) => l.id === scene));
   if (mode === 'sprint') patch({ best: S.records.value[sceneKey()]?.sprint ?? 0 });
+  if (mode === 'tires') {
+    whenThrough(resolve);
+    patch({ best: S.records.value.driveway?.tires ?? 0 });
+    setSpot(0, L.dist);
+  }
   if (plan) setSpot(...plan.spots[0]);
   if (mode === 'sprint') timer = setInterval(tickSprint, 100);
   wake();
@@ -229,6 +241,11 @@ function finishRun() {
       newBest = r.score > (rec?.sprint ?? 0);
     if (newBest) S.records.value = { ...S.records.value, [key]: { ...rec, sprint: r.score } };
     patch({ over: true, newBest, best: Math.max(r.best, r.score) });
+  } else if (r.mode === 'tires') {
+    const rec = S.records.value.driveway,
+      newBest = r.score > (rec?.tires ?? 0);
+    if (newBest) S.records.value = { ...S.records.value, driveway: { ...rec, tires: r.score } };
+    patch({ over: true, newBest, best: Math.max(r.best, r.score) });
   } else if (r.mode === 'daily') {
     patch({ over: true, best: dailyFor(day)?.score ?? r.score });
   } else patch({ over: true });
@@ -257,6 +274,14 @@ export function runCalled() {
     patch({ tip: passed ? '✓ Got it' : (s.tip?.() ?? missCue()?.text ?? 'Try again') });
     return;
   }
+  if (r.mode === 'tires') {
+    patch({
+      shots: r.shots + 1,
+      tries: state.scored ? r.tries : r.tries - 1,
+      score: state.scored ? r.step : r.score,
+    });
+    return;
+  }
   const hit = state.scored;
   let gain = 0;
   if (hit) {
@@ -283,6 +308,14 @@ export function runNext() {
   else if (r.mode === 'sprint') {
     if (r.shots % SPRINT_SPOT === 0) moveSpot();
     else resetProj();
+  } else if (r.mode === 'tires') {
+    const up = r.score === r.step; // this many cleared
+    resetProj();
+    if (up ? r.step >= TIRES.most : r.tries <= 0) finishRun();
+    else if (up) {
+      patch({ step: r.step + 1, tries: TIRES.tries });
+      buildTires(r.step + 1);
+    }
   } else if (r.mode === 'daily') {
     if (r.shots >= DAILY_SHOTS) {
       resetProj();
@@ -316,8 +349,13 @@ export function runShare(r: Pick<RunView, 'mode' | 'scene' | 'day' | 'score' | '
         text: `Pinger Daily #${r.day} · ${r.score}\n${r.marks.join('')}`,
         url: 'https://pingerhockey.app/daily',
       }
-    : {
-        text: `${r.score} points in 60 seconds in Pinger (${scene}, ${r.hits} targets). Beat that.`,
-        url: 'https://pingerhockey.app/',
-      };
+    : r.mode === 'tires'
+      ? {
+          text: `One shot through ${r.score} swinging tires in Pinger. Beat that.`,
+          url: 'https://pingerhockey.app/',
+        }
+      : {
+          text: `${r.score} points in 60 seconds in Pinger (${scene}, ${r.hits} targets). Beat that.`,
+          url: 'https://pingerhockey.app/',
+        };
 }

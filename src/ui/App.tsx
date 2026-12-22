@@ -5,6 +5,7 @@ import { puckScreen } from '../game/input';
 import { newSpot, rebuildStick, SCENE_SKIN, stickIcon } from '../game/engine';
 import { install, installable } from '../install';
 import { AD } from '../game/engine';
+import { EARNED_IN, goalsLeft, isOpen } from '../game/progress';
 import { startRun } from '../game/run';
 import { PlayTab, RunBar, RunResult } from './Runs';
 import { shareText } from './share';
@@ -18,6 +19,7 @@ import {
   type Hand,
   type MenuTab,
   type TossId,
+  type Unlock,
 } from '../store';
 import {
   closeMenu,
@@ -35,6 +37,7 @@ import {
   distanceIn,
   distancesIn,
   hasDistance,
+  isLocked,
   lockerMini,
   optionsChanged,
 } from '../router';
@@ -72,8 +75,52 @@ function Header() {
         <div class="spot">
           {angle} · {r.toFixed(1)} m
         </div>
+        <Goals />
       </div>
     </header>
+  );
+}
+
+/** What's left to unlock the next thing, under the score. */
+function Goals() {
+  const g = goalsLeft();
+  if (!g) return null;
+  return (
+    <div class="goals">
+      <b>{g.title}</b>
+      {g.rows.map(([label, n, of]) => (
+        <div key={label} class={n >= of ? 'done' : ''}>
+          {label} <span>{n >= of ? '✓' : `${n}/${of}`}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+const UNLOCK_LABEL: Record<Unlock, string> = {
+  driveway: 'Driveway',
+  tutor: 'Shooter tutor',
+  rink: 'Rink',
+  locker: 'Locker room',
+};
+/** Something just opened: go to it, or carry on. */
+function Unlocked() {
+  const what = S.unlocked.value!;
+  const close = () => (S.unlocked.value = null);
+  return (
+    <div id="unlocked" role="status">
+      <b>{UNLOCK_LABEL[what]} unlocked</b>
+      <button
+        class="go"
+        onClick={() => {
+          close();
+          if (what === 'tutor') S.tutorOn.value = true;
+          goScene(what === 'tutor' ? 'driveway' : what);
+        }}
+      >
+        {what === 'tutor' ? 'Try it' : 'Go there'}
+      </button>
+      <button onClick={close}>Later</button>
+    </div>
   );
 }
 
@@ -129,6 +176,7 @@ function ScenePicker() {
               }}
             >
               {title(l.name)}
+              {isLocked(l.id) && ' 🔒'}
             </button>
           ))}
         </div>
@@ -230,8 +278,13 @@ function SceneFlyout() {
           {toggles
             .filter(([, , shown]) => shown)
             .map(([label, sig]) => (
-              <button key={label} aria-pressed={sig.value} onClick={() => set(sig, !sig.value)}>
-                {label} <OnOff on={sig.value} />
+              <button
+                key={label}
+                aria-pressed={sig.value && !(sig === S.tutorOn && !isOpen('tutor'))}
+                disabled={sig === S.tutorOn && !isOpen('tutor')}
+                onClick={() => set(sig, !sig.value)}
+              >
+                {label} {sig === S.tutorOn && !isOpen('tutor') ? '🔒' : <OnOff on={sig.value} />}
               </button>
             ))}
           <button
@@ -377,6 +430,7 @@ function SettingsTab() {
         <a href="http://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>. Re-skinned and
         resized.
       </p>
+      <p class="cred">Music: original, made for Pinger.</p>
       <p class="cred">Glass break and cat sounds: Pixabay (free to use).</p>
       <p class="cred">Built with three.js and cannon-es (MIT).</p>
     </>
@@ -474,13 +528,23 @@ function SceneTab() {
         <>
           <p class="lbl">Shooter tutor</p>
           <div class="seg">
-            <button aria-pressed={!S.tutorOn.value} onClick={() => set(S.tutorOn, false)}>
+            <button
+              aria-pressed={!S.tutorOn.value || !isOpen('tutor')}
+              onClick={() => set(S.tutorOn, false)}
+            >
               Off
             </button>
-            <button aria-pressed={S.tutorOn.value} onClick={() => set(S.tutorOn, true)}>
-              On
+            <button
+              aria-pressed={S.tutorOn.value && isOpen('tutor')}
+              disabled={!isOpen('tutor')}
+              onClick={() => set(S.tutorOn, true)}
+            >
+              {isOpen('tutor') ? 'On' : '🔒 On'}
             </button>
           </div>
+          {!isOpen('tutor') && (
+            <p class="cred">Hit targets in the basement and the driveway to unlock it.</p>
+          )}
         </>
       )}
     </>
@@ -559,7 +623,11 @@ function WelcomeTab() {
           >
             <span class="shot" style={{ backgroundImage: `url(/scenes/${l.id}-card.jpg)` }} />
             <b>{l.name.replace('THE ', '')}</b>
-            <small>{l.sub}</small>
+            <small>
+              {isLocked(l.id)
+                ? `🔒 Unlock it ${EARNED_IN[l.id] === 'rink' ? 'on' : 'in'} the ${EARNED_IN[l.id]}`
+                : l.sub}
+            </small>
           </button>
         ))}
       </div>
@@ -574,6 +642,13 @@ function WelcomeTab() {
           onClick={() => (S.hornOn.value = !S.hornOn.value)}
         >
           {S.hornOn.value ? 'Horn on' : 'Horn off'}
+        </button>
+        <button
+          aria-pressed={!muted && S.musicOn.value}
+          disabled={muted}
+          onClick={() => (S.musicOn.value = !S.musicOn.value)}
+        >
+          {S.musicOn.value ? 'Music on' : 'Music off'}
         </button>
       </div>
       <ShareButton />
@@ -752,6 +827,7 @@ export function App() {
       {run ? !run.over && <RunBar /> : <Header />}
       {!run?.over && <Card />}
       {run?.over && <RunResult />}
+      {play && S.unlocked.value && <Unlocked />}
       {play && S.help.value && <HelpOverlay />}
       {play && <SceneFlyout />}
       {play && <ScenePicker />}
