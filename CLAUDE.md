@@ -23,7 +23,8 @@ All rights reserved (see LICENSE): never add open-source licence text.
   `stick`, `props` (tutor, dino), `driveway`, `basement`, `rink`, `targets`, `spot`, `input`
   (gestures), `sweet` (how wrist, snap and slap differ: gold band, speed,
   help; over-hold sway, crisp flicks), `punch` (freeze, camera kick, buzz),
-  `run` (60-second run, daily challenge, basement lesson), `records` (bests per scene), `mark` (last shot's ring, ghost and miss
+  `run` (60-second run, daily challenge, basement lesson), `records` (bests per scene), `progress` (unlocks in
+  order, `STAGES`: driveway, tutor, rink, locker room; the glowing post), `eggs` (easter eggs), `tires` (swinging-tires mini game), `music` (an original loop per scene, written as notes and synthesized), `mark` (last shot's ring, ghost and miss
   cue), `shot` (flight, Magnus, net containment, `PUCK_MU`), `trail`, `hud` (result card,
   hint), `loop`. Every top-level declaration is exported; import what you use from its module.
   `let`s assigned from more than one module live on `G` in `shared.ts` (importers can't reassign

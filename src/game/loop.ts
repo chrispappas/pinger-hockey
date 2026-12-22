@@ -39,6 +39,7 @@ import { bits, updateBits } from './targets';
 import { BUZZ, buzz, draw, frozen } from './punch';
 import { KINDS, inSweet } from './sweet';
 import { updateMark } from './mark';
+import { swingTires, tireCount } from './tires';
 import { updateTrail } from './trail';
 
 // ---------- Loop ----------
@@ -94,7 +95,7 @@ export function isQuiet() {
     return false;
   if (stick && stick.cur.distanceToSquared(restBlade()) > 1e-8) return false;
   if (_camErr.copy(camera.position).sub(viewHome()).lengthSq() > 1e-8) return false;
-  if (dinoMoving()) return false;
+  if (dinoMoving() || G.dino?.mad || tireCount()) return false;
   if (bits.length) return false;
   return true;
 }
@@ -241,7 +242,9 @@ export function tick() {
     else if (
       S.run.value &&
       !state.hitPost &&
-      (state.softTarget || (state.planeAt && performance.now() - state.planeAt > 60))
+      (state.softTarget ||
+        state.hitTire ||
+        (state.planeAt && performance.now() - state.planeAt > 60))
     )
       resolve();
     else if (shotSettled()) resolve();
@@ -251,6 +254,7 @@ export function tick() {
   updateMark();
   updateBits(dt);
   syncProps();
+  swingTires();
   syncBottles();
   updateStick();
   if (L.throw) updateHand(spot.x, spot.z, spot.a, charge.wrist ? chargeNow() : 0);

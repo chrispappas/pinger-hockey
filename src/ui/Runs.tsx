@@ -11,8 +11,9 @@ import {
   startRun,
   today,
 } from '../game/run';
-import { S, type RunView } from '../store';
-import { currentScene, goScene } from '../router';
+import { TIRES } from '../game/tires';
+import { S, type RunMode, type RunView } from '../store';
+import { currentScene, goScene, isLocked } from '../router';
 import { shareText } from './share';
 
 const sceneName = (id: string) => LEVELS.find((l) => l.id === id)!.name.replace('THE ', '');
@@ -33,6 +34,26 @@ export function RunBar() {
           <p>{r.text}</p>
           <p class={'tip' + (r.tip.startsWith('✓') ? ' good' : '')}>{r.tip}</p>
         </div>
+      ) : r.mode === 'tires' ? (
+        <>
+          <div class="run-stats">
+            <div>
+              <b>{r.step}</b>
+              <span>Tires</span>
+            </div>
+            <div>
+              <b class={r.tries <= 1 ? 'late' : ''}>{r.tries}</b>
+              <span>Tries left</span>
+            </div>
+            <div>
+              <b>{r.best || '–'}</b>
+              <span>Best</span>
+            </div>
+          </div>
+          <p class="run-note">
+            One shot through every tire. Wait for them to line up in the middle.
+          </p>
+        </>
       ) : (
         <>
           <div class="run-stats">
@@ -89,6 +110,23 @@ export function RunResult() {
         </button>
         <button class="quiet" onClick={() => endRun()}>
           Just play
+        </button>
+      </Panel>
+    );
+  if (r.mode === 'tires')
+    return (
+      <Panel title={r.score >= TIRES.most ? 'Cleared them all!' : 'Out of tries'}>
+        <div class="big-score">{r.score}</div>
+        <p>
+          {r.score ? 'tires with one shot' : 'No tires cleared this time'}
+          {r.newBest ? ' · New best!' : r.best ? ` · Best: ${r.best}` : ''}
+        </p>
+        {r.score > 0 && <ShareRun run={r} />}
+        <button class="quiet" onClick={() => startRun('tires')}>
+          Go again
+        </button>
+        <button class="quiet" onClick={() => endRun()}>
+          Done
         </button>
       </Panel>
     );
@@ -164,7 +202,7 @@ export function PlayTab() {
     n = dayNumber(day),
     { scene } = dailyPlan(day);
   // a run plays over a scene: from the bare / page, go to the last one first
-  const go = (mode: 'sprint' | 'daily' | 'lesson') => {
+  const go = (mode: RunMode) => {
     if (location.pathname === '/') goScene(S.lastScene.value);
     startRun(mode);
   };
@@ -190,6 +228,14 @@ export function PlayTab() {
       <p class="cred">Bust as many targets as you can. Speed, pure shots and streaks score more.</p>
       <button class="play" onClick={() => go('sprint')}>
         Start in the {sceneName(currentScene()).toLowerCase()}
+      </button>
+      <p class="lbl">Swinging tires</p>
+      <p class="cred">
+        One shot through every tire. Start with two, work up to five.
+        {recs.driveway?.tires ? ` Your best: ${recs.driveway.tires}.` : ''}
+      </p>
+      <button class="play" disabled={isLocked('driveway')} onClick={() => go('tires')}>
+        {isLocked('driveway') ? '🔒 Unlock the driveway first' : 'Play tires'}
       </button>
       <p class="lbl">Your bests</p>
       <table class="records">

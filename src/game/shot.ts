@@ -19,6 +19,7 @@ import { HS } from './stick';
 import { BUZZ, FREEZE, KICK, buzz, freeze, kick } from './punch';
 import { CRISP, KINDS, SWAY, timing } from './sweet';
 import { targets } from './targets';
+import { tireCount } from './tires';
 import type { Gesture } from './input';
 
 type Vec3 = { x: number; y: number; z: number };
@@ -471,11 +472,12 @@ world.addEventListener('postStep', () => {
 });
 // Iron, swept: a hard shot covers 4-5 cm a step, enough to land inside a post dead on, where cannon finds
 // no way out and lets it through. So the path of every step is checked against the pipes themselves.
-type Pipe = { a: THREE.Vector3; ab: THREE.Vector3; r: number };
+export type Pipe = { a: THREE.Vector3; ab: THREE.Vector3; r: number };
 let iron: Pipe[] = [],
   ironPrev: THREE.Vector3 | null = null;
 /** How much of its speed into the pipe a shot keeps coming off it. */
 export const IRON_BOUNCE = { puck: 0.55, ball: 0.78 };
+export const ironPipes = () => iron;
 /** Collect the posts and crossbar once the net is up. */
 export function findIron() {
   ironPrev = null;
@@ -553,7 +555,9 @@ world.addEventListener('postStep', () => {
     netState.in = true;
     if (targets.length && !state.hitTargets)
       state.noTarget = true; // targets on: no bust, no goal
-    else if (!state.scored) {
+    else if (tireCount()) {
+      if (!state.scored) state.noTarget = true; // the tires are the goal
+    } else if (!state.scored) {
       state.scored = state.crossed = true;
       state.scoreY = p.y;
       state.scoreX = p.x;

@@ -1,6 +1,7 @@
 // Driveway: clutter, shooting mat, garage; and the sauce barrier (driveway and rink).
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
+import { tireMesh } from './tires';
 import { ctx2d } from './textures';
 import { G, type GameBody } from './shared';
 import { L, addStatic, levelGroup, proj } from './level';
@@ -52,13 +53,9 @@ export function buildDrivewayClutter() {
     // tire: torus leaning back against the siding
     const R0 = 0.3,
       tube = 0.1;
-    const tire = new THREE.Mesh(
-      new THREE.TorusGeometry(R0, tube, 16, 40),
-      new THREE.MeshStandardMaterial({ color: 0x1c1c1c, roughness: 0.85 }),
-    );
+    const tire = tireMesh(R0, tube);
     const lean = 0.28,
       t = new THREE.Group();
-    tire.castShadow = true;
     t.add(tire);
     tire.rotation.x = -lean; // top tipped back onto the wall
     tire.position.set(0, (R0 + tube) * Math.cos(lean), 0.2);
@@ -379,7 +376,20 @@ export function buildGarage(z: number) {
   eave.castShadow = false; // its shadow falls past the shadow map's edge and shows as a clipped block
   g.position.set(0, 0, z);
   levelGroup.add(g);
-  G.garage = { z, wallW, wallH, doorW, doorH };
+  // the windows with somebody up (eggs.ts): warm panes just in front of the painted ones
+  const lights = new THREE.Group(),
+    lit = new THREE.MeshBasicMaterial({ color: 0xffd98a });
+  for (let c = 0; c < cols; c++) {
+    const pane = new THREE.Mesh(
+      new THREE.PlaneGeometry(((cw - 36) / 1024) * doorW, ((rh - 48) / 448) * doorH),
+      lit,
+    );
+    pane.position.set(((c + 0.5) / cols - 0.5) * doorW, doorH * (1 - 0.5 / rows), -0.094);
+    lights.add(pane);
+  }
+  lights.visible = false;
+  g.add(lights);
+  G.garage = { z, wallW, wallH, doorW, doorH, lights };
   // colliders: the door (booms) and the wall either side and above it (thuds); each is a deep block
   // behind its visible face so a hard shot can't push through
   propBox(g, doorW / 2, doorH / 2, 0.5, 0, doorH / 2, -0.095 - 0.5, 'tutor', 'garage');

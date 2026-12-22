@@ -987,3 +987,82 @@ body.run #hint {
     font-size: 26px;
   }
 }
+
+/* ---------- Unlocks (progress.ts) ---------- */
+.score .goals {
+  position: absolute;
+  top: calc(100% - 8px);
+  right: clamp(16px, 3vw, 32px);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  column-gap: 12px;
+  width: max-content;
+  max-width: calc(100vw - 92px); /* clear of the share button */
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: rgba(11, 22, 48, 0.72);
+  font:
+    700 12px/1.45 Archivo,
+    sans-serif;
+}
+.goals b {
+  width: 100%;
+  text-align: right;
+  color: #ffd400;
+}
+.goals span {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.goals .done {
+  opacity: 0.6;
+}
+#unlocked {
+  position: fixed;
+  left: 50%;
+  bottom: 72px;
+  z-index: 60;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 8px 8px 8px 18px;
+  color: #fff;
+  background: #0b1630;
+  border-radius: 18px;
+  font:
+    800 15px/1.2 Archivo,
+    sans-serif;
+}
+#unlocked button {
+  min-height: 44px;
+  padding: 0 14px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
+  border: 0;
+  border-radius: 12px;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#unlocked button.go {
+  background: #d71920;
+}
+#unlocked button:focus-visible {
+  outline: 3px solid #ffd400;
+  outline-offset: 2px;
+}
+nav.flyout .flyout-panel button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+body:has(#unlocked) #hint {
+  visibility: hidden;
+}
+#menu .play:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

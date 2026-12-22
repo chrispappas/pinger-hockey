@@ -8,6 +8,10 @@ import { missCue } from './mark';
 import { cutCamera } from './loop';
 import { moveSpot, resetProj } from './spot';
 import { CRISP } from './sweet';
+import { dinoBeaten } from './eggs';
+import { G } from './shared';
+import { tireCount } from './tires';
+import { countShot, glowDue, refreshMark, tutorUp } from './progress';
 import { recordGoal } from './records';
 import { RUN_NEXT, runCalled, runNext } from './run';
 
@@ -108,6 +112,7 @@ export function resolve() {
   if (state.phase !== 'flying') return;
   state.phase = 'done';
   state.doneAt = performance.now();
+  countShot();
   if (state.scored) {
     if (state.scoredIn === 'bath')
       playClip('fog', 0.9); // into the bathroom: the gross foghorn
@@ -119,10 +124,11 @@ export function resolve() {
     state.goals++;
     state.streak++;
     const news = recordGoal();
+    dinoBeaten();
     const bar = state.hitPost && state.scoreY > L.goalH * 0.75;
     const ty = state.shotType,
       hole =
-        S.tutorOn.value && L.id !== 'basement'
+        tutorUp() && L.id !== 'basement'
           ? state.scoreY > L.goalH * 0.6
             ? pick(CARDS.top)
             : Math.abs(state.scoreX) < 0.2
@@ -133,74 +139,91 @@ export function resolve() {
             : null;
     const locker = state.scoredIn ? pick(CARDS[state.scoredIn]) : null;
     showCard(
-      locker
-        ? locker
-        : bar
-          ? pick(CARDS.bar)
-          : state.hitPost
-            ? pick(CARDS.post)
-            : state.dinoDown
-              ? pick(CARDS.dinoGoal)
-              : ty === 'lob'
-                ? pick(CARDS.lob)
-                : hole
-                  ? hole
-                  : ty === 'slap'
-                    ? pick(CARDS.slap)
-                    : ty === 'curve'
-                      ? pick(proj.kind === 'ball' ? CARDS.banana : CARDS.snipe)
-                      : state.streak >= 3
-                        ? pick(CARDS.fire)
-                        : pick(CARDS.goal),
-      news ?? `${state.pure ? 'Pure' : L.who} · ${state.streak} straight`,
+      tireCount()
+        ? pick(CARDS.tires)
+        : locker
+          ? locker
+          : bar
+            ? pick(CARDS.bar)
+            : state.hitPost
+              ? pick(CARDS.post)
+              : state.dinoDown
+                ? pick(CARDS.dinoGoal)
+                : ty === 'lob'
+                  ? pick(CARDS.lob)
+                  : hole
+                    ? hole
+                    : ty === 'slap'
+                      ? pick(CARDS.slap)
+                      : ty === 'curve'
+                        ? pick(proj.kind === 'ball' ? CARDS.banana : CARDS.snipe)
+                        : state.streak >= 3
+                          ? pick(CARDS.fire)
+                          : pick(CARDS.goal),
+      state.egg ??
+        (tireCount() ? `Through all ${tireCount()}` : null) ??
+        news ??
+        `${state.pure ? 'Pure' : L.who} · ${state.streak} straight`,
     );
   } else {
     const cue = missCue();
-    state.streak = 0;
+    if (!state.hitMark) state.streak = 0; // the glowing post was the point: no harm done
     if (L.id === 'driveway' && !state.hitTutor && !state.netInside) setTimeout(missReaction, 350);
     showCard(
-      state.hitBottle
-        ? pick(CARDS.bottle)
-        : state.hitPost
-          ? state.ironY > L.goalH * 0.85
-            ? pick(CARDS.barOut)
-            : state.postSoft
-              ? softPost()
-              : pick(CARDS.ping)
-          : state.noTarget
-            ? pick(CARDS.noTarget)
-            : state.hitTv
-              ? pick(CARDS.tv)
-              : state.dinoDown
-                ? pick(CARDS.dinoDown)
-                : state.hitDino
-                  ? pick(CARDS.dinoHit)
-                  : state.hitTutor
-                    ? pick(CARDS.tutor)
-                    : state.duffed
-                      ? pick(CARDS.duff)
-                      : pick(
-                          cue?.way === 'high'
-                            ? CARDS.high
-                            : cue?.way === 'side'
-                              ? CARDS.wide
-                              : cue?.way === 'short' || cue?.way === 'soft'
-                                ? CARDS.short
-                                : MISS,
-                        ),
-      state.hitPost
-        ? cue
-          ? `Off the iron · ${cue.text}`
-          : 'Off the iron'
-        : state.noTarget
-          ? (cue?.text ?? 'Bust a target to score')
-          : state.hitTv
-            ? 'Right off the TV'
-            : state.dinoDown
-              ? 'T-Rex knocked out'
-              : state.hitTutor
-                ? 'The tutor says no'
-                : (cue?.text ?? L.who),
+      tireCount()
+        ? pick(CARDS.tireMiss)
+        : state.hitMark
+          ? pick(CARDS.mark)
+          : state.hitBottle
+            ? pick(CARDS.bottle)
+            : state.hitPost
+              ? state.ironY > L.goalH * 0.85
+                ? pick(CARDS.barOut)
+                : state.postSoft
+                  ? softPost()
+                  : pick(CARDS.ping)
+              : state.noTarget
+                ? pick(CARDS.noTarget)
+                : state.hitTv
+                  ? pick(CARDS.tv)
+                  : state.dinoDown
+                    ? pick(CARDS.dinoDown)
+                    : state.hitDino
+                      ? pick(CARDS.dinoHit)
+                      : state.hitTutor
+                        ? pick(CARDS.tutor)
+                        : state.duffed
+                          ? pick(CARDS.duff)
+                          : pick(
+                              cue?.way === 'high'
+                                ? CARDS.high
+                                : cue?.way === 'side'
+                                  ? CARDS.wide
+                                  : cue?.way === 'short' || cue?.way === 'soft'
+                                    ? CARDS.short
+                                    : MISS,
+                            ),
+      state.egg
+        ? state.egg
+        : tireCount()
+          ? `Through ${state.through} of ${tireCount()}`
+          : state.hitMark
+            ? 'You hit the glowing post'
+            : state.hitPost
+              ? cue
+                ? `Off the iron · ${cue.text}`
+                : 'Off the iron'
+              : state.noTarget
+                ? (cue?.text ?? 'Bust a target to score')
+                : state.hitTv
+                  ? 'Right off the TV'
+                  : state.dinoDown
+                    ? 'T-Rex knocked out'
+                    : G.dino?.mad && state.hitDino
+                      ? 'The dino says no'
+                      : state.hitTutor
+                        ? 'The tutor says no'
+                        : (cue?.text ?? L.who),
     );
   }
   updateStats();
@@ -217,6 +240,7 @@ function nextShot() {
   clearTimeout(nextT);
   if (state.phase !== 'done') return; // already set up again (R, or a new scene)
   if (runNext()) return;
+  if (glowDue()) refreshMark(); // before the shot's state is cleared
   // a new spot every few shots (the level's shotsPerSpot)
   const every = L.shotsPerSpot ?? SHOTS_PER_SPOT;
   if (every > 0 && state.shots % every === 0) moveSpot();

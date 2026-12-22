@@ -2,6 +2,7 @@
 import { S } from '../store';
 import { L, state } from './level';
 import type { Floor } from './levels';
+import { duckMusic } from './music';
 import { CLIPS } from './renderer';
 
 // ---------- Audio (synthesized) ----------
@@ -339,6 +340,7 @@ export function whistle() {
 export function horn() {
   const a = audio();
   if (!a || S.muted.value || !S.hornOn.value) return;
+  duckMusic(1.5);
   const t = a.currentTime;
   const g = a.createGain();
   g.gain.setValueAtTime(0, t);

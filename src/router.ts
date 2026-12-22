@@ -1,6 +1,7 @@
 import { LEVELS } from './game/levels';
 import { rebuildLevel, setLevel } from './game/engine';
 import { endRun } from './game/run';
+import { EARNED_IN, isOpen } from './game/progress';
 import {
   LOCKER_MODES,
   DISTANCES,
@@ -40,6 +41,7 @@ export const distancesIn = (id: SceneId) => DISTANCES.filter((d) => d !== 'long'
 /** The distance this scene plays at. */
 export const distanceIn = (id: SceneId): Distance =>
   distancesIn(id).includes(S.distance.value) ? S.distance.value : 'far';
+export const isLocked = (id: SceneId) => id !== 'basement' && !isOpen(id);
 const onOff = (v: boolean) => (v ? 'on' : 'off');
 const isOn = (v: string) => ['on', '1', 'true'].includes(v);
 
@@ -102,8 +104,11 @@ let started = false;
 function apply() {
   if (started) endRun(false); // its options must be put back before the URL's are read
   readQuery();
-  const id = sceneFromPath();
-  const scene = id ?? S.lastScene.value;
+  // a link to a scene that isn't open yet lands where you earn it
+  const open = (s: SceneId): SceneId => (isLocked(s) ? open(EARNED_IN[s]!) : s);
+  const path = sceneFromPath(),
+    id = path && open(path);
+  const scene = id ?? open(S.lastScene.value);
   const i = Math.max(0, sceneIndex(scene));
   if (id) {
     S.lastScene.value = id;

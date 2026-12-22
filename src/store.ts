@@ -54,6 +54,8 @@ export interface SceneRecord {
   hardest?: number;
   longest?: number;
   sprint?: number;
+  /** the most swinging tires cleared with one shot */
+  tires?: number;
 }
 /** The last daily challenge played: `row` days in a row, `best` score on any day. */
 export interface DailyResult {
@@ -63,7 +65,35 @@ export interface DailyResult {
   row: number;
   best: number;
 }
-export type RunMode = 'sprint' | 'daily' | 'lesson';
+/** Towards the unlocks (progress.ts). `all`: everything's open, for anyone who played before there were
+ *  unlocks, and for ?ad. */
+export interface Progress {
+  goals: number;
+  pure: number;
+  post: number;
+  basementHits: number;
+  drivewayHits: number;
+  /** glowing posts in the driveway, and goals there with the tutor up */
+  drivewayPosts: number;
+  tutorGoals: number;
+  rinkGoals: number;
+  rinkPosts: number;
+  all?: boolean;
+}
+const NO_PROGRESS: Progress = {
+  goals: 0,
+  pure: 0,
+  post: 0,
+  basementHits: 0,
+  drivewayHits: 0,
+  drivewayPosts: 0,
+  tutorGoals: 0,
+  rinkGoals: 0,
+  rinkPosts: 0,
+};
+/** What the stages open. */
+export type Unlock = 'driveway' | 'tutor' | 'rink' | 'locker';
+export type RunMode = 'sprint' | 'daily' | 'lesson' | 'tires';
 /** A run in progress, as the UI shows it (run.ts). */
 export interface RunView {
   mode: RunMode;
@@ -81,7 +111,9 @@ export interface RunView {
   /** daily: this try is the one that counts */
   counts: boolean;
   day: number;
+  /** lesson: which step; tires: how many are up, and the tries left at them */
   step: number;
+  tries: number;
   steps: number;
   title: string;
   text: string;
@@ -117,6 +149,8 @@ export const S = {
   muted: persisted<boolean>('fs-muted', false),
   // stored inverted ('fs-horn' = 1 means horn on) for compatibility with earlier saves
   hornOn: persisted<boolean>('fs-horn', true),
+  /** each scene's background music (music.ts) */
+  musicOn: persisted<boolean>('fs-music', true),
   distance: persisted<Distance>('fs-distance', 'mid'),
   /** buzz on pure shots and the iron, where the device can (punch.ts) */
   buzzOn: persisted<boolean>('fs-buzz', true),
@@ -148,6 +182,12 @@ export const S = {
   run: signal<RunView | null>(null),
   records: persistedJson<Record<string, SceneRecord>>('fs-records', {}),
   daily: persistedJson<DailyResult | null>('fs-daily', null),
+  progress: persistedJson<Progress>('fs-progress', {
+    ...NO_PROGRESS,
+    all: AD_MODE || loadStats().shots > 0,
+  }),
+  /** just opened: announced until the player answers it */
+  unlocked: signal<Unlock | null>(null),
   /** the basement lesson has been finished or skipped */
   lessonDone: persisted<boolean>('fs-lesson', false),
 };

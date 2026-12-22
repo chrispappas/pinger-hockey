@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ctx2d } from './textures';
 import { G, SHOWCASE, type CollideEvent, type DinoBody, type SpareStick } from './shared';
 import { noise, whistle } from './audio';
+import { MAD_DINO, dinoMad, dinoStruck } from './eggs';
 import { L, addStatic, levelGroup, proj, state } from './level';
 import { wake } from './loop';
 import { M, STEP, world } from './physics';
@@ -388,7 +389,9 @@ export function restSpareStick() {
 /** Captures (SHOWCASE): the dino stands out front of the net, turned toward the camera. */
 export const DINO_SHOWCASE = { x: -0.15, z: 1.9, yaw: -1.2 };
 export function buildDino() {
-  const green = new THREE.MeshStandardMaterial({ color: 0x3fbf4f, roughness: 0.45 }),
+  const mad = dinoMad(), // big, red and in net (eggs.ts)
+    k = mad ? MAD_DINO.scale : 1,
+    green = new THREE.MeshStandardMaterial({ color: mad ? 0xd63a22 : 0x3fbf4f, roughness: 0.45 }),
     dark = new THREE.MeshStandardMaterial({ color: 0x111111 });
   const belly = new THREE.MeshStandardMaterial({ color: 0xc9e86a, roughness: 0.5 });
   const COM = 0.17,
@@ -424,29 +427,42 @@ export function buildDino() {
     add(new THREE.BoxGeometry(0.09, 0.02, 0.05), green, 0.01, 0.01, z);
     add(new THREE.BoxGeometry(0.045, 0.016, 0.016), green, 0.09, 0.22, z * 1.1, -0.6);
   } // tiny arms
+  if (mad) {
+    const white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 });
+    for (const s of [-1, 1]) {
+      // eyes glaring forward under slanted brows, and a row of teeth
+      add(new THREE.SphereGeometry(0.017, 12, 8), white, 0.193, 0.348, s * 0.024);
+      add(new THREE.SphereGeometry(0.008, 8, 8), dark, 0.209, 0.346, s * 0.021);
+      add(new THREE.BoxGeometry(0.02, 0.012, 0.045), dark, 0.2, 0.368, s * 0.024).rotation.x =
+        s * -0.5;
+    }
+    for (let i = -2; i <= 2; i++)
+      add(new THREE.ConeGeometry(0.007, 0.022, 6), white, 0.19, 0.288, i * 0.016).rotation.z =
+        Math.PI;
+    grp.scale.setScalar(k);
+  }
   G.dinoMesh = grp;
   levelGroup.add(grp);
   G.dino = <DinoBody>new CANNON.Body({
-    mass: 0.17,
+    mass: mad ? 0 : 0.17, // in net it doesn't budge
     material: M.plastic,
     angularDamping: 0.15,
     linearDamping: 0.05,
   });
   const sh = (s: CANNON.Shape, x: number, y: number, z: number, q?: CANNON.Quaternion) =>
-    G.dino!.addShape(s, new CANNON.Vec3(x, y - COM, z), q);
-  sh(new CANNON.Sphere(0.1), 0, 0.2, 0);
-  sh(new CANNON.Box(new CANNON.Vec3(0.075, 0.045, 0.043)), 0.12, 0.33, 0);
-  sh(
-    new CANNON.Box(new CANNON.Vec3(0.13, 0.025, 0.03)),
-    -0.2,
-    0.08,
-    0,
-    new CANNON.Quaternion().setFromEuler(0, 0, 0.35),
-  );
-  sh(new CANNON.Box(new CANNON.Vec3(0.05, 0.07, 0.045)), 0, 0.07, 0);
+    G.dino!.addShape(s, new CANNON.Vec3(x * k, (y - COM) * k, z * k), q);
+  const box = (x: number, y: number, z: number) =>
+    new CANNON.Box(new CANNON.Vec3(x * k, y * k, z * k));
+  G.dino.mad = mad;
+  sh(new CANNON.Sphere(0.1 * k), 0, 0.2, 0);
+  sh(box(0.075, 0.045, 0.043), 0.12, 0.33, 0);
+  sh(box(0.13, 0.025, 0.03), -0.2, 0.08, 0, new CANNON.Quaternion().setFromEuler(0, 0, 0.35));
+  sh(box(0.05, 0.07, 0.045), 0, 0.07, 0);
   G.dino.home = SHOWCASE
     ? new CANNON.Vec3(DINO_SHOWCASE.x, COM + 0.002, DINO_SHOWCASE.z)
-    : new CANNON.Vec3(-L.goalW / 2 + 0.22, COM + 0.002, 0.5); // in front of the left half of the mouth
+    : mad
+      ? new CANNON.Vec3(0, COM * k + 0.002, MAD_DINO.z)
+      : new CANNON.Vec3(-L.goalW / 2 + 0.22, COM + 0.002, 0.5); // in front of the left half of the mouth
   world.addBody(G.dino);
   resetDino();
   G.dino.addEventListener('collide', (e: CollideEvent) => {
@@ -454,17 +470,29 @@ export function buildDino() {
     const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
     if (v > 0.3) {
       noise(0.05, 900, Math.min(0.6, v * 0.06), 'bandpass');
+      if (!state.hitDino) dinoStruck();
       state.hitDino = true;
     }
     markImpact();
   });
+}
+/** Between shots: the toy grows into the goalie, or shrinks back, if it's due to. */
+export function dinoTurn() {
+  if (!G.dino || G.dino.mad === dinoMad()) return;
+  world.removeBody(G.dino);
+  G.dinoMesh!.removeFromParent();
+  buildDino();
 }
 export function resetDino() {
   if (!G.dino) return;
   G.dino.position.copy(G.dino.home);
   G.dino.velocity.setZero();
   G.dino.angularVelocity.setZero();
-  G.dino.quaternion.setFromEuler(0, SHOWCASE ? DINO_SHOWCASE.yaw : 0.5, 0);
+  G.dino.quaternion.setFromEuler(
+    0,
+    G.dino.mad ? -Math.PI / 2 : SHOWCASE ? DINO_SHOWCASE.yaw : 0.5,
+    0,
+  );
   G.dino.down = false;
 }
 export const _up = new CANNON.Vec3();
@@ -475,6 +503,9 @@ export function syncProps() {
     G.spareStick.mesh.quaternion.copy(G.spareStick.body.quaternion);
   }
   if (!G.dino) return;
+  if (G.dino.mad)
+    G.dino.position.x =
+      MAD_DINO.reach * Math.sin((performance.now() / 1000 / MAD_DINO.period) * 2 * Math.PI);
   G.dinoMesh!.position.copy(G.dino.position);
   G.dinoMesh!.quaternion.copy(G.dino.quaternion);
   G.dino.quaternion.vmult(new CANNON.Vec3(0, 1, 0), _up);
