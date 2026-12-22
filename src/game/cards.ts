@@ -13,18 +13,19 @@ export const pick = <T>(a: readonly T[]): T => {
 };
 export const CARDS: Record<string, readonly string[]> = {
   miss: [
-    'WIDE',
     'MISSED',
     'OFF TARGET',
     'NOT TODAY',
     'YIKES',
     'WHIFF',
-    'SAILED IT',
     'NOPE',
     'SO CLOSE',
-    'HIGH & WIDE',
     'ROBBED BY AIR',
   ],
+  // a miss with a reason (missCue, mark.ts): the card agrees with it
+  high: ['SAILED IT', 'OVER THE BAR', 'TOO HIGH', 'UP AND OUT'],
+  wide: ['WIDE', 'PULLED IT', 'JUST WIDE OF IT'],
+  short: ['NEEDS MORE', 'RAN OUT OF GAS', 'TOO SOFT'],
   bottle: ['HYDRATED', 'WATER BREAK', 'BOTTLE FLIP', 'SPILL ON AISLE 5', 'DRINK UP'],
   // locker room: where the tape ball ended up
   can: ['TRASH TALK', 'IN THE CAN', 'GARBAGE GOAL', 'BAGGED IT', 'NOTHING BUT BAG'],
@@ -65,7 +66,6 @@ export const CARDS: Record<string, readonly string[]> = {
     'WAVED OFF',
     'NICE TRY',
     'WRONG HOLE',
-    'NOT EVEN CLOSE',
     'THE TARGET IS RIGHT THERE',
     'NO DICE',
     'RINGS: 1, YOU: 0',

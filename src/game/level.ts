@@ -22,6 +22,7 @@ import { key, scene } from './renderer';
 import { buildRink, buildSpeedClock } from './rink';
 import { onCollide, placeSpot, spot, spotMax } from './spot';
 import { buildStick } from './stick';
+import { SWEET } from './sweet';
 import { buildTargets } from './targets';
 import { floorTexture, netTexture } from './textures';
 
@@ -31,6 +32,8 @@ export type Projectile = CANNON.Body & { radius: number; restY: number; kind: 'b
 export let ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>,
   /** Wrist-shot charge arc drawn over the ring; geometry rebuilt by loop as it fills. */
   gauge: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>,
+  /** The gauge's gold band: let go inside it for a pure shot (sweet.ts). */
+  sweetBand: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>,
   L: Level,
   groundBody: CANNON.Body,
   proj: Projectile,
@@ -51,8 +54,14 @@ export interface GameState {
   shotT: number;
   shotAt: number;
   shotSpeed: number;
-  /** The power error threw this shot well off where it was aimed (a miss gets a duff card). */
+  /** Held or wound up past the gold band, and the sway threw it well off (a miss gets a duff card). */
   duffed: boolean;
+  /** Let go in the gauge's gold band. */
+  pure: boolean;
+  /** Where it reached the net, iron, target or tutor (mark.ts). */
+  mark: { x: number; y: number; z: number; clean: boolean } | null;
+  /** Hit a target too softly to break it. */
+  softTarget: boolean;
   shotType?: ShotType;
   /** Predicted goal-mouth crossing, or null if the shot is going wide. */
   predict: { x: number; y: number; z: number } | null;
@@ -96,6 +105,9 @@ export const state: GameState = {
   shotAt: 0,
   shotSpeed: 0,
   duffed: false,
+  pure: false,
+  mark: null,
+  softTarget: false,
   predict: null,
   scoreX: 0,
   scoreY: 0,
@@ -405,6 +417,28 @@ export function buildGoalAndProps() {
   gauge.renderOrder = 1;
   gauge.visible = false;
   levelGroup.add(gauge);
+  // a touch wider than the gauge and under it, so its edges still show once the fill passes over
+  sweetBand = new THREE.Mesh(
+    new THREE.RingGeometry(
+      pr * 1.52,
+      pr * 2.24,
+      16,
+      1,
+      1.5 * Math.PI - SWEET.hi * 2 * Math.PI,
+      (SWEET.hi - SWEET.lo) * 2 * Math.PI,
+    ),
+    new THREE.MeshBasicMaterial({
+      color: 0xffc400,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -5,
+      polygonOffsetUnits: -5,
+    }),
+  );
+  sweetBand.rotation.x = -Math.PI / 2;
+  sweetBand.visible = false;
+  levelGroup.add(sweetBand);
   proj.addEventListener('collide', onCollide);
   G.dino = null;
   G.bottles = [];

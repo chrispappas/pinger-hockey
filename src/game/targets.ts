@@ -6,6 +6,7 @@ import { ctx2d } from './textures';
 import { L, levelGroup, proj, state } from './level';
 import { wake } from './loop';
 import { world } from './physics';
+import { markShot } from './mark';
 import { markImpact } from './spot';
 
 // the garage wall's extent, for the face clamp in tick (null off the driveway)
@@ -170,10 +171,12 @@ world.addEventListener('postStep', () => {
     if (prev < front || p.z >= front) continue; // didn't reach its face
     if ((p.x - q.x) ** 2 + (p.y - q.y) ** 2 > (t.r + r * 0.5) ** 2) continue;
     const speed = -v.z;
+    markShot(p, !state.impactAt);
     if (!state.hitTargets && speed >= (TARGET_BREAK[L.id as keyof typeof TARGET_BREAK] || 12)) {
       popTarget(t);
       v.scale(0.85, v); // punching through foam costs a little
     } else {
+      if (!state.hitTargets) state.softTarget = true;
       p.z = front;
       v.z = speed * 0.3; // foam: a dead bounce
       v.x *= 0.7;

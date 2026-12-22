@@ -592,8 +592,12 @@ body.ad #hint {
   color: #ffd400;
   margin-left: 4px;
 }
-#shot-tag.big b {
-  color: #ff4a2a;
+#shot-tag.pure {
+  background: #ffd400;
+}
+#shot-tag.pure b,
+#shot-tag.pure span {
+  color: #111;
 }
 body.ad #shot-tag {
   display: none;

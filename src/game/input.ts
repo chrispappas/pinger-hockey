@@ -10,6 +10,7 @@ import { setViewYaw } from './spot';
 import { camera, renderer, stage } from './renderer';
 import { FOLLOW, OVER, SAUCER, shoot } from './shot';
 import { HS, finger, releaseFlex } from './stick';
+import { SWEET, inSweet, swayAt } from './sweet';
 import { drawBounds } from './tune';
 
 // ---------- Input: gesture tracking ----------
@@ -102,15 +103,25 @@ export const charge = {
   snap: false,
   start: 0,
   level: 0,
+  /** The aim's sway (swayAt) when the flick began. */
+  sway: 0,
   at: { x: 0, y: 0, t: 0 },
 };
 // slappers: the gauge shows the wind-up (down-stroke depth), latched once the stroke turns upward
-export const windup = { level: 0, top: 0, done: false };
+// (`fullAt`: when it filled, `sway`: the aim's sway as the stroke turned)
+export const windup = { level: 0, top: 0, done: false, fullAt: 0, sway: 0 };
 export const WINDUP_FULL = 0.198; // down-stroke, as a fraction of screen height, for a full wind-up
 export const chargeNow = () =>
   charge.on ? Math.min(1, (performance.now() - charge.start) / chargeMs()) : charge.level;
+/** The aim's sway now, or as it was when the flick or the forward swing began. */
+export const swayNow = () => {
+  const t = performance.now();
+  if (charge.wrist)
+    return charge.on ? swayAt(chargeNow(), t - charge.start - chargeMs()) : charge.sway;
+  return windup.done ? windup.sway : swayAt(windup.level, windup.fullAt && t - windup.fullAt);
+};
 export function beginCharge(p: Pt, start = performance.now()) {
-  Object.assign(charge, { on: true, wrist: true, snap: false, start, level: 0, at: p });
+  Object.assign(charge, { on: true, wrist: true, snap: false, start, level: 0, sway: 0, at: p });
 }
 
 /** Look-around: drags starting in the top `band` of the screen orbit the view; a full-width drag
@@ -133,14 +144,18 @@ export function sample(e: PointerSample) {
     if (!charge.wrist && !windup.done) {
       windup.top = Math.min(windup.top, p.y);
       const lv = Math.min(1, (p.y - windup.top) / (innerHeight * WINDUP_FULL));
-      if (lv > windup.level) windup.level = lv;
-      else if (
+      if (lv > windup.level) {
+        windup.level = lv;
+        if (lv >= 1) windup.fullAt = performance.now();
+      } else if (
         windup.level > 0.1 &&
         q &&
         p.y < q.y &&
         (windup.level - lv) * WINDUP_FULL * innerHeight > 24
-      )
+      ) {
+        windup.sway = swayNow();
         windup.done = true;
+      }
     }
     if (charge.on && Math.hypot(p.x - charge.at.x, p.y - charge.at.y) > moveTol) {
       const back = p.y - charge.at.y;
@@ -150,9 +165,10 @@ export function sample(e: PointerSample) {
       } else if (back > Math.abs(p.x - charge.at.x)) {
         // pulled well back off the puck: a slapper. The hold doesn't count; the pull distance will
         Object.assign(charge, { on: false, wrist: false, pull: true, level: 0 });
-        Object.assign(windup, { level: 0, top: charge.at.y, done: false });
+        Object.assign(windup, { level: 0, top: charge.at.y, done: false, fullAt: 0 });
         G.trailColor = '#ffd400';
       } else {
+        charge.sway = swayNow();
         charge.level = chargeNow();
         charge.on = false;
       }
@@ -181,7 +197,7 @@ cvs.addEventListener('pointerdown', (e) => {
   pullMargin = mouse ? PULL_MARGIN.mouse : PULL_MARGIN.touch;
   charge.wrist = charge.on = charge.pull = false;
   charge.level = 0;
-  Object.assign(windup, { level: 0, top: e.clientY, done: false });
+  Object.assign(windup, { level: 0, top: e.clientY, done: false, fullAt: 0 });
   const ps = puckScreen();
   if (Math.hypot(e.clientX - ps.x, e.clientY - ps.y) < ps.r)
     beginCharge({ x: e.clientX, y: e.clientY, t: e.timeStamp });
@@ -239,7 +255,10 @@ export function finish() {
   clearTimeout(holdTimer);
   if (G.activeId === null) return;
   G.activeId = null;
-  if (charge.on) charge.level = chargeNow();
+  if (charge.on) {
+    charge.sway = swayNow();
+    charge.level = chargeNow();
+  }
   charge.on = false;
   const g = readGesture(false);
   charge.wrist = charge.pull = false;
@@ -276,6 +295,10 @@ export interface Gesture {
   stem?: Pt;
   /** Slapper wind-up, or wrister hold, 0..1. */
   charge: number;
+  /** Let go in the gauge's gold band (SWEET). */
+  pure: boolean;
+  /** How far the aim had swayed, -1..1 (swayAt). */
+  sway: number;
 }
 /** The saucer's J. After the hold the finger slides out sideways, to the right on screen for a righty
  *  (mirrored for a lefty), rolling the puck onto the heel, then hooks back and drives forward. `out`:
@@ -326,6 +349,8 @@ export function readGesture(live: boolean) {
       pull: false,
       snap: charge.snap,
       charge: charge.level,
+      pure: j.stem < 0 && inSweet(charge.level),
+      sway: charge.sway,
     };
   }
   const ps = puckScreen(),
@@ -410,6 +435,8 @@ export function readGesture(live: boolean) {
     pull: charge.pull,
     snap: false,
     charge: wound,
+    pure: slap && inSweet(wound),
+    sway: slap ? swayNow() : 0,
   };
 }
 /** Sideways bow of the stroke from sample `lo` to release, relative to its chord (curve). */
@@ -431,6 +458,30 @@ export function bowOf(lo: number) {
 
 export const ray = new THREE.Raycaster(),
   goalPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+/** Past the gold band: a needle over the puck, swinging the way the aim is swaying. */
+export const NEEDLE = { from: 78, to: 132, swing: 0.7 };
+function drawNeedle(x: number, y: number) {
+  if (G.activeId === null || saucerArmed()) return;
+  const lv = charge.wrist ? chargeNow() : windup.level;
+  if (L.throw || lv <= SWEET.hi) return;
+  const a = swayNow() * NEEDLE.swing,
+    at = (d: number, b = a) => [x + Math.sin(b) * d, y - Math.cos(b) * d] as const;
+  tg.lineCap = 'round';
+  for (const [w, color] of [
+    [9, '#000a'],
+    [5, '#ff4a2a'],
+  ] as const) {
+    tg.lineWidth = w;
+    tg.strokeStyle = color;
+    tg.beginPath();
+    tg.moveTo(...at(NEEDLE.from));
+    tg.lineTo(...at(NEEDLE.to));
+    // straight on: a tick to line it up with
+    tg.moveTo(...at(NEEDLE.to + 10, 0));
+    tg.lineTo(...at(NEEDLE.to + 16, 0));
+    tg.stroke();
+  }
+}
 export function drawTrail() {
   const now = performance.now();
   G.trailPts = G.trailPts.filter((p) => now - p.t < 450);
@@ -438,6 +489,7 @@ export function drawTrail() {
   if (state.phase === 'ready') {
     const ps = puckScreen();
     drawBounds(tg, ps.x, ps.y, G.activeId !== null);
+    drawNeedle(ps.x, ps.y);
   }
   if (G.trailPts.length < 2) return;
   // one solid colour, older segments thinner: drawn opaque and faded as a whole by the canvas's

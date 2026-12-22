@@ -4,35 +4,51 @@ import * as CANNON from 'cannon-es';
 import { G } from './shared';
 import { drumThump, noise, sfx, warmClips } from './audio';
 import { MAT, floorAt, onMat } from './driveway';
-import { hintShot, resolve, updateStats } from './hud';
+import { flash, hintShot, resolve, updateStats } from './hud';
 import { goalPlane, ray, toScreen } from './input';
 import { L, proj, state } from './level';
 import { STEP, puckAsphalt, world } from './physics';
 import { camera } from './renderer';
 import { camHome, camTarget } from './basement';
 import { setClockSpeed, showRotatingAd } from './rink';
+import { markShot } from './mark';
 import { markImpact, spot } from './spot';
 import { BIN, CAN } from './locker';
-import { HS, stick } from './stick';
+import { HS } from './stick';
+import { SWAY } from './sweet';
 import { targets } from './targets';
 import type { Gesture } from './input';
 
 type Vec3 = { x: number; y: number; z: number };
 
 // flick follow-through past contact, as a fraction of screen height: this short or less keeps it
-// along the ice, this long or more aims at HIGH_Y × net height
+// along the ice, this long aims at HIGH_Y × net height (just under the bar)
 // (mutable: the dev tuning slider in tune.ts drags them)
 export const FOLLOW = { low: 0.22, high: 0.44 },
-  HIGH_Y = 1.1,
+  HIGH_Y = 0.96,
   // past HIGH the shot keeps rising: a mis-swipe that carries on sails over the net, up to
   // WILD_Y × net height at HIGH + OVER, where the flick fires on its own (input.ts)
   OVER = 0.12,
   WILD_Y = 3;
 // a tapped (uncharged) wrister still leaves at this fraction of the level's max speed
 export const WRIST_MIN = 0.35;
-// aim error as a fraction of the net's width: ERROR.min up to the knee of the gauge, then rising
-// linearly to ERROR.max at full power
-export const ERROR = { knee: 0.6, min: 0.01, max: 0.15, duff: 0.07 }; // duff: a miss this far off is a duff
+// a plain sweep through the puck (no hold, no wind-up) tops out at this fraction of the level's max: the
+// top speeds are for a well-timed gauge
+export const SWEEP_MAX = 0.8;
+// a sway (sweet.ts) that moved the shot this far, as a fraction of the net's width, is a duff
+export const DUFF = 0.07;
+/** Aim help, the same every time: a shot aimed up to this far outside a post or over the bar (fraction of
+ *  the net's width) goes just inside, and one further out misses by that much less. So better aim is never
+ *  worse off, and the iron is there to be hit. `rookie` on a player's first shot, easing to `base` over
+ *  `rookieShots`; a streak takes it away, down to `least` of it at `streak` straight. */
+export const ASSIST = { rookie: 0.14, base: 0.06, rookieShots: 15, streak: 10, least: 0.25 };
+export const assistNow = () =>
+  L.goalW *
+  THREE.MathUtils.lerp(ASSIST.rookie, ASSIST.base, Math.min(1, state.shots / ASSIST.rookieShots)) *
+  Math.max(ASSIST.least, 1 - state.streak / ASSIST.streak);
+/** `v` (distance out from the net's middle, or up) after the help: `edge` is the last clean spot inside. */
+export const assisted = (v: number, edge: number, help: number) =>
+  v <= edge ? v : Math.max(edge, v - help);
 // a pull-back slapper's speed: this fraction of max with no wind-up, up to 1.35× at a full one
 export const PULL_MIN = 0.33;
 // saucer, the J (saucerJ, input.ts): a wrister held at least `hold` of the gauge, slid `out` × screen
@@ -97,15 +113,17 @@ export function shoot(g: Gesture) {
   // off the slick shooting mat the puck leaves the blade quicker than off grippy asphalt
   const slick = !isBall && onMat(proj.position) ? MAT.speed : 1,
     top = L.maxSpeed * slick;
+  // a pure shot gets a full gauge's speed
+  const power = g.pure ? 1 : g.charge;
   let speed = g.wrist
-    ? top * (WRIST_MIN + (1 - WRIST_MIN) * g.charge)
+    ? top * (WRIST_MIN + (1 - WRIST_MIN) * power)
     : THREE.MathUtils.clamp(
         (g.pxs / innerHeight) * 4.5 * (L.speedScale ?? 1) * slick,
         top * 0.45,
-        top,
+        top * (g.slap ? 1 : SWEEP_MAX),
       );
-  if (g.pull) speed = top * (PULL_MIN + (1.35 - PULL_MIN) * g.charge);
-  else if (g.slap) speed = Math.min(top * 1.35, speed * (1.2 + 0.4 * g.charge) + 2);
+  if (g.pull) speed = top * (PULL_MIN + (1.35 - PULL_MIN) * power);
+  else if (g.slap) speed = Math.min(top * 1.35, speed * (1.2 + 0.4 * power) + 2);
   // human limits, not superheroes: the NHL's hardest slapper is ~108 mph and its best wristers
   // ~90. Speed is as swiped up to a knee (80 mph slap, 70 wrist), then tapers toward a hard ceiling
   // (110 / 90 mph) that only a perfect full-power shot on the rink gets near
@@ -114,15 +132,16 @@ export function shoot(g: Gesture) {
   if (speed > knee) speed = knee + (cap - knee) * Math.tanh((speed - knee) / (cap - knee));
   if (L.throw) return lob(g);
   if (g.saucer) return saucer(g);
-  // aim: left/right is the stroke's direction, extended from the contact point up to the net's
-  // mid-height on screen and projected onto the goal plane. Height is how far the finger carried on
+  // aim: left/right is the stroke's direction, extended from the puck (wherever on it the
+  // finger was, and wherever the camera had got to) up to the net's mid-height on screen and projected onto the goal plane. Height is how far the finger carried on
   // past contact: a short flick stays low, a long follow-through lifts it
   const unturn = straightOnCamera(),
     c = g.contact,
+    o = toScreen(proj.position.x, proj.position.y, proj.position.z),
     mid = toScreen(0, L.goalH / 2, 0).y,
     rise = Math.max(1, c.y - g.release.y),
-    k = Math.max(0, c.y - mid) / rise,
-    ax = c.x + (g.release.x - c.x) * k;
+    k = Math.max(0, o.y - mid) / rise,
+    ax = o.x + (g.release.x - c.x) * k;
   ray.setFromCamera(
     new THREE.Vector2((ax / innerWidth) * 2 - 1, -(mid / innerHeight) * 2 + 1),
     camera,
@@ -138,71 +157,34 @@ export function shoot(g: Gesture) {
         HIGH_Y *
         THREE.MathUtils.clamp((follow - FOLLOW.low) / (FOLLOW.high - FOLLOW.low || 1e-3), 0, 1);
   hit.x = THREE.MathUtils.clamp(hit.x, -L.goalW * 2, L.goalW * 2);
-  // harder shots wander: up to ERROR.knee of the gauge they land within ERROR.min of the net's
-  // width of the aim, rising to ERROR.max at full power. Power is the gauge (hold or wind-up), or for
-  // a plain swipe its speed against the level's max
-  const power = g.wrist || g.pull || g.slap ? g.charge : Math.min(1, speed / L.maxSpeed),
-    dev =
-      power <= ERROR.knee
-        ? ERROR.min
-        : ERROR.min + ((ERROR.max - ERROR.min) * (power - ERROR.knee)) / (1 - ERROR.knee),
-    err = dev * L.goalW;
-  // lofting: aimed heights are pulled toward the middle of the net (a bell curve around ~half height),
-  // so lifted shots rarely die low or sail way over; deliberate ground shots (aimed very low) stay low
-  const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5; // ~normal, -1..1
-  const Hn = L.goalH;
-  // trust the finger. Ending just OUTSIDE the frame (over a top corner, wide of a post) snaps safely
-  // inside: a goal. Ending ON the frame or inside it flies true, so aiming at the iron still rings it.
-  const pipe = L.net === 'nhl' ? 0.03 : L.net === 'street' ? 0.019 : 0.03,
-    hw = L.goalW / 2,
-    snap = 0.3 * Hn,
-    safe = 0.09;
-  const onNet = Math.abs(hit.x) < hw + snap && hit.y < Hn + snap;
-  if (onNet) {
-    // iron is a target too: ending within a band of a post or the crossbar aims dead at the pipe
-    const band = 0.1,
-      ix = hw + pipe,
-      iy = Hn + pipe,
-      ax = Math.abs(hit.x);
-    const onPost = Math.abs(ax - ix) < band && hit.y < iy + band,
-      onBar = Math.abs(hit.y - iy) < band && ax < ix + band;
-    const outX = ax > ix + band,
-      outY = hit.y > iy + band;
-    if (onPost || onBar) {
-      // catch the inside half of the pipe more often than not so it rings in: aimed so posts go in ~60%, crossbar ~70% (bar down!)
-      if (onPost && (!onBar || Math.abs(ax - ix) < Math.abs(hit.y - iy)))
-        hit.x = Math.sign(hit.x) * (Math.random() < 0.75 ? hw + pipe * 0.45 : ix + pipe * 0.8);
-      else hit.y = Math.random() < 0.8 ? Hn + 0.004 : iy + pipe * 0.8;
-    } else {
-      if (outX) hit.x = Math.sign(hit.x) * (hw - safe);
-      if (outY) hit.y = Hn - safe;
-      else if (hit.y > 0.06 * Hn) hit.y = Math.max(hit.y, 0.15 * Hn);
-    }
-    if (onPost || onBar) {
-      hit.x += gauss() * 0.006;
-      hit.y += gauss() * 0.006;
-    }
+  const p = proj.position;
+  // the viewer may have orbited round the puck: turn the aim round it by the same angle, then follow it
+  // on to the goal line (unless it's turned so far that it runs along it)
+  const ahead = turned(hit.x - p.x, hit.z - p.z),
+    k2 = ahead.z < 0 ? p.z / -ahead.z : Infinity,
+    onLine = k2 < 3;
+  hit.x = p.x + ahead.x * (onLine ? k2 : 1);
+  hit.z = p.z + ahead.z * (onLine ? k2 : 1);
+  const ry = isBall ? proj.radius : 0.0125;
+  if (onLine) {
+    const help = assistNow();
+    hit.x = Math.sign(hit.x) * assisted(Math.abs(hit.x), L.goalW / 2 - proj.radius - 0.01, help);
+    hit.y = assisted(hit.y, L.goalH - ry - 0.01, help);
   }
-  const ex = gauss() * err,
-    ey = gauss() * err * 0.7;
-  hit.x += ex;
-  hit.y += ey;
-  state.duffed = Math.hypot(ex, ey) > ERROR.duff * L.goalW;
+  // held past the gold band: the shot goes the way the needle was pointing. After the help, which is for
+  // aim, not for timing
+  const off = g.sway * SWAY.reach * L.goalW;
+  hit.x += off;
+  state.duffed = Math.abs(off) > DUFF * L.goalW;
+  state.pure = g.pure;
   hit.y = Math.max(proj.restY, hit.y);
-  const p = proj.position,
-    d0 = Math.hypot(hit.x - p.x, hit.z - p.z),
+  const d0 = Math.hypot(hit.x - p.x, hit.z - p.z),
     tt = d0 / speed;
   // spin: curved swipe -> sidespin. Ball bends (Magnus), puck just stays flat & stable.
-  // the blade's curve: cups the shot (a touch more lift) and, for the ball, adds a slight natural hook;
-  // the puck comes off the curve spinning one way for righties, the other for lefties
-  const curved = stick && !stick.shaftPivot,
-    hook = curved && isBall && !onNet ? 0.05 * HS() : 0;
-  if (curved && !onNet) hit.y += 0.03 * L.goalH;
-  const wyF = THREE.MathUtils.clamp(g.bow * 420, -90, 90),
-    wy = THREE.MathUtils.clamp((g.bow + hook) * 420, -90, 90);
-  // pre-compensate the finger's Magnus bend (not the blade's hook) so the ball finishes where the finger did
+  const wy = THREE.MathUtils.clamp(g.bow * 420, -90, 90);
+  // pre-compensate the Magnus bend so the ball finishes where the finger did
   const bend = isBall
-    ? 0.5 * ((MAGNUS.ball * Math.abs(wyF) * speed) / proj.mass) * tt * tt * Math.sign(-wyF)
+    ? 0.5 * ((MAGNUS.ball * Math.abs(wy) * speed) / proj.mass) * tt * tt * Math.sign(-wy)
     : 0;
   const tx = hit.x - bend,
     dx = tx - p.x,
@@ -211,7 +193,6 @@ export function shoot(g: Gesture) {
   let vy = (hit.y - p.y + 0.5 * 9.81 * tt * tt) / tt;
   vy = Math.min(vy, speed * 0.7);
   proj.velocity.set((dx / d) * speed, vy, (dz / d) * speed);
-  turnByView(proj.velocity);
   if (isBall) proj.angularVelocity.set(0, wy, 0);
   else {
     // pucks always leave the blade spinning; harder shots spin faster and wobble less
@@ -228,6 +209,10 @@ export function shoot(g: Gesture) {
   state.predict = predictShot();
   state.shotType = g.slap ? 'slap' : Math.abs(g.bow) > 0.15 ? 'curve' : 'wrist';
   sfx.shot(proj.kind, speed, g.slap);
+  if (g.pure) {
+    sfx.pure();
+    flash();
+  }
   state.phase = 'flying';
   state.shotT = 0;
   state.shotAt = performance.now();
@@ -256,11 +241,14 @@ export function straightOnCamera() {
 }
 /** Turn a velocity round the vertical by the view's orbit. */
 export function turnByView(v: CANNON.Vec3) {
+  const t = turned(v.x, v.z);
+  v.x = t.x;
+  v.z = t.z;
+}
+function turned(x: number, z: number) {
   const c = Math.cos(G.viewYaw),
-    s = Math.sin(G.viewYaw),
-    x = v.x;
-  v.x = x * c + v.z * s;
-  v.z = -x * s + v.z * c;
+    s = Math.sin(G.viewYaw);
+  return { x: x * c + z * s, z: -x * s + z * c };
 }
 /** A saucer: aimed along the push with its heel-side lean taken off, lofted over the clutter on an
  *  arc whose apex grows with the push's length, landing low in the net. Slow, flat and spinning. */
@@ -274,7 +262,8 @@ export function saucer(g: Gesture) {
   const lean = Math.atan2(g.release.x - s0.x, Math.max(1, s0.y - g.release.y));
   const unturn = straightOnCamera(),
     mid = toScreen(0, L.goalH / 2, 0).y,
-    ax = c.x + Math.tan(lean) * Math.max(1, c.y - mid);
+    o = toScreen(p.x, p.y, p.z),
+    ax = o.x + Math.tan(lean) * Math.max(1, o.y - mid);
   ray.setFromCamera(
     new THREE.Vector2((ax / innerWidth) * 2 - 1, -(mid / innerHeight) * 2 + 1),
     camera,
@@ -282,12 +271,8 @@ export function saucer(g: Gesture) {
   const hit = new THREE.Vector3();
   if (!ray.ray.intersectPlane(goalPlane, hit)) hit.set(0, 0, 0);
   unturn();
-  hit.x = THREE.MathUtils.clamp(
-    hit.x + (Math.random() - 0.5) * 2 * ERROR.min * L.goalW,
-    -L.goalW * 2,
-    L.goalW * 2,
-  );
-  state.duffed = false;
+  hit.x = THREE.MathUtils.clamp(hit.x, -L.goalW * 2, L.goalW * 2);
+  state.duffed = state.pure = false;
   // the arc: its apex from the release point (how far up the screen past the puck you let go, on
   // the shot guides' scale), where it lands from the gauge (a fraction of the way to the goal line).
   // Too little charge drops it short to slide in; too much carries it over
@@ -352,7 +337,7 @@ export function lob(g: Gesture) {
     vy = speed * Math.sin(angle);
   proj.velocity.set(Math.sin(yaw) * vh, vy, Math.cos(yaw) * vh);
   proj.angularVelocity.set((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, 0);
-  state.duffed = false;
+  state.duffed = state.pure = false;
   state.scoredIn = null;
   state.shotSpeed = speed;
   state.predict = null;
@@ -436,6 +421,7 @@ world.addEventListener('postStep', () => {
         const sp = v.length();
         if (sp > 0) v.scale((pre * 0.1) / sp, v); // board eats ~90%
         state.hitTutor = true;
+        markShot({ x, y, z: zc }, !state.impactAt);
         markImpact();
         const vol = Math.min(1, 0.25 + pre * 0.03);
         if (edge) noise(0.05, 2600, vol * 0.5, 'bandpass');
@@ -462,6 +448,11 @@ world.addEventListener('postStep', () => {
 // through the mesh on hard shots); the mesh soaks up nearly all the energy.
 export const netState = { in: false, z: 0, e: 0.2, k: 0.85 };
 export let outPrev: Vec3 | null = null; // last step's position, for the outside-of-the-net sweep
+/** The puck was picked up and set down again: forget where it was. No physics runs between shots, so a
+ *  last shot that ended behind the net would have the next one's first step pinned back there. */
+export function resetSweep() {
+  outPrev = tutPrev = null;
+}
 world.addEventListener('postStep', () => {
   if (!proj || state.phase === 'ready' || L.throw) return void (outPrev = null);
   const p = proj.position,

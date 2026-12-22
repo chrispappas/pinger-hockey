@@ -373,6 +373,12 @@ export const sfx = {
       noise(0.12, 220, 0.9);
     }
   },
+  // a pure shot: a sharp, dry crack over the shot's own sound
+  pure() {
+    noise(0.035, 4200, 0.9, 'highpass');
+    noise(0.09, 1500, 0.7, 'bandpass');
+    drumThump(0.35);
+  },
   surface(kind: 'ball' | 'puck', floor: Floor, v: number) {
     if (v < 0.4) return;
     noise(

@@ -51,6 +51,7 @@ export const _t = new THREE.Vector3(),
   _s = new THREE.Vector3(),
   _cd = new THREE.Vector3();
 export function updateTrail() {
+  trMesh.material.uniforms.c.value.set(state.pure ? 0xffd400 : 0xffffff);
   const now = performance.now();
   G.trPts = G.trPts.filter((q) => now - q.t < 1500);
   const pos = trGeo.attributes.position.array,

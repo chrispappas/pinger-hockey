@@ -4,6 +4,7 @@ import { CARDS, pick, softPost } from './cards';
 import { S, saveStats } from '../store';
 import { horn, missReaction, playClip, whistleAt } from './audio';
 import { L, proj, state } from './level';
+import { missCue } from './mark';
 import { moveSpot, resetProj } from './spot';
 
 // ---------- Shot tag ----------
@@ -15,18 +16,25 @@ export function shotName(g: {
   slap: boolean;
   charge: number;
   saucer?: boolean;
+  pure: boolean;
 }) {
   if (L.throw) return g.charge < 0.35 ? 'SOFT TOSS' : g.charge < 0.85 ? 'TOSS' : 'FASTBALL';
   if (g.saucer) return 'SAUCER';
   if (!g.slap) return g.snap ? 'SNAP SHOT' : 'WRIST SHOT';
-  if (g.charge <= 0.8) return 'SLAP SHOT';
-  if (g.charge <= 0.9) return 'CLAPPER';
-  return ROCKETS[Math.floor(Math.random() * ROCKETS.length)];
+  if (g.pure) return ROCKETS[Math.floor(Math.random() * ROCKETS.length)];
+  return g.charge <= 0.8 ? 'SLAP SHOT' : 'CLAPPER';
 }
 let tagEl: HTMLDivElement | null = null,
   tagT: ReturnType<typeof setTimeout> | undefined;
 export function showShotTag(
-  g: { wrist: boolean; snap: boolean; slap: boolean; charge: number; saucer?: boolean },
+  g: {
+    wrist: boolean;
+    snap: boolean;
+    slap: boolean;
+    charge: number;
+    saucer?: boolean;
+    pure: boolean;
+  },
   x: number,
   y: number,
 ) {
@@ -35,9 +43,8 @@ export function showShotTag(
     tagEl.id = 'shot-tag';
     document.body.appendChild(tagEl);
   }
-  const big = g.slap && g.charge > 0.9;
-  tagEl.innerHTML = `<b>${shotName(g)}</b> <span>${Math.round(g.charge * 100)}%</span>`;
-  tagEl.className = big ? 'big' : '';
+  tagEl.innerHTML = `<b>${g.pure ? 'PURE ' : ''}${shotName(g)}</b> <span>${Math.round(g.charge * 100)}%</span>`;
+  tagEl.className = g.pure ? 'pure' : '';
   tagEl.style.left = `${x}px`;
   tagEl.style.top = `${Math.min(y, innerHeight - 70)}px`;
   tagEl.classList.remove('on');
@@ -133,9 +140,10 @@ export function resolve() {
                     : state.streak >= 3
                       ? pick(CARDS.fire)
                       : pick(CARDS.goal),
-      `${L.who} · ${state.streak} straight`,
+      `${state.pure ? 'Pure' : L.who} · ${state.streak} straight`,
     );
   } else {
+    const cue = missCue();
     state.streak = 0;
     if (L.id === 'driveway' && !state.hitTutor && !state.netInside) setTimeout(missReaction, 350);
     showCard(
@@ -159,20 +167,28 @@ export function resolve() {
                     ? pick(CARDS.tutor)
                     : state.duffed
                       ? pick(CARDS.duff)
-                      : pick(MISS),
+                      : pick(
+                          cue?.way === 'high'
+                            ? CARDS.high
+                            : cue?.way === 'side'
+                              ? CARDS.wide
+                              : cue?.way === 'short' || cue?.way === 'soft'
+                                ? CARDS.short
+                                : MISS,
+                        ),
       state.hitPost
-        ? 'Off the iron'
+        ? cue
+          ? `Off the iron · ${cue.text}`
+          : 'Off the iron'
         : state.noTarget
-          ? 'Bust a target to score'
+          ? (cue?.text ?? 'Bust a target to score')
           : state.hitTv
             ? 'Right off the TV'
             : state.dinoDown
               ? 'T-Rex knocked out'
               : state.hitTutor
                 ? 'The tutor says no'
-                : state.duffed
-                  ? 'All power, no aim'
-                  : L.who,
+                : (cue?.text ?? L.who),
     );
   }
   updateStats();
