@@ -21,7 +21,8 @@ All rights reserved (see LICENSE): never add open-source licence text.
   and `?ad` auto-play. The simulation is split into sibling modules, all strict TypeScript:
   `renderer`, `physics` (`STEP`, broadphase), `textures`, `audio`, `nets`, `level` (scene build),
   `stick`, `props` (tutor, dino), `driveway`, `basement`, `rink`, `targets`, `spot`, `input`
-  (gestures), `shot` (flight, Magnus, net containment, `PUCK_MU`), `trail`, `hud` (result card,
+  (gestures), `sweet` (gauge's gold band, over-hold sway), `mark` (last shot's ring, ghost and miss
+  cue), `shot` (flight, Magnus, net containment, `PUCK_MU`), `trail`, `hud` (result card,
   hint), `loop`. Every top-level declaration is exported; import what you use from its module.
   `let`s assigned from more than one module live on `G` in `shared.ts` (importers can't reassign
   an ES binding) — put new cross-module mutable state there, typed on `Shared`. Physics bodies the
@@ -50,6 +51,8 @@ options from `router.ts` (`net`, `tutor`, `dino`, `props`, `mat`, `targets`, `si
   run slow. Small steps keep a ~34 m/s puck from tunnelling through posts.
 - Shots run at real time everywhere: no slow-mo. Shot speed is realistic up to ~70–80 mph then
   tapers to hard ceilings (~90 wrist/curve, ~110 slapper). Check `?perf` after physics changes.
+- Where a shot goes has no randomness: the same swipe always gives the same shot. Aim help (`ASSIST`)
+  must stay monotonic, so a better aim never does worse, and a miss's cause must be visible (needle, cue).
 - Units are metres / seconds; rink goal line is at z = 0.
 
 ## Conventions

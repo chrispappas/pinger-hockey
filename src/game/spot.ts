@@ -1,5 +1,6 @@
 // Shooting spot around the goal mouth.
 import * as THREE from 'three';
+import { clearMark, markShot, showGhost } from './mark';
 import { S } from '../store';
 import { G, type CollideEvent } from './shared';
 import { drumThump, dullPing, neighbourhood, noise, ping, sfx } from './audio';
@@ -22,7 +23,7 @@ import { wake } from './loop';
 import { RINK_KEEP } from './physics';
 import { camera } from './renderer';
 import { RINK, resetClock } from './rink';
-import { netState, puck, tutorKill } from './shot';
+import { netState, resetSweep, puck, tutorKill } from './shot';
 import { stickRest } from './stick';
 import { restockTargets } from './targets';
 
@@ -85,6 +86,7 @@ export function placeSpot() {
   G.viewYaw = 0; // a new spot starts from the straight-on view again (the bins in sight)
   camera.position.copy(viewHome());
   resetProj();
+  clearMark();
   stickRest(true);
   const deg = Math.round((spot.a * 180) / Math.PI);
   S.spot.value = { deg, r: spot.r };
@@ -247,12 +249,14 @@ export function frameCamera() {
 }
 export function resetProj() {
   wake();
+  showGhost();
   restockTargets();
   proj.velocity.setZero();
   proj.angularVelocity.setZero();
   proj.quaternion.set(0, 0, 0, 1);
   Object.assign(puck, { spin: 0, yaw: 0, wobble: 0, phase: 0 });
   netState.in = false;
+  resetSweep();
   netState.z = proj.position.z;
   // the locker room's tape ball is held up in front of you; everywhere else it sits on the floor
   proj.position.set(spot.x, L.throw ? HOLD_Y : floorAt(spot) + proj.restY + 0.001, spot.z);
@@ -279,6 +283,8 @@ export function resetProj() {
     hitPost: false,
     crossed: false,
     lastNet: 0,
+    mark: null,
+    softTarget: false,
   });
 }
 
@@ -295,7 +301,9 @@ export const markImpact = () => {
 export function onCollide(e: CollideEvent) {
   const other = e.body,
     v = Math.abs(e.contact.getImpactVelocityAlongNormal());
+  const clean = !state.impactAt;
   if (other !== groundBody) markImpact();
+  if (other.isFrame || other.isTutor) markShot(proj.position, clean);
   if (proj.kind === 'puck' && (other.isFrame || other.isNet)) {
     puck.wobble = Math.min(0.5, puck.wobble + v * 0.04);
     puck.spin *= -0.6 + Math.random() * 0.4;

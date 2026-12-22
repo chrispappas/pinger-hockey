@@ -8,7 +8,7 @@ import { MAT, clampToGarage, floorAt, onMat } from './driveway';
 import { AD } from './engine';
 import { resolve } from './hud';
 import { charge, chargeNow, drawTrail, puckScreen, saucerArmed, toScreen, windup } from './input';
-import { L, gauge, proj, projMesh, ring, state } from './level';
+import { L, gauge, proj, projMesh, ring, state, sweetBand } from './level';
 import { ROLL, STEP, world } from './physics';
 import { camera, renderer, scene } from './renderer';
 import { orbit, shotSettled, spot, viewHome } from './spot';
@@ -27,6 +27,8 @@ import {
   updateStick,
 } from './stick';
 import { bits, updateBits } from './targets';
+import { inSweet } from './sweet';
+import { updateMark } from './mark';
 import { updateTrail } from './trail';
 
 // ---------- Loop ----------
@@ -219,6 +221,7 @@ export function tick() {
   }
   drawTrail();
   updateTrail();
+  updateMark();
   updateBits(dt);
   syncProps();
   syncBottles();
@@ -309,7 +312,8 @@ export const GAUGE_SHAKE = 0.9,
 const _cold = new THREE.Color(0x1e78ff),
   _hot = new THREE.Color(0xff2020),
   _max = new THREE.Color(0xff0a00),
-  _saucer = new THREE.Color(0x22dd66);
+  _saucer = new THREE.Color(0x22dd66),
+  _sweet = new THREE.Color(0xffd400);
 // the saucer cue: the gauge turns green and this label floats over the puck while one is armed
 let sauceEl: HTMLDivElement | null = null,
   // ...and while a wrister is held, a faint arrow shows which way to slide out for one
@@ -334,6 +338,10 @@ export function updateGauge() {
   }
   ring.scale.setScalar(sc);
   gauge.scale.setScalar(sc);
+  sweetBand.scale.setScalar(sc);
+  sweetBand.visible = gauge.visible && !L.throw;
+  sweetBand.position.copy(ring.position);
+  sweetBand.position.y += 0.001;
   if (!gauge.visible) {
     sauceEl?.classList.remove('on');
     heelEl?.classList.remove('on');
@@ -350,8 +358,12 @@ export function updateGauge() {
   }
   gauge.material.color.copy(_cold).lerp(_hot, Math.min(1, lv / GAUGE_SHAKE));
   if (lv >= 1) gauge.material.color.copy(_max);
+  if (inSweet(lv)) gauge.material.color.copy(_sweet);
   const armed = G.activeId !== null && saucerArmed();
-  if (armed) gauge.material.color.copy(_saucer);
+  if (armed) {
+    gauge.material.color.copy(_saucer);
+    sweetBand.visible = false; // a saucer's gauge is its distance
+  }
   if (armed || sauceEl) {
     if (!sauceEl) {
       sauceEl = document.createElement('div');

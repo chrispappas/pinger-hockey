@@ -619,8 +619,7 @@ function HelpOverlay() {
           <dl>
             <dt>Wrist shot</dt>
             <dd>
-              Touch the puck and hold. The ring fills blue to red: the fuller, the harder. Then
-              flick forward.
+              Touch the puck and hold. The ring fills: the fuller, the harder. Then flick forward.
             </dd>
             <dt>Snap shot</dt>
             <dd>Hold, pull back a little, then flick.</dd>
@@ -644,7 +643,10 @@ function HelpOverlay() {
               net, and at the red line it shoots by itself.
             </dd>
             <dt>Power</dt>
-            <dd>Over 60% power, shots start to stray from where you aimed.</dd>
+            <dd>
+              Let go in the ring's gold band for a pure shot: full speed, dead straight. Past it
+              your aim starts to sway, and the shot goes where the needle points.
+            </dd>
             <dt>Shot guides</dt>
             <dd>
               The arcs show LOW and HIGH. Drag the handles on the right to suit your swipe. Turn
