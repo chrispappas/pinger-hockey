@@ -1,14 +1,20 @@
+import { canBuzz } from '../game/punch';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { LEVELS, LOCKER_MINI } from '../game/levels';
 import { puckScreen } from '../game/input';
 import { newSpot, rebuildStick, SCENE_SKIN, stickIcon } from '../game/engine';
 import { install, installable } from '../install';
+import { AD } from '../game/engine';
+import { startRun } from '../game/run';
+import { PlayTab, RunBar, RunResult } from './Runs';
+import { shareText } from './share';
 import wpgLogo from '../assets/wpg-logo.svg?url';
 import {
   LOCKER_MODES,
   S,
   STICK_BALLS,
   TOSSES,
+  type Distance,
   type Hand,
   type MenuTab,
   type TossId,
@@ -26,6 +32,9 @@ import {
   hasTargetSize,
   hasTutor,
   hasBallChoice,
+  distanceIn,
+  distancesIn,
+  hasDistance,
   lockerMini,
   optionsChanged,
 } from '../router';
@@ -65,6 +74,37 @@ function Header() {
         </div>
       </div>
     </header>
+  );
+}
+
+const DISTANCE_LABEL: Record<Distance, string> = {
+  close: 'Close',
+  mid: 'Normal',
+  far: 'Far',
+  long: 'Down the ice',
+};
+/** How far out to shoot from. */
+function DistancePicker({ compact = false }: { compact?: boolean }) {
+  const id = currentScene();
+  if (!hasDistance(id)) return null;
+  return (
+    <>
+      {!compact && <p class="lbl">Distance</p>}
+      <div class="seg" role="group" aria-label="Distance">
+        {distancesIn(id).map((d) => (
+          <button
+            key={d}
+            aria-pressed={distanceIn(id) === d}
+            onClick={() => {
+              S.distance.value = d;
+              optionsChanged();
+            }}
+          >
+            {compact && d === 'long' ? 'Long' : DISTANCE_LABEL[d]}
+          </button>
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -128,6 +168,7 @@ function SceneFlyout() {
     <nav class={'flyout' + (open ? ' open' : '')} aria-label="Scene options">
       {open && (
         <div class="flyout-panel">
+          <DistancePicker compact />
           {hasNetChoice(id) && (
             <div class="seg">
               <button aria-pressed={!S.nhlOn.value} onClick={() => set(S.nhlOn, false)}>
@@ -313,6 +354,19 @@ function SettingsTab() {
           </button>
         ))}
       </div>
+      {canBuzz && (
+        <>
+          <p class="lbl">Vibration</p>
+          <div class="seg">
+            <button aria-pressed={!S.buzzOn.value} onClick={() => (S.buzzOn.value = false)}>
+              Off
+            </button>
+            <button aria-pressed={S.buzzOn.value} onClick={() => (S.buzzOn.value = true)}>
+              On
+            </button>
+          </div>
+        </>
+      )}
       <p class="lbl">Credits</p>
       <p class="cred">
         Stick model:{' '}
@@ -337,6 +391,7 @@ function SceneTab() {
   };
   return (
     <>
+      <DistancePicker />
       {hasNetChoice(id) && (
         <>
           <p class="lbl">Net</p>
@@ -440,16 +495,7 @@ async function sharePinger() {
   const text = goals
     ? `I've scored ${goals} goal${goals === 1 ? '' : 's'} in Pinger${streak > 1 ? `, ${streak} in a row` : ''}. Can you go bar down?`
     : 'Pinger: flick a puck, go bar down. Free 3D hockey shooting in your browser.';
-  try {
-    if (navigator.share) {
-      await navigator.share({ title: 'Pinger', text, url });
-      return false;
-    }
-    await navigator.clipboard.writeText(`${text} ${url}`);
-    return true;
-  } catch {
-    return false; // share sheet dismissed
-  }
+  return shareText(text, url);
 }
 function ShareButton({ compact = false }: { compact?: boolean }) {
   const [copied, setCopied] = useState(false);
@@ -553,6 +599,7 @@ function Menu() {
   }, []);
   const tabs: [MenuTab, string][] = [
     ['welcome', 'Welcome'],
+    ['play', 'Play'],
     ['settings', 'Settings'],
     ['scene', sceneName[0] + sceneName.slice(1).toLowerCase()],
   ];
@@ -575,13 +622,14 @@ function Menu() {
           {(
             [
               ['welcome', WelcomeTab],
+              ['play', PlayTab],
               ['settings', SettingsTab],
               ['scene', SceneTab],
             ] as const
           ).map(([t, Content]) => (
             <div key={t} class="pane" role="tabpanel" hidden={tab !== t} inert={tab !== t}>
               <Content />
-              {t !== 'welcome' && (
+              {t !== 'welcome' && t !== 'play' && (
                 <button class="play" onClick={closeMenu}>
                   Back to the {id}
                 </button>
@@ -622,17 +670,22 @@ function HelpOverlay() {
               Touch the puck and hold. The ring fills: the fuller, the harder. Then flick forward.
             </dd>
             <dt>Snap shot</dt>
-            <dd>Hold, pull back a little, then flick.</dd>
+            <dd>Hold, pull back a little, then flick. Loads twice as fast, but not as hard.</dd>
             <dt>Slapshot</dt>
             <dd>
               Touch the puck and pull back to wind up: the further, the harder. Then swing forward
-              through the puck.
+              through the puck. The hardest shot, with the smallest gold band.
             </dd>
             <dt>Saucer</dt>
             <dd>
               Hold, slide out sideways the way the green arrow points, then hook forward like a J.
               The ring turns green once it's on. Your forward push aims it, where you let go sets
               how high it floats, and the gauge sets how far it carries before it drops.
+            </dd>
+            <dt>Lob</dt>
+            <dd>
+              The same J out the other way, along the purple arrow: high and long, over anything.
+              Best from down the ice.
             </dd>
             <dt>Aim</dt>
             <dd>The direction of your flick aims left and right.</dd>
@@ -647,12 +700,25 @@ function HelpOverlay() {
               Let go in the ring's gold band for a pure shot: full speed, dead straight. Past it
               your aim starts to sway, and the shot goes where the needle points.
             </dd>
+            <dt>Crisp</dt>
+            <dd>A fast, straight flick is more forgiving, whichever shot you take.</dd>
+            <dt>Next shot</dt>
+            <dd>Don't wait: touch the puck again as soon as the last one is called.</dd>
             <dt>Shot guides</dt>
             <dd>
               The arcs show LOW and HIGH. Drag the handles on the right to suit your swipe. Turn
               them on in Options.
             </dd>
           </dl>
+          <button
+            class="help-lesson"
+            onClick={(e) => {
+              e.stopPropagation();
+              startRun('lesson');
+            }}
+          >
+            Practise it step by step
+          </button>
           <p class="help-close">Tap anywhere to close</p>
         </div>
         <div class="help-tag" style={{ left: `${ps.x}px`, top: `${ps.y + hole * 0.75}px` }}>
@@ -664,22 +730,39 @@ function HelpOverlay() {
 }
 
 export function App() {
-  const open = S.menu.value !== null;
+  const open = S.menu.value !== null,
+    run = S.run.value,
+    play = !open && !run;
+  // a new player's first time in the basement opens with the lesson
+  const fresh =
+    play &&
+    !AD &&
+    !S.lessonDone.value &&
+    S.stats.value.shots === 0 &&
+    currentScene() === 'basement' &&
+    location.pathname !== '/';
+  useEffect(() => {
+    if (fresh) startRun('lesson');
+  }, [fresh]);
+  useEffect(() => {
+    document.body.classList.toggle('run', !!run);
+  }, [!!run]);
   return (
     <>
-      <Header />
-      <Card />
-      {!open && S.help.value && <HelpOverlay />}
-      {!open && <SceneFlyout />}
-      {!open && <ScenePicker />}
-      {!open && (
+      {run ? !run.over && <RunBar /> : <Header />}
+      {!run?.over && <Card />}
+      {run?.over && <RunResult />}
+      {play && S.help.value && <HelpOverlay />}
+      {play && <SceneFlyout />}
+      {play && <ScenePicker />}
+      {play && (
         <button id="burger" aria-label="Menu" onClick={() => (S.menu.value = 'welcome')}>
           <span />
           <span />
           <span />
         </button>
       )}
-      {!open && <ShareButton compact />}
+      {play && <ShareButton compact />}
       {open && <Menu />}
     </>
   );

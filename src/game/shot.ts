@@ -1,7 +1,8 @@
 // Shot flight: prediction, shoot, Magnus, tutor board, net containment, puck.
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
-import { G } from './shared';
+import { S } from '../store';
+import { G, type GameBody } from './shared';
 import { drumThump, noise, sfx, warmClips } from './audio';
 import { MAT, floorAt, onMat } from './driveway';
 import { flash, hintShot, resolve, updateStats } from './hud';
@@ -12,10 +13,11 @@ import { camera } from './renderer';
 import { camHome, camTarget } from './basement';
 import { setClockSpeed, showRotatingAd } from './rink';
 import { markShot } from './mark';
-import { markImpact, spot } from './spot';
+import { hitIron, markImpact, rattle, spot } from './spot';
 import { BIN, CAN } from './locker';
 import { HS } from './stick';
-import { SWAY } from './sweet';
+import { BUZZ, FREEZE, KICK, buzz, freeze, kick } from './punch';
+import { CRISP, KINDS, SWAY, timing } from './sweet';
 import { targets } from './targets';
 import type { Gesture } from './input';
 
@@ -43,9 +45,16 @@ export const DUFF = 0.07;
  *  `rookieShots`; a streak takes it away, down to `least` of it at `streak` straight. */
 export const ASSIST = { rookie: 0.14, base: 0.06, rookieShots: 15, streak: 10, least: 0.25 };
 export const assistNow = () =>
-  L.goalW *
-  THREE.MathUtils.lerp(ASSIST.rookie, ASSIST.base, Math.min(1, state.shots / ASSIST.rookieShots)) *
-  Math.max(ASSIST.least, 1 - state.streak / ASSIST.streak);
+  // the same for everyone in a run that keeps score
+  S.run.value && S.run.value.mode !== 'lesson'
+    ? L.goalW * ASSIST.base
+    : L.goalW *
+      THREE.MathUtils.lerp(
+        ASSIST.rookie,
+        ASSIST.base,
+        Math.min(1, state.shots / ASSIST.rookieShots),
+      ) *
+      Math.max(ASSIST.least, 1 - state.streak / ASSIST.streak);
 /** `v` (distance out from the net's middle, or up) after the help: `edge` is the last clean spot inside. */
 export const assisted = (v: number, edge: number, help: number) =>
   v <= edge ? v : Math.max(edge, v - help);
@@ -65,6 +74,9 @@ export const SAUCER = {
   dist: [0.35, 1.45],
   spin: 70,
 };
+/** The lob: the saucer's J the other way (out to the left for a righty). High and long: it drops out of the
+ *  sky down the ice, over anything in the way. Read like SAUCER's. */
+export const FLIP = { apex: [1.4, 6], dist: [0.4, 1.3], spin: 30, wobble: 0.35 };
 export const MAGNUS = { ball: 2.4e-4, puck: 0 }; // lateral force per (rad/s · m/s)
 // Fly the shot forward (gravity + floor bounces, ignoring spin/iron) to see where it meets the
 // goal mouth. Returns the crossing point if it should go in (through a tutor hole if one is up).
@@ -108,15 +120,17 @@ export function predictShot() {
 }
 export function shoot(g: Gesture) {
   warmClips();
+  if (L.throw) return lob(g);
   const isBall = proj.kind === 'ball';
   // the same swipe comes off the blade faster on levels with a speedScale (fresh ice is quick)
   // off the slick shooting mat the puck leaves the blade quicker than off grippy asphalt
   const slick = !isBall && onMat(proj.position) ? MAT.speed : 1,
     top = L.maxSpeed * slick;
   // a pure shot gets a full gauge's speed
-  const power = g.pure ? 1 : g.charge;
+  const power = g.pure ? 1 : g.charge,
+    kind = g.slap ? 'slap' : g.snap ? 'snap' : 'wrist';
   let speed = g.wrist
-    ? top * (WRIST_MIN + (1 - WRIST_MIN) * power)
+    ? top * KINDS[kind].top * (WRIST_MIN + (1 - WRIST_MIN) * power)
     : THREE.MathUtils.clamp(
         (g.pxs / innerHeight) * 4.5 * (L.speedScale ?? 1) * slick,
         top * 0.45,
@@ -130,8 +144,9 @@ export function shoot(g: Gesture) {
   const knee = (g.slap ? 80 : 70) / 2.23694,
     cap = (g.slap ? 110 : 90) / 2.23694;
   if (speed > knee) speed = knee + (cap - knee) * Math.tanh((speed - knee) / (cap - knee));
-  if (L.throw) return lob(g);
-  if (g.saucer) return saucer(g);
+  state.gauge = g.charge;
+  state.kind = null;
+  if (g.saucer || g.lob) return saucer(g);
   // aim: left/right is the stroke's direction, extended from the puck (wherever on it the
   // finger was, and wherever the camera had got to) up to the net's mid-height on screen and projected onto the goal plane. Height is how far the finger carried on
   // past contact: a short flick stays low, a long follow-through lifts it
@@ -167,16 +182,21 @@ export function shoot(g: Gesture) {
   hit.z = p.z + ahead.z * (onLine ? k2 : 1);
   const ry = isBall ? proj.radius : 0.0125;
   if (onLine) {
-    const help = assistNow();
+    const help =
+      assistNow() *
+      KINDS[kind].help *
+      THREE.MathUtils.lerp(1, CRISP.help, g.crisp) *
+      Math.max(1, spot.r / 7) ** 0.5; // further out, a little more
     hit.x = Math.sign(hit.x) * assisted(Math.abs(hit.x), L.goalW / 2 - proj.radius - 0.01, help);
     hit.y = assisted(hit.y, L.goalH - ry - 0.01, help);
   }
   // held past the gold band: the shot goes the way the needle was pointing. After the help, which is for
   // aim, not for timing
-  const off = g.sway * SWAY.reach * L.goalW;
+  const off = g.sway * (1 - CRISP.sway * g.crisp) * SWAY.reach * L.goalW;
   hit.x += off;
   state.duffed = Math.abs(off) > DUFF * L.goalW;
   state.pure = g.pure;
+  state.kind = kind;
   hit.y = Math.max(proj.restY, hit.y);
   const d0 = Math.hypot(hit.x - p.x, hit.z - p.z),
     tt = d0 / speed;
@@ -208,10 +228,13 @@ export function shoot(g: Gesture) {
   state.shotSpeed = speed;
   state.predict = predictShot();
   state.shotType = g.slap ? 'slap' : Math.abs(g.bow) > 0.15 ? 'curve' : 'wrist';
-  sfx.shot(proj.kind, speed, g.slap);
+  sfx.shot(proj.kind, speed, g.slap, timing(g.charge, kind) * (0.75 + 0.25 * g.crisp));
   if (g.pure) {
     sfx.pure();
     flash();
+    freeze(FREEZE.pure);
+    kick(KICK.pure * (g.slap ? KICK.slap : 1));
+    buzz(BUZZ.pure);
   }
   state.phase = 'flying';
   state.shotT = 0;
@@ -253,7 +276,8 @@ function turned(x: number, z: number) {
 /** A saucer: aimed along the push with its heel-side lean taken off, lofted over the clutter on an
  *  arc whose apex grows with the push's length, landing low in the net. Slow, flat and spinning. */
 export function saucer(g: Gesture) {
-  const p = proj.position,
+  const F = g.lob ? FLIP : SAUCER,
+    p = proj.position,
     c = g.contact,
     s0 = g.stem ?? c,
     gl = goalLine();
@@ -278,8 +302,8 @@ export function saucer(g: Gesture) {
   // Too little charge drops it short to slide in; too much carries it over
   const rel = (c.y - g.release.y) / innerHeight,
     apex = THREE.MathUtils.lerp(
-      SAUCER.apex[0],
-      SAUCER.apex[1],
+      F.apex[0],
+      F.apex[1],
       THREE.MathUtils.clamp(rel / FOLLOW.high, 0, 1),
     ),
     rest = floorAt(p) + proj.restY,
@@ -288,20 +312,20 @@ export function saucer(g: Gesture) {
   const dx = hit.x - p.x,
     dz = gl - p.z,
     d = Math.hypot(dx, dz),
-    vh = (d * THREE.MathUtils.lerp(SAUCER.dist[0], SAUCER.dist[1], g.charge)) / t;
+    vh = (d * THREE.MathUtils.lerp(F.dist[0], F.dist[1], g.charge)) / t;
   proj.velocity.set((dx / d) * vh, vy, (dz / d) * vh);
   turnByView(proj.velocity);
   proj.angularVelocity.set(0, 0, 0);
   // flat and fast-spinning, the way a saucer holds its line
-  puck.spin = -HS() * SAUCER.spin;
+  puck.spin = -HS() * F.spin;
   puck.yaw = 0;
   puck.phase = Math.random() * 6.28;
-  puck.wobble = 0.015;
+  puck.wobble = g.lob ? FLIP.wobble : 0.015; // a lob tumbles
   const speed = Math.hypot(vh, vy);
   state.shotSpeed = speed;
   state.predict = predictShot();
-  state.shotType = 'saucer';
-  sfx.shot(proj.kind, speed, false);
+  state.shotType = g.lob ? 'lob' : 'saucer';
+  sfx.shot(proj.kind, speed, false, 0.6);
   state.phase = 'flying';
   state.shotT = 0;
   state.shotAt = performance.now();
@@ -338,11 +362,12 @@ export function lob(g: Gesture) {
   proj.velocity.set(Math.sin(yaw) * vh, vy, Math.cos(yaw) * vh);
   proj.angularVelocity.set((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, 0);
   state.duffed = state.pure = false;
+  state.kind = null;
   state.scoredIn = null;
   state.shotSpeed = speed;
   state.predict = null;
   state.shotType = 'wrist';
-  sfx.shot(proj.kind, speed * 0.5, false);
+  sfx.shot(proj.kind, speed * 0.5, false, 0.3);
   state.phase = 'flying';
   state.shotT = 0;
   state.shotAt = performance.now();
@@ -443,6 +468,68 @@ world.addEventListener('postStep', () => {
     sp = v.length(),
     want = tutorKill.pre * tutorKill.keep;
   if (sp > want) v.scale(want / sp, v);
+});
+// Iron, swept: a hard shot covers 4-5 cm a step, enough to land inside a post dead on, where cannon finds
+// no way out and lets it through. So the path of every step is checked against the pipes themselves.
+type Pipe = { a: THREE.Vector3; ab: THREE.Vector3; r: number };
+let iron: Pipe[] = [],
+  ironPrev: THREE.Vector3 | null = null;
+/** How much of its speed into the pipe a shot keeps coming off it. */
+export const IRON_BOUNCE = { puck: 0.55, ball: 0.78 };
+/** Collect the posts and crossbar once the net is up. */
+export function findIron() {
+  ironPrev = null;
+  iron = world.bodies
+    .filter((b: GameBody) => b.isFrame)
+    .map((b) => {
+      const c = b.shapes[0] as CANNON.Cylinder,
+        up = b.quaternion.vmult(new CANNON.Vec3(0, c.height, 0)),
+        ab = new THREE.Vector3(up.x, up.y, up.z);
+      return {
+        a: new THREE.Vector3(b.position.x, b.position.y, b.position.z).addScaledVector(ab, -0.5),
+        ab,
+        r: c.radiusTop,
+      };
+    });
+}
+const _ia = new THREE.Vector3(),
+  _in = new THREE.Vector3();
+world.addEventListener('postStep', () => {
+  if (!proj || !iron.length || state.phase === 'ready') return void (ironPrev = null);
+  const p = proj.position,
+    v = proj.velocity,
+    was = ironPrev;
+  if (was && Math.min(Math.abs(p.z), Math.abs(was.z)) < 0.15) {
+    // the puck collides as a 3 cm ball (see the projectile in level.ts)
+    const rad = proj.kind === 'puck' ? 0.03 : proj.radius,
+      N = 10;
+    out: for (let i = 1; i <= N; i++) {
+      const x = was.x + ((p.x - was.x) * i) / N,
+        y = was.y + ((p.y - was.y) * i) / N,
+        z = was.z + ((p.z - was.z) * i) / N;
+      for (const w of iron) {
+        _ia.set(x, y, z).sub(w.a);
+        const f = THREE.MathUtils.clamp(_ia.dot(w.ab) / w.ab.lengthSq(), 0, 1);
+        _in.copy(_ia).addScaledVector(w.ab, -f);
+        const d = _in.length();
+        if (d >= w.r + rad || d < 1e-6) continue;
+        _in.divideScalar(d);
+        const into = v.x * _in.x + v.y * _in.y + v.z * _in.z;
+        if (into >= 0) continue; // already leaving
+        const out = w.r + rad + 1e-3 - d,
+          k = -(1 + IRON_BOUNCE[proj.kind]) * into;
+        p.set(x + _in.x * out, y + _in.y * out, z + _in.z * out);
+        v.set(v.x + _in.x * k, v.y + _in.y * k, v.z + _in.z * k);
+        const clean = !state.impactAt;
+        markImpact();
+        markShot(p, clean);
+        rattle(-into);
+        hitIron(-into);
+        break out;
+      }
+    }
+  }
+  (ironPrev ??= new THREE.Vector3()).set(p.x, p.y, p.z);
 });
 // Net containment: once the shot enters the mouth, keep it inside the cage (no tunnelling
 // through the mesh on hard shots); the mesh soaks up nearly all the energy.

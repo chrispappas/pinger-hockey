@@ -21,7 +21,9 @@ All rights reserved (see LICENSE): never add open-source licence text.
   and `?ad` auto-play. The simulation is split into sibling modules, all strict TypeScript:
   `renderer`, `physics` (`STEP`, broadphase), `textures`, `audio`, `nets`, `level` (scene build),
   `stick`, `props` (tutor, dino), `driveway`, `basement`, `rink`, `targets`, `spot`, `input`
-  (gestures), `sweet` (gauge's gold band, over-hold sway), `mark` (last shot's ring, ghost and miss
+  (gestures), `sweet` (how wrist, snap and slap differ: gold band, speed,
+  help; over-hold sway, crisp flicks), `punch` (freeze, camera kick, buzz),
+  `run` (60-second run, daily challenge, basement lesson), `records` (bests per scene), `mark` (last shot's ring, ghost and miss
   cue), `shot` (flight, Magnus, net containment, `PUCK_MU`), `trail`, `hud` (result card,
   hint), `loop`. Every top-level declaration is exported; import what you use from its module.
   `let`s assigned from more than one module live on `G` in `shared.ts` (importers can't reassign
@@ -34,6 +36,10 @@ All rights reserved (see LICENSE): never add open-source licence text.
 - `src/store.ts` — signals shared by engine and UI; `persisted()` backs settings in localStorage.
 - `src/router.ts` — URL ⇄ options. Paths `/basement`, `/driveway`, `/rink`; query params override
   saved settings. Keep `public/_redirects` in sync when adding a scene route.
+- `src/ui/Runs.tsx` — run bar, results, the menu's Play tab. A run lays its own options over the player's
+  (`lay()` in `run.ts`; `held` in `store.ts` keeps them from being saved): any new option that changes how
+  a shot plays must be laid there too, or scores stop being comparable. Changing `dailyPlan`, the spot
+  ranges or `POINTS` changes everyone's daily, so do it knowingly.
 - `src/ui/App.tsx` — HUD, menus, settings, result card. `src/install.ts` + `public/sw.js` — PWA
   install (the service worker deliberately caches nothing).
 - `scripts/` — headless-Chrome + ffmpeg capture scripts. `ad/` — ad stills and source HTML.
@@ -49,7 +55,7 @@ options from `router.ts` (`net`, `tutor`, `dino`, `props`, `mat`, `targets`, `si
 - The engine runs its **own fixed-step loop** (`stepWorld`, `STEP = 1/960`). Don't switch back to
   cannon's `world.step(dt, elapsed, maxSub)` catch-up: it silently dropped work and made the game
   run slow. Small steps keep a ~34 m/s puck from tunnelling through posts.
-- Shots run at real time everywhere: no slow-mo. Shot speed is realistic up to ~70–80 mph then
+- Shots run at real time everywhere: no slow-mo, only `FREEZE`'s few-frame hold on a pure shot or the iron. Shot speed is realistic up to ~70–80 mph then
   tapers to hard ceilings (~90 wrist/curve, ~110 slapper). Check `?perf` after physics changes.
 - Where a shot goes has no randomness: the same swipe always gives the same shot. Aim help (`ASSIST`)
   must stay monotonic, so a better aim never does worse, and a miss's cause must be visible (needle, cue).

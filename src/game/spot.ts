@@ -1,7 +1,9 @@
 // Shooting spot around the goal mouth.
 import * as THREE from 'three';
+import { BUZZ, FREEZE, KICK, buzz, freeze, kick } from './punch';
 import { clearMark, markShot, showGhost } from './mark';
-import { S } from '../store';
+import { S, type Distance } from '../store';
+import type { Level } from './levels';
 import { G, type CollideEvent } from './shared';
 import { drumThump, dullPing, neighbourhood, noise, ping, sfx } from './audio';
 import {
@@ -31,16 +33,19 @@ import { restockTargets } from './targets';
 // a = angle off straight-on (+ = shooter's right of centre), r = distance; moves every shotsPerSpot shots (levels.ts)
 // distance range per scene, m: no point-blank slappers (they could outrun the net's catch), and
 // room to back right out where the scene allows it
-export const SPOT_RANGE = {
-    basement: [2.2, 4.5],
-    driveway: [4, 10],
-    rink: [4.5, 12],
-    locker: [2.2, 4.2], // mini sticks; tossing, you sit at a stall instead (lockerSeat)
+export const SPOT_RANGE: Record<Level['id'], Partial<Record<Distance, [number, number]>>> = {
+    basement: { close: [2.2, 3], mid: [2.2, 4.5], far: [3.7, 4.5] },
+    driveway: { close: [3.8, 5.5], mid: [4, 10], far: [10, 15] },
+    // long: from around the far blue line, right down the ice
+    rink: { close: [4.2, 6.5], mid: [4.5, 12], far: [12, 19], long: [27, 38] },
+    locker: { close: [2.2, 2.9], mid: [2.2, 4.2], far: [3.4, 4.2] }, // mini sticks; tossing, you sit at a stall instead (lockerSeat)
   },
-  spotMin = () => SPOT_RANGE[L.id][0],
+  /** The player's distance, or the furthest this scene has. */
+  spotRange = () => SPOT_RANGE[L.id][S.distance.value] ?? SPOT_RANGE[L.id].far!,
+  spotMin = () => spotRange()[0],
   SPOT_ANG = Math.PI / 6,
   SPOT_STEP = Math.PI / 18,
-  spotMax = () => SPOT_RANGE[L.id][1],
+  spotMax = () => spotRange()[1],
   spot: Spot = { a: 0, r: 5, x: 0, z: 5, cy: 1.45, back: 2.2 };
 /** Where the puck sits: angle a and distance r round the goal mouth; bag deals out angles. */
 export interface Spot {
@@ -118,12 +123,19 @@ export function moveSpot() {
       [spot.bag[0], spot.bag[j]] = [spot.bag[j], spot.bag[0]];
     }
   } // never stay put
-  spot.a = spot.bag.shift()! * SPOT_STEP;
+  const k = spot.bag.shift()!;
   const hi = spotMax();
   let r;
   do {
     r = spotMin() + Math.random() * (hi - spotMin());
-  } while (Math.abs(r - spot.r) < 0.4);
+  } while (Math.abs(r - spot.r) < Math.min(0.4, (hi - spotMin()) / 4));
+  setSpot(k, r);
+}
+/** Shoot from k steps of SPOT_STEP off straight-on (+ right), r metres out. */
+export function setSpot(k: number, r: number) {
+  // from way out, a wide angle would be through the boards
+  const lim = L.id === 'rink' ? Math.asin(Math.min(1, (RINK.halfW - 2.5) / r)) : SPOT_ANG;
+  spot.a = THREE.MathUtils.clamp(k * SPOT_STEP, -lim, lim);
   spot.r = r;
   placeSpot();
 }
@@ -293,39 +305,48 @@ export function resetProj() {
 export const shotSettled = () => {
   const now = performance.now(),
     t = state.impactAt || state.planeAt;
-  return (t && now - t > 1500) || now - state.shotAt > 4000;
+  return (t && now - t > 1500) || now - state.shotAt > (state.shotType === 'lob' ? 7000 : 4000);
 };
 export const markImpact = () => {
   if (state.phase !== 'ready' && !state.impactAt) state.impactAt = performance.now();
 };
+/** Iron or mesh knocks the puck's spin about and sets it wobbling. */
+export function rattle(v: number) {
+  if (proj.kind !== 'puck') return;
+  puck.wobble = Math.min(0.5, puck.wobble + v * 0.04);
+  puck.spin *= -0.6 + Math.random() * 0.4;
+}
+/** The puck met a post or the crossbar at v m/s: the ring, the flash, the kick. */
+export function hitIron(v: number) {
+  if (v > 0.3) {
+    // soft foam ball only rings the iron on a hard hit; below that it just knocks
+    const thr = proj.kind === 'ball' ? 4 : 0.8,
+      top = proj.kind === 'ball' ? 14 : 30;
+    if (v >= thr) ping(0.12 + 0.88 * Math.min(1, (v - thr) / (top - thr)) ** 0.7, L.net === 'nhl');
+    else noise(0.05, proj.kind === 'ball' ? 600 : 1500, Math.min(0.5, v * 0.1)); // iron only counts for BAR DOWN / POST & IN (and the early miss) if it's touched before the net
+    const first = !state.netInside && !(netState.in && proj.position.z < -0.12);
+    if (first && !state.hitPost) {
+      state.ironY = proj.position.y;
+      state.postT = state.shotT;
+      state.postSoft = v < (proj.kind === 'ball' ? 7 : 12);
+      const hard = Math.min(1, v / top);
+      freeze(FREEZE.post * hard ** 0.5);
+      kick(KICK.post * hard);
+      if (v >= thr) buzz(BUZZ.post);
+    }
+    if (first) state.hitPost = true;
+    flash();
+  }
+}
 export function onCollide(e: CollideEvent) {
   const other = e.body,
     v = Math.abs(e.contact.getImpactVelocityAlongNormal());
   const clean = !state.impactAt;
   if (other !== groundBody) markImpact();
   if (other.isFrame || other.isTutor) markShot(proj.position, clean);
-  if (proj.kind === 'puck' && (other.isFrame || other.isNet)) {
-    puck.wobble = Math.min(0.5, puck.wobble + v * 0.04);
-    puck.spin *= -0.6 + Math.random() * 0.4;
-  }
-  if (other.isFrame) {
-    if (v > 0.3) {
-      // soft foam ball only rings the iron on a hard hit; below that it just knocks
-      const thr = proj.kind === 'ball' ? 4 : 0.8,
-        top = proj.kind === 'ball' ? 14 : 30;
-      if (v >= thr)
-        ping(0.12 + 0.88 * Math.min(1, (v - thr) / (top - thr)) ** 0.7, L.net === 'nhl');
-      else noise(0.05, proj.kind === 'ball' ? 600 : 1500, Math.min(0.5, v * 0.1)); // iron only counts for BAR DOWN / POST & IN (and the early miss) if it's touched before the net
-      const first = !state.netInside && !(netState.in && proj.position.z < -0.12);
-      if (first && !state.hitPost) {
-        state.ironY = proj.position.y;
-        state.postT = state.shotT;
-        state.postSoft = v < (proj.kind === 'ball' ? 7 : 12);
-      }
-      if (first) state.hitPost = true;
-      flash();
-    }
-  } else if (other.prop === 'garage') {
+  if (other.isFrame || other.isNet) rattle(v);
+  if (other.isFrame) hitIron(v);
+  else if (other.prop === 'garage') {
     // the door booms on a real hit, just rattles on a dribbler
     if (v > 3) {
       if (!state.hitGarage) neighbourhood.garage();

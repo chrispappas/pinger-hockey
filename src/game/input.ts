@@ -3,14 +3,15 @@ import * as THREE from 'three';
 import { G } from './shared';
 import { ctx2d } from './textures';
 import { audio } from './audio';
-import { nudgeHint, showShotTag } from './hud';
+import { S } from '../store';
+import { nudgeHint, showShotTag, skipToNext } from './hud';
 import { L, proj, state } from './level';
 import { wake } from './loop';
 import { setViewYaw } from './spot';
 import { camera, renderer, stage } from './renderer';
 import { FOLLOW, OVER, SAUCER, shoot } from './shot';
 import { HS, finger, releaseFlex } from './stick';
-import { SWEET, inSweet, swayAt } from './sweet';
+import { KINDS, crispness, inSweet, swayAt, type ShotKind } from './sweet';
 import { drawBounds } from './tune';
 
 // ---------- Input: gesture tracking ----------
@@ -86,7 +87,8 @@ export function segDist(
 export const CHARGE_MS = 900; // hold this long for a full-power wrister
 /** The locker room's toss charges slower, so there's room to pick a gentle lob. */
 export const TOSS_CHARGE_MS = 1800;
-export const chargeMs = () => (L.throw ? TOSS_CHARGE_MS : CHARGE_MS);
+export const chargeMs = () =>
+  L.throw ? TOSS_CHARGE_MS : CHARGE_MS / KINDS[charge.snap ? 'snap' : 'wrist'].rate;
 // px of drift that counts as starting the flick (or a pull-back): a resting fingertip wobbles
 // more than a mouse, and too small a value turned a phone hold into a tiny slapper wind-up
 export const CHARGE_MOVE = { mouse: 12, touch: 26 };
@@ -101,6 +103,8 @@ export const charge = {
   pull: false,
   /** A held wrister given a short pull-back (within the margin): a snapshot. */
   snap: false,
+  /** The furthest down a snapshot was pulled, px. */
+  low: 0,
   start: 0,
   level: 0,
   /** The aim's sway (swayAt) when the flick began. */
@@ -113,21 +117,33 @@ export const windup = { level: 0, top: 0, done: false, fullAt: 0, sway: 0 };
 export const WINDUP_FULL = 0.198; // down-stroke, as a fraction of screen height, for a full wind-up
 export const chargeNow = () =>
   charge.on ? Math.min(1, (performance.now() - charge.start) / chargeMs()) : charge.level;
+/** Which shot the finger is loading. */
+export const kindNow = (): ShotKind => (charge.wrist ? (charge.snap ? 'snap' : 'wrist') : 'slap');
 /** The aim's sway now, or as it was when the flick or the forward swing began. */
 export const swayNow = () => {
-  const t = performance.now();
+  const t = performance.now(),
+    kind = kindNow();
   if (charge.wrist)
-    return charge.on ? swayAt(chargeNow(), t - charge.start - chargeMs()) : charge.sway;
-  return windup.done ? windup.sway : swayAt(windup.level, windup.fullAt && t - windup.fullAt);
+    return charge.on ? swayAt(chargeNow(), t - charge.start - chargeMs(), kind) : charge.sway;
+  return windup.done ? windup.sway : swayAt(windup.level, windup.fullAt && t - windup.fullAt, kind);
 };
 export function beginCharge(p: Pt, start = performance.now()) {
   Object.assign(charge, { on: true, wrist: true, snap: false, start, level: 0, sway: 0, at: p });
+}
+
+/** The flick has begun: the gauge and the sway stay as they are. */
+function lockCharge() {
+  charge.sway = swayNow();
+  charge.level = chargeNow();
+  charge.on = false;
 }
 
 /** Look-around: drags starting in the top `band` of the screen orbit the view; a full-width drag
  *  turns it `rate` radians. */
 export const PAN = { band: 0.22, rate: 2.2 };
 let pan: { id: number; x: number; yaw: number } | null = null;
+/** This touch began while the last shot was playing out. */
+let skipped = false;
 export let holdTimer: ReturnType<typeof setTimeout> | undefined;
 export function sample(e: PointerSample) {
   finger.x = e.clientX;
@@ -161,16 +177,23 @@ export function sample(e: PointerSample) {
       const back = p.y - charge.at.y;
       if (back > Math.abs(p.x - charge.at.x) && back <= pullMargin) {
         // a short pull-back is a snapshot's little load: the wrist charge keeps building
-        charge.snap = true;
+        if (!charge.snap) {
+          // from here it fills at a snapshot's rate, carrying on from where the hold had got to
+          const lv = chargeNow();
+          charge.snap = true;
+          charge.low = p.y;
+          charge.start = performance.now() - lv * chargeMs();
+        }
+        charge.low = Math.max(charge.low, p.y);
+        // turned forward: that's the flick, don't keep charging back past the puck
+        if (!L.throw && charge.low - p.y > moveTol / 2) lockCharge();
       } else if (back > Math.abs(p.x - charge.at.x)) {
         // pulled well back off the puck: a slapper. The hold doesn't count; the pull distance will
         Object.assign(charge, { on: false, wrist: false, pull: true, level: 0 });
         Object.assign(windup, { level: 0, top: charge.at.y, done: false, fullAt: 0 });
         G.trailColor = '#ffd400';
       } else {
-        charge.sway = swayNow();
-        charge.level = chargeNow();
-        charge.on = false;
+        lockCharge();
       }
     }
   }
@@ -178,6 +201,9 @@ export function sample(e: PointerSample) {
 }
 cvs.addEventListener('pointerdown', (e) => {
   wake();
+  if (S.run.value?.over) return;
+  skipped = state.phase !== 'ready';
+  if (skipped) skipToNext();
   if (state.phase !== 'ready' || G.activeId !== null) return;
   // a drag along the top of the scene (under the header) orbits the view round the ball
   if (e.clientY < innerHeight * PAN.band) {
@@ -204,7 +230,7 @@ cvs.addEventListener('pointerdown', (e) => {
   else if (L.throw) {
     // a toss starts by holding the ball: a swipe elsewhere does nothing
     G.activeId = null;
-    nudgeHint();
+    if (!skipped) nudgeHint();
     return;
   }
   sample(e);
@@ -255,11 +281,7 @@ export function finish() {
   clearTimeout(holdTimer);
   if (G.activeId === null) return;
   G.activeId = null;
-  if (charge.on) {
-    charge.sway = swayNow();
-    charge.level = chargeNow();
-  }
-  charge.on = false;
+  if (charge.on) lockCharge();
   const g = readGesture(false);
   charge.wrist = charge.pull = false;
   charge.level = windup.level = 0;
@@ -269,7 +291,7 @@ export function finish() {
     const ps = puckScreen();
     shoot(full);
     showShotTag(full, ps.x, ps.y + ps.r * 0.6);
-  } else nudgeHint();
+  } else if (!skipped) nudgeHint(); // a tap that only skipped ahead isn't a failed shot
 }
 
 /** A finished swipe as shoot() reads it. */
@@ -291,7 +313,9 @@ export interface Gesture {
   snap: boolean;
   /** A held puck slid out sideways then driven forward (a J): a lofted saucer. */
   saucer?: boolean;
-  /** Where the saucer's forward drive began: it aims from here to release. */
+  /** The same J out the other way: a high, long lob. */
+  lob?: boolean;
+  /** Where the saucer's forward drive began: it (or a lob) aims from here to release. */
   stem?: Pt;
   /** Slapper wind-up, or wrister hold, 0..1. */
   charge: number;
@@ -299,35 +323,46 @@ export interface Gesture {
   pure: boolean;
   /** How far the aim had swayed, -1..1 (swayAt). */
   sway: number;
+  /** How fast and straight the flick was, 0..1 (crispness). */
+  crisp: number;
 }
 /** The saucer's J. After the hold the finger slides out sideways, to the right on screen for a righty
  *  (mirrored for a lefty), rolling the puck onto the heel, then hooks back and drives forward. `out`:
  *  the slide happened (index of its outermost point), `stem`: where the forward drive starts (it aims
  *  the saucer), or -1. */
-export function saucerJ() {
-  const res = { out: -1, stem: -1 };
-  if (L.throw || !charge.wrist || chargeNow() < SAUCER.hold) return res; // no saucer toss
+export function saucerJ(): { out: number; stem: number; lob: boolean } {
+  const none = { out: -1, stem: -1, lob: false, first: -1 };
+  if (L.throw || !charge.wrist || chargeNow() < SAUCER.hold) return none; // no saucer toss
+  // the same J out the other way is a lob, for a puck (whichever side it went out to first)
+  const s = jPath(HS()),
+    l = proj.kind === 'puck' ? jPath(-HS()) : none;
+  if (l.out >= 0 && (s.out < 0 || l.first < s.first)) return { ...l, lob: true };
+  return { ...s, lob: false };
+}
+function jPath(way: number) {
+  const res = { out: -1, stem: -1, lob: false, first: -1 };
   const c = charge.at,
     H = innerHeight;
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i],
-      side = HS() * (p.x - c.x),
+      side = way * (p.x - c.x),
       fwd = c.y - p.y;
     if (res.out < 0) {
       // out to the side, mostly sideways (not a diagonal wrister)
-      if (side >= SAUCER.out * H && fwd < side * SAUCER.flat) res.out = i;
+      if (side >= SAUCER.out * H && fwd < side * SAUCER.flat) res.out = res.first = i;
     } else if (res.stem < 0) {
       const o = pts[res.out];
-      if (side > HS() * (o.x - c.x) && o.y - p.y < SAUCER.stem * H)
+      if (side > way * (o.x - c.x) && o.y - p.y < SAUCER.stem * H)
         res.out = i; // still sliding out
       else if (o.y - p.y >= SAUCER.stem * H) res.stem = i;
     }
   }
   return res;
 }
-/** A held wrister slid out sideways: it will go as a saucer (cue in loop.ts). */
-export function saucerArmed() {
-  return saucerJ().out >= 0;
+/** A held wrister slid out sideways: it will go as a saucer, or a lob (cue in loop.ts). */
+export function saucerArmed(): 'saucer' | 'lob' | null {
+  const j = saucerJ();
+  return j.out < 0 ? null : j.lob ? 'lob' : 'saucer';
 }
 export function readGesture(live: boolean) {
   if (pts.length < 3) return null;
@@ -338,7 +373,8 @@ export function readGesture(live: boolean) {
     if (c.y - end.y < 20) return null; // a flick forward, not just a hold
     const j = saucerJ();
     return {
-      saucer: j.stem >= 0,
+      saucer: j.stem >= 0 && !j.lob,
+      lob: j.stem >= 0 && j.lob,
       stem: j.stem >= 0 ? pts[j.stem] : undefined,
       contact: c,
       release: end,
@@ -349,8 +385,9 @@ export function readGesture(live: boolean) {
       pull: false,
       snap: charge.snap,
       charge: charge.level,
-      pure: j.stem < 0 && inSweet(charge.level),
+      pure: j.stem < 0 && inSweet(charge.level, kindNow()),
       sway: charge.sway,
+      crisp: crispOf(),
     };
   }
   const ps = puckScreen(),
@@ -435,9 +472,30 @@ export function readGesture(live: boolean) {
     pull: charge.pull,
     snap: false,
     charge: wound,
-    pure: slap && inSweet(wound),
+    pure: slap && inSweet(wound, 'slap'),
     sway: slap ? swayNow() : 0,
+    crisp: crispOf(),
   };
+}
+/** How crisp the last forward stroke was: its speed over the middle of its rise (the start is the finger
+ *  setting off, the end is it stopping to pick a height), and how straight it ran. */
+export function crispOf() {
+  const end = pts[pts.length - 1];
+  let lo = pts.length - 1;
+  for (let i = lo; i >= 0; i--) if (pts[i].y > pts[lo].y) lo = i;
+  const rise = pts[lo].y - end.y;
+  if (rise < 20) return 0;
+  // the last sample still below each mark, so a resting finger's wobble before the flick doesn't count
+  let a = lo,
+    b = lo;
+  for (let i = lo; i < pts.length; i++) {
+    if (pts[i].y >= pts[lo].y - rise * 0.15) a = i;
+    if (pts[i].y >= pts[lo].y - rise * 0.8) b = i;
+  }
+  if (b === a) b = Math.min(pts.length - 1, a + 1);
+  const d = Math.hypot(pts[b].x - pts[a].x, pts[b].y - pts[a].y),
+    ms = Math.max(8, pts[b].t - pts[a].t);
+  return crispness(((d / ms) * 1000) / innerHeight, bowOf(a));
 }
 /** Sideways bow of the stroke from sample `lo` to release, relative to its chord (curve). */
 export function bowOf(lo: number) {
@@ -463,7 +521,7 @@ export const NEEDLE = { from: 78, to: 132, swing: 0.7 };
 function drawNeedle(x: number, y: number) {
   if (G.activeId === null || saucerArmed()) return;
   const lv = charge.wrist ? chargeNow() : windup.level;
-  if (L.throw || lv <= SWEET.hi) return;
+  if (L.throw || lv <= KINDS[kindNow()].hi) return;
   const a = swayNow() * NEEDLE.swing,
     at = (d: number, b = a) => [x + Math.sin(b) * d, y - Math.cos(b) * d] as const;
   tg.lineCap = 'round';

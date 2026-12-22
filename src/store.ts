@@ -3,6 +3,8 @@ import { signal, effect, type Signal } from '@preact/signals';
 /** ?ad (captures, the wpghockey.ca banner): settings start at their defaults, then the URL's
  *  options, and nothing is saved, so the player's own settings neither leak in nor get overwritten. */
 const AD_MODE = new URLSearchParams(location.search).has('ad');
+/** Settings a run (run.ts) is holding at its own values: not saved until it lets go. */
+export const held = new Set<Signal<unknown>>();
 /** A boolean or string setting persisted in localStorage under `key`. */
 function persisted<T extends string | boolean>(key: string, initial: T): Signal<T> {
   let v = initial;
@@ -15,16 +17,75 @@ function persisted<T extends string | boolean>(key: string, initial: T): Signal<
   }
   const s = signal<T>(v);
   effect(() => {
+    const v = s.value;
+    if (held.has(s as Signal<unknown>)) return;
     try {
-      localStorage.setItem(
-        key,
-        typeof s.value === 'boolean' ? (s.value ? '1' : '0') : String(s.value),
-      );
+      localStorage.setItem(key, typeof v === 'boolean' ? (v ? '1' : '0') : String(v));
     } catch {
       /* storage blocked */
     }
   });
   return s;
+}
+
+/** The same for a plain object or list. */
+function persistedJson<T>(key: string, initial: T): Signal<T> {
+  let v = initial;
+  if (AD_MODE) return signal<T>(v);
+  try {
+    v = (JSON.parse(localStorage.getItem(key) ?? 'null') as T | null) ?? initial;
+  } catch {
+    /* none saved, or storage blocked */
+  }
+  const s = signal<T>(v);
+  effect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify(s.value));
+    } catch {
+      /* storage blocked */
+    }
+  });
+  return s;
+}
+
+/** A scene's bests (records.ts): goals in a row, mph, metres, and the 60-second run's score. */
+export interface SceneRecord {
+  streak?: number;
+  hardest?: number;
+  longest?: number;
+  sprint?: number;
+}
+/** The last daily challenge played: `row` days in a row, `best` score on any day. */
+export interface DailyResult {
+  day: string;
+  score: number;
+  marks: string[];
+  row: number;
+  best: number;
+}
+export type RunMode = 'sprint' | 'daily' | 'lesson';
+/** A run in progress, as the UI shows it (run.ts). */
+export interface RunView {
+  mode: RunMode;
+  scene: SceneId;
+  over: boolean;
+  /** sprint: ms left */
+  left: number;
+  score: number;
+  hits: number;
+  shots: number;
+  mult: number;
+  marks: string[];
+  best: number;
+  newBest: boolean;
+  /** daily: this try is the one that counts */
+  counts: boolean;
+  day: number;
+  step: number;
+  steps: number;
+  title: string;
+  text: string;
+  tip: string;
 }
 
 export type Hand = 'L' | 'R';
@@ -37,8 +98,11 @@ export type LockerMode = (typeof LOCKER_MODES)[number];
 /** What a mini stick can shoot: the orange foam ball, or a tape ball. */
 export const STICK_BALLS = ['ball', 'tape'] as const;
 export type StickBall = (typeof STICK_BALLS)[number];
+/** How far out you shoot from (spot.ts SPOT_RANGE has each scene's metres). */
+export const DISTANCES = ['close', 'mid', 'far', 'long'] as const;
+export type Distance = (typeof DISTANCES)[number];
 export type SceneId = 'basement' | 'driveway' | 'rink' | 'locker';
-export type MenuTab = 'welcome' | 'settings' | 'scene';
+export type MenuTab = 'welcome' | 'play' | 'settings' | 'scene';
 
 // Shared state between the 3D engine and the Preact UI.
 export const S = {
@@ -53,6 +117,9 @@ export const S = {
   muted: persisted<boolean>('fs-muted', false),
   // stored inverted ('fs-horn' = 1 means horn on) for compatibility with earlier saves
   hornOn: persisted<boolean>('fs-horn', true),
+  distance: persisted<Distance>('fs-distance', 'mid'),
+  /** buzz on pure shots and the iron, where the device can (punch.ts) */
+  buzzOn: persisted<boolean>('fs-buzz', true),
   tutorOn: persisted<boolean>('fs-tutor', false),
   nhlOn: persisted<boolean>('fs-nhl', false),
   dinoOn: persisted<boolean>('fs-dino', true),
@@ -78,6 +145,11 @@ export const S = {
   followOn: persisted<boolean>('fs-follow', true),
   /** the how-to-shoot overlay (HelpOverlay): guides and a demo gauge show under it */
   help: signal(false),
+  run: signal<RunView | null>(null),
+  records: persistedJson<Record<string, SceneRecord>>('fs-records', {}),
+  daily: persistedJson<DailyResult | null>('fs-daily', null),
+  /** the basement lesson has been finished or skipped */
+  lessonDone: persisted<boolean>('fs-lesson', false),
 };
 
 export type TargetSize = 'S' | 'M' | 'L';
